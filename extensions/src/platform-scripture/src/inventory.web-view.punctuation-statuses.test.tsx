@@ -7,7 +7,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // The real Punctuation inventory reports both lists of one status change, which the web view must
 // save as one change. The other web view tests stand in a hand-written table for it.
 
-const { ITEMS, mockSetInventoryItemStatus } = vi.hoisted(() => ({
+const { ITEMS, mockSetInventoryItemStatus, statusRead } = vi.hoisted(() => ({
+  statusRead: { isLoading: false },
   // Stable, as the real hook's state is: the web view resets its occurrences on every new list
   ITEMS: [
     { key: '.', count: 3 },
@@ -32,7 +33,7 @@ vi.mock('@papi/frontend/react', () => ({
   useLocalizedProjectTitle: vi.fn(),
   useData: () => ({
     LocalizedStrings: () => [{}, vi.fn(), false],
-    InventoryItemStatus: () => [[{ key: '.', isValid: true }], vi.fn(), false],
+    InventoryItemStatus: () => [[{ key: '.', isValid: true }], vi.fn(), statusRead.isLoading],
   }),
   useDataProvider: (dataProviderName: string | undefined) =>
     dataProviderName ? { setInventoryItemStatus: mockSetInventoryItemStatus } : undefined,
@@ -71,6 +72,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   mockSetInventoryItemStatus.mockClear();
+  statusRead.isLoading = false;
   await import('./inventory.web-view');
 });
 
@@ -118,5 +120,13 @@ describe('the Punctuation inventory web view, with the real table', () => {
       { projectId: 'P1', inventoryId: 'Punctuation', key: '.' },
       false,
     );
+  });
+
+  it('has no status buttons to press while the statuses load', () => {
+    statusRead.isLoading = true;
+
+    renderPunctuationInventory();
+
+    expect(screen.queryAllByRole('radio')).toEqual([]);
   });
 });

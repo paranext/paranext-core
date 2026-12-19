@@ -7,7 +7,7 @@ import {
   useProjectSetting,
 } from '@papi/frontend/react';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
-import { INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
+import { Alert, AlertDescription, INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import type { InventoryInputRange, ItemizedInventoryItem } from 'platform-scripture';
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
@@ -37,6 +37,11 @@ import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-m
 
 /** Shown in place of "No results." while an automatic sync keeps the inventory from loading */
 const WAITING_FOR_SYNC_KEY = '%webView_inventory_waitingForSync%';
+
+/** Shown above the inventory when its item statuses couldn't be read */
+const STATUSES_NOT_READ_KEY = '%webView_inventory_statusesNotRead%';
+/** Shown above the inventory when an automatic sync keeps its item statuses from loading */
+const STATUSES_WAITING_FOR_SYNC_KEY = '%webView_inventory_statusesWaitingForSync%';
 
 const VALID_ITEMS_DEFAULT = '';
 const INVALID_ITEMS_DEFAULT = '';
@@ -236,7 +241,15 @@ global.webViewComponent = function InventoryWebView({
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out
   // of the per-type components so they no longer import `@papi`).
   const [localizedStrings] = useLocalizedStrings(
-    useMemo(() => [...INVENTORY_STRING_KEYS, WAITING_FOR_SYNC_KEY], []),
+    useMemo(
+      () => [
+        ...INVENTORY_STRING_KEYS,
+        WAITING_FOR_SYNC_KEY,
+        STATUSES_NOT_READ_KEY,
+        STATUSES_WAITING_FOR_SYNC_KEY,
+      ],
+      [],
+    ),
   );
   const [typeStrings] = useLocalizedStrings(useMemo(() => [...typeStringKeys], [typeStringKeys]));
 
@@ -459,27 +472,52 @@ global.webViewComponent = function InventoryWebView({
     onUnapprovedItemsChange,
     scope,
     onScopeChange: setScope,
-    areInventoryItemsLoading,
+    // The status buttons wait for the statuses, so they can't save a change made against none
+    areInventoryItemsLoading:
+      areInventoryItemsLoading ||
+      (statusesInInventoryDataProvider && statusesInDataProvider.areStatusesLoading),
     onItemSelected: handleItemSelected,
   };
 
-  switch (webViewType) {
-    case 'platformScripture.repeatedWordsInventory':
-      return (
-        <RepeatedWordsInventory {...sharedProps} repeatedWordsInventoryStrings={typeStrings} />
-      );
-    case 'platformScripture.markersInventory':
-      return (
-        <MarkerInventory
-          {...sharedProps}
-          markerInventoryStrings={typeStrings}
-          markerNames={markerNames}
-        />
-      );
-    case 'platformScripture.punctuationInventory':
-      return <PunctuationInventory {...sharedProps} punctuationInventoryStrings={typeStrings} />;
-    case 'platformScripture.characterInventory':
-    default:
-      return <CharacterInventory {...sharedProps} characterInventoryStrings={typeStrings} />;
+  const inventory = (() => {
+    switch (webViewType) {
+      case 'platformScripture.repeatedWordsInventory':
+        return (
+          <RepeatedWordsInventory {...sharedProps} repeatedWordsInventoryStrings={typeStrings} />
+        );
+      case 'platformScripture.markersInventory':
+        return (
+          <MarkerInventory
+            {...sharedProps}
+            markerInventoryStrings={typeStrings}
+            markerNames={markerNames}
+          />
+        );
+      case 'platformScripture.punctuationInventory':
+        return <PunctuationInventory {...sharedProps} punctuationInventoryStrings={typeStrings} />;
+      case 'platformScripture.characterInventory':
+      default:
+        return <CharacterInventory {...sharedProps} characterInventoryStrings={typeStrings} />;
+    }
+  })();
+
+  // Without its statuses every item would look undecided, so say why they're missing
+  const { statusesReadError } = statusesInDataProvider;
+  let statusesMessage: string | undefined;
+  // A project that can't be opened has its reason in the table already
+  if (statusesInInventoryDataProvider && statusesReadError && !openBlockedMessage) {
+    // While the sync also holds back the items, the table already says they wait for it
+    if (!isSyncEditBlockedError(statusesReadError))
+      statusesMessage = localizedStrings[STATUSES_NOT_READ_KEY];
+    else if (!isWaitingForSync) statusesMessage = localizedStrings[STATUSES_WAITING_FOR_SYNC_KEY];
   }
+  if (!statusesMessage) return inventory;
+  return (
+    <div className="tw:flex tw:h-full tw:flex-col">
+      <Alert className="tw:m-2 tw:w-auto tw:bg-background">
+        <AlertDescription>{statusesMessage}</AlertDescription>
+      </Alert>
+      <div className="tw:min-h-0 tw:flex-1">{inventory}</div>
+    </div>
+  );
 };

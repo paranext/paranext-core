@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import type { WebViewProps } from '@papi/core';
 import { act, render, screen } from '@testing-library/react';
+import { newPlatformError } from 'platform-bible-utils';
 import type { InventoryItemStatus } from 'platform-scripture';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,9 +15,12 @@ const {
   mockInventoryItemStatus,
   mockSetInventoryItemStatus,
   inventoryDataProviderSources,
+  inventoryState,
 } = vi.hoisted(() => {
   const dataProviderSources: (string | undefined)[] = [];
+  const state: { error: string | undefined } = { error: undefined };
   return {
+    inventoryState: state,
     // Stable, as the real hook's state is: the web view resets its occurrences on every new list
     ITEMS: [
       { key: '.', count: 3 },
@@ -68,7 +72,7 @@ vi.mock('./hooks/use-inventory', () => ({
   useInventory: () => ({
     inventoryItems: ITEMS,
     isLoading: false,
-    error: undefined,
+    error: inventoryState.error,
     getItemOccurrences: vi.fn(),
     cleanup: vi.fn(async () => {}),
     reload: vi.fn(),
@@ -78,12 +82,14 @@ vi.mock('./hooks/use-inventory', () => ({
 /** The table is not under test: list each item's status, and approve "!" the way the table does */
 function FakeInventory({
   inventoryItems,
+  areInventoryItemsLoading,
   approvedItems,
   unapprovedItems,
   onApprovedItemsChange,
   onUnapprovedItemsChange,
 }: {
   inventoryItems: { key: string; status: string }[];
+  areInventoryItemsLoading: boolean;
   approvedItems: string[];
   unapprovedItems: string[];
   onApprovedItemsChange: (items: string[]) => void;
@@ -91,6 +97,7 @@ function FakeInventory({
 }) {
   return (
     <div>
+      {areInventoryItemsLoading && <div>Loading the table</div>}
       {inventoryItems.map((item) => (
         <div key={item.key} data-testid={`status ${item.key}`}>
           {item.status}
@@ -162,6 +169,7 @@ beforeEach(async () => {
     false,
   ]);
   inventoryDataProviderSources.length = 0;
+  inventoryState.error = undefined;
   await import('./inventory.web-view');
 });
 
@@ -176,6 +184,66 @@ describe('the Punctuation inventory web view', () => {
     expect(screen.getByTestId('status .')).toHaveTextContent('approved');
     expect(screen.getByTestId('status #')).toHaveTextContent('unapproved');
     expect(screen.getByTestId('status !')).toHaveTextContent('unknown');
+  });
+
+  it('shows the table as loading while its statuses load', () => {
+    mockInventoryItemStatus.mockImplementation(() => [[], vi.fn(), true]);
+
+    renderInventory('platformScripture.punctuationInventory');
+
+    expect(screen.getByText('Loading the table')).toBeInTheDocument();
+  });
+
+  it('does not show the table as loading once its statuses are read', () => {
+    renderInventory('platformScripture.punctuationInventory');
+
+    expect(screen.queryByText('Loading the table')).not.toBeInTheDocument();
+  });
+
+  it("says when its statuses couldn't be read", () => {
+    mockInventoryItemStatus.mockImplementation(() => [
+      newPlatformError('The provider fell over'),
+      vi.fn(),
+      false,
+    ]);
+
+    renderInventory('platformScripture.punctuationInventory');
+
+    expect(screen.getByRole('alert')).toHaveTextContent('%webView_inventory_statusesNotRead%');
+  });
+
+  it('says its statuses will load when the sync that refused them ends', () => {
+    mockInventoryItemStatus.mockImplementation(() => [
+      newPlatformError('Cannot read the project while it syncs (SR_EDIT_BLOCKED)'),
+      vi.fn(),
+      false,
+    ]);
+
+    renderInventory('platformScripture.punctuationInventory');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '%webView_inventory_statusesWaitingForSync%',
+    );
+  });
+
+  it('leaves it to the table to say the sync holds back the items and their statuses', () => {
+    const syncRefusal = 'Cannot read the project while it syncs (SR_EDIT_BLOCKED)';
+    inventoryState.error = syncRefusal;
+    mockInventoryItemStatus.mockImplementation(() => [
+      newPlatformError(syncRefusal),
+      vi.fn(),
+      false,
+    ]);
+
+    renderInventory('platformScripture.punctuationInventory');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says nothing about its statuses when they were read', () => {
+    renderInventory('platformScripture.punctuationInventory');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('reads no project setting for its statuses', () => {
