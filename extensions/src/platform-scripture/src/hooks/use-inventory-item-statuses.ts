@@ -6,14 +6,15 @@ import {
   isPlatformError,
   resolveLocalizedString,
 } from 'platform-bible-utils';
+import type { LocalizeKey } from 'platform-bible-utils';
 import type { InventoryItemStatus, InventoryItemStatusSelector } from 'platform-scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from '../sync-edit-blocked.util';
 import { useOnSyncWriteLockReleased } from './use-sync-write-lock-release';
 
 /** Tells the user that an item's status couldn't be saved, and why */
-const STATUS_NOT_SAVED_KEY = '%webView_inventory_statusNotSaved%';
-const STATUS_NOT_SAVED_KEYS = [STATUS_NOT_SAVED_KEY];
+const STATUS_NOT_SAVED_KEY = '%webView_inventory_statusNotSaved%' satisfies LocalizeKey;
+const STATUS_NOT_SAVED_KEYS: LocalizeKey[] = [STATUS_NOT_SAVED_KEY];
 
 const NO_STATUSES: InventoryItemStatus[] = [];
 
