@@ -58,20 +58,6 @@
         "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
-      "platformScripture.validPunctuation": {
-        "label": "%project_settings_platformScripture_validPunctuation_label%",
-        "description": "%project_settings_platformScripture_validPunctuation_description%",
-        "default": "",
-        "isReadOnly": true,
-        "includeProjectInterfaces": ["Paratext", "Scripture"]
-      },
-      "platformScripture.invalidPunctuation": {
-        "label": "%project_settings_platformScripture_invalidPunctuation_label%",
-        "description": "%project_settings_platformScripture_invalidPunctuation_description%",
-        "default": "",
-        "isReadOnly": true,
-        "includeProjectInterfaces": ["Paratext", "Scripture"]
-      },
       "platformScripture.baseCharacterClassRegex": {
         "label": "%project_settings_platformScripture_baseCharacterClassRegex_label%",
         "isHidden": true,

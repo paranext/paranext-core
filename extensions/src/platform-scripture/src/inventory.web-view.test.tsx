@@ -44,7 +44,15 @@ vi.mock('@papi/frontend/react', () => ({
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
   useProjectSetting: () => ['', vi.fn()],
   useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
-  useData: () => ({ LocalizedStrings: () => [{}, vi.fn(), false] }),
+  useData: () => ({
+    LocalizedStrings: () => [{}, vi.fn(), false],
+    InventoryItemStatus: (_selector: unknown, defaultValue: unknown) => [
+      defaultValue,
+      vi.fn(),
+      false,
+    ],
+  }),
+  useDataProvider: () => undefined,
 }));
 
 vi.mock('./hooks/use-inventory', () => ({

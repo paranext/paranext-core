@@ -2462,7 +2462,7 @@ declare module 'platform-scripture' {
     /** The text of the inventory item itself (e.g., single character in character inventory) */
     key: string;
     /** True if the item is valid, false if it is invalid */
-    status: boolean;
+    isValid: boolean;
   };
 
   /** An inventory option with its value */
@@ -2643,8 +2643,8 @@ declare module 'platform-scripture' {
      * `InventoryItemStatus` objects passed.
      *
      * When both getting and setting, the `textType` property can be used to filter which text types
-     * to consider when retrieving or updating item statuses. If not provided, all text types are
-     * considered.
+     * to consider when retrieving or updating item statuses. If not provided, the verse text lists
+     * are used.
      */
     InventoryItemStatus: DataProviderDataType<
       InventoryItemStatusSelector,
@@ -3632,10 +3632,6 @@ declare module 'papi-shared-types' {
     'platformScripture.validMarkers': string;
 
     'platformScripture.invalidMarkers': string;
-
-    'platformScripture.validPunctuation': string;
-
-    'platformScripture.invalidPunctuation': string;
 
     /**
      * Content of the `[]` character class for base (word-forming) characters, derived from Paratext

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Paranext.DataProvider.Checks;
 using Paranext.DataProvider.Services;
 using Paratext.Data;
 
@@ -100,6 +101,8 @@ internal abstract class ParatextProjectDataProviderFactoryBase : ProjectDataProv
                     if (!ShouldServeProject(scrText))
                         throw new KeyNotFoundException(GetCrossFactoryRejectionMessage(id));
 
+                    MoveOldPunctuationStatuses(id);
+
                     var details = scrText.GetProjectDetails();
 
                     // Create a random 30 character string containing letters A-Z. Random.Shared
@@ -178,6 +181,27 @@ internal abstract class ParatextProjectDataProviderFactoryBase : ProjectDataProv
                 new KeyValuePair<string, Lazy<ParatextProjectDataProvider>>(projectID, lazy)
             );
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Moves the punctuation statuses the project holds under Platform.Bible's old setting names
+    /// into Paratext 9's lists, the first time the project opens (see
+    /// <see cref="OldPunctuationStatuses"/>). A failure is only logged, and the project still opens.
+    /// A move the project's sync refused runs when the sync ends; any other failure, the next time
+    /// the project opens.
+    /// </summary>
+    private static void MoveOldPunctuationStatuses(string projectId)
+    {
+        try
+        {
+            OldPunctuationStatuses.MoveNowOrWhenSyncEnds(projectId);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(
+                $"Could not move the old punctuation statuses of project {projectId}: {ex.Message}"
+            );
         }
     }
 
