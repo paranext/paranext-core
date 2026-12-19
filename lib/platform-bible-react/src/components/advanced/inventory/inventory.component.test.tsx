@@ -71,6 +71,13 @@ describe('Inventory', () => {
     expect(dropdowns()).toEqual(['All items', 'Current chapter']);
   });
 
+  it('must be told which items are approved when its items have statuses', () => {
+    // @ts-expect-error ts(2322) - the typecheck refuses an inventory with statuses but no lists
+    const withoutLists = <Inventory {...sharedProps} />;
+
+    expect(withoutLists.props).not.toHaveProperty('approvedItems');
+  });
+
   it('has no status filter when its items have no statuses', () => {
     render(<Inventory {...sharedProps} hasStatus={false} />);
 

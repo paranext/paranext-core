@@ -1789,7 +1789,33 @@ type AdditionalItemsLabels = {
 	checkboxText?: string;
 	tableHeaders?: string[];
 };
-type InventoryProps = {
+type InventoryWithStatusProps = {
+	/**
+	 * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
+	 * Inventory, whose items can't be approved), there is no status filter and no `approvedItems` or
+	 * `unapprovedItems`. Leave the status column out of `columns` too.
+	 *
+	 * @experimental
+	 */
+	hasStatus?: true;
+	/** Array of approved items, typically as defined in `Settings.xml` */
+	approvedItems: string[];
+	/** Array of unapproved items, typically as defined in `Settings.xml` */
+	unapprovedItems: string[];
+};
+type InventoryWithoutStatusProps = {
+	/**
+	 * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
+	 * Inventory, whose items can't be approved), there is no status filter and no `approvedItems` or
+	 * `unapprovedItems`. Leave the status column out of `columns` too.
+	 *
+	 * @experimental
+	 */
+	hasStatus: false;
+	approvedItems?: never;
+	unapprovedItems?: never;
+};
+type InventoryProps = (InventoryWithStatusProps | InventoryWithoutStatusProps) & {
 	/** The inventory items that the inventory should be populated with */
 	inventoryItems: InventorySummaryItem[] | undefined;
 	/** Callback function that is executed when the scripture reference is changed */
@@ -1806,16 +1832,6 @@ type InventoryProps = {
 	 * than one item to show (e.g. The 'Preceding Marker' in the Markers Inventory)
 	 */
 	additionalItemsLabels?: AdditionalItemsLabels;
-	/**
-	 * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
-	 * Inventory, whose items can't be approved), there is no status filter and `approvedItems` and
-	 * `unapprovedItems` are not needed. Leave the status column out of `columns` too.
-	 */
-	hasStatus?: boolean;
-	/** Array of approved items, typically as defined in `Settings.xml`. Not needed without statuses */
-	approvedItems?: string[];
-	/** Array of unapproved items, typically as defined in `Settings.xml`. Not needed without statuses */
-	unapprovedItems?: string[];
 	/** Scope of scripture that the inventory will operate on */
 	scope: Scope;
 	/** Callback function that is executed when the scope is changed from the Inventory */
