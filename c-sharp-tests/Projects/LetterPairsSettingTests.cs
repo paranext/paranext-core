@@ -82,12 +82,14 @@ internal class LetterPairsSettingTests : PapiTestBase
     [Test]
     public void SetProjectSetting_LetterPairs_IsRefused()
     {
-        Assert.Throws<InvalidOperationException>(
+        var ex = Assert.Throws<InvalidOperationException>(
             () =>
                 _provider.SetProjectSetting(
                     ProjectSettingsNames.PB_LETTER_PAIRS,
                     new List<string[]>()
                 )
         );
+
+        Assert.That(ex!.Message, Does.Contain(ProjectSettingsNames.PB_LETTER_PAIRS));
     }
 }

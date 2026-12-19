@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Paranext.DataProvider.Checks;
 using Paranext.DataProvider.Services;
 using Paratext.Data.Checking;
@@ -19,6 +20,7 @@ namespace TestParanextDataProvider.Checks;
 internal class AlwaysValidItemsAndLetterPairsWriteNothingTests
 {
     private const string InventoryPrefix = "object:platformScripture.inventoryDataProvider-data";
+    private const string ValidPunctuationSetting = "ValidPunctuation";
 
     private SampleProjectInTempDir? _sample;
 
@@ -39,11 +41,16 @@ internal class AlwaysValidItemsAndLetterPairsWriteNothingTests
         return _sample;
     }
 
-    private static Task<List<string>?> GetAlwaysValidItemsAsync(
+    /// <summary>
+    /// Reads the items, and fails if nothing answered: the test client answers a request with no
+    /// handler with null, so a read that never ran would otherwise pass
+    /// </summary>
+    private static async Task<List<string>> GetAlwaysValidItemsAsync(
         SampleProjectInTempDir sample,
         string inventoryId
-    ) =>
-        sample.Client.SendRequestAsync<List<string>>(
+    )
+    {
+        var items = await sample.Client.SendRequestAsync<List<string>>(
             $"{InventoryPrefix}.getInventoryAlwaysValidItems",
             [
                 new InventoryAlwaysValidItemsSelector
@@ -53,6 +60,9 @@ internal class AlwaysValidItemsAndLetterPairsWriteNothingTests
                 },
             ]
         );
+        Assert.That(items, Is.Not.Null, $"always-valid items of {inventoryId}");
+        return items!;
+    }
 
     /// <summary>Uses the characters inventory the way its screen does when it opens</summary>
     private static Task UseTheCharactersInventoryAsync(SampleProjectInTempDir sample) =>
@@ -87,7 +97,9 @@ internal class AlwaysValidItemsAndLetterPairsWriteNothingTests
 
     /// <summary>
     /// Initializing the matched pairs inventory leaves its default pairs in memory for the project's
-    /// next save, as getting its item status does, so it is left out here.
+    /// next save, as getting its item status does, so it is left out here. The sample project
+    /// already has a valid punctuation list; when that list is empty, the punctuation followed by
+    /// lowercase inventory leaves a default too (see the next test).
     /// </summary>
     [Test]
     public async Task GetInventoryAlwaysValidItems_CharactersInventoryUsedBefore_LeavesNothingForTheNextSave()
@@ -109,6 +121,39 @@ internal class AlwaysValidItemsAndLetterPairsWriteNothingTests
             used,
             sample.SnapshotProjectFolder(),
             "the next save after reading the always-valid items"
+        );
+    }
+
+    /// <summary>
+    /// As getting its item status does, initializing the punctuation followed by lowercase inventory
+    /// puts the default <c>._ !_ ?_</c> into an empty valid punctuation list in memory, and the
+    /// project's next save writes it. That list is the punctuation inventory's own valid list.
+    /// </summary>
+    [Test]
+    public async Task GetInventoryAlwaysValidItems_ValidPunctuationEmpty_LeavesTheDefaultForTheNextSave()
+    {
+        var sample = await InstallSampleAsync();
+        await UseTheCharactersInventoryAsync(sample);
+        SampleProjectInTempDir.Project.Settings.SetSetting(ValidPunctuationSetting, "");
+        SampleProjectInTempDir.Project.Save();
+        var emptied = sample.SnapshotProjectFolder();
+
+        await GetAlwaysValidItemsAsync(sample, CheckType.SentenceFinalCapitalization.InternalValue);
+
+        SampleProjectInTempDir.AssertSameFiles(
+            emptied,
+            sample.SnapshotProjectFolder(),
+            "after reading the always-valid items"
+        );
+        // Stands in for whatever the user saves next, such as a project setting they change
+        SampleProjectInTempDir.Project.Save();
+        Assert.That(
+            SampleProjectInTempDir.Project.Settings.GetSetting(ValidPunctuationSetting),
+            Is.EqualTo("._ !_ ?_")
+        );
+        Assert.That(
+            Encoding.UTF8.GetString(sample.SnapshotProjectFolder()["Settings.xml"]),
+            Does.Contain("<ValidPunctuation>._ !_ ?_</ValidPunctuation>")
         );
     }
 
