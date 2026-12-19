@@ -148,17 +148,15 @@ internal class QuotationRulesSettingOnDiskTests
         var folderMode = File.GetUnixFileMode(_sample.ProjectFolder);
         var fileMode = File.GetUnixFileMode(settingsXmlPath);
         File.SetUnixFileMode(settingsXmlPath, UnixFileMode.UserRead);
-        File.SetUnixFileMode(_sample.ProjectFolder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(
+            _sample.ProjectFolder,
+            UnixFileMode.UserRead | UnixFileMode.UserExecute
+        );
         try
         {
             Assert.That(
                 () =>
-                    SaveRules(
-                        WithFirstLevel(before, Level("", "", "")) with
-                        {
-                            ContinueAt = "q1",
-                        }
-                    ),
+                    SaveRules(WithFirstLevel(before, Level("", "", "")) with { ContinueAt = "q1" }),
                 Throws.InstanceOf<InvalidOperationException>()
             );
         }
