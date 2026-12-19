@@ -1,4 +1,5 @@
 /** Small helpers the health tooling's modules share: names, dates and text for GitHub Markdown. */
+import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
@@ -7,6 +8,10 @@ export const day = (iso: string) => iso.slice(0, 10);
 
 /** The file name of a spec path. */
 export const specName = (file: string) => file.split('/').pop() ?? file;
+
+/** A test as `<spec file name>: <its own title>`, without the titles of its `describe` blocks. */
+export const testLabel = (key: string) =>
+  `${specName(specFileOfKey(key))}: ${titleOfKey(key).split(KEY_SEPARATOR).pop()}`;
 
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 

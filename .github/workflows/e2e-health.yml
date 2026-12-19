@@ -1,7 +1,7 @@
 name: E2E health
 
 # After every "E2E nightly" run: records what each test did, works out which tests are failing,
-# flaky or parked and which changes could have broken them, and publishes that as a board. See
+# flaky or switched off and which changes could have broken them, and publishes that as a board. See
 # e2e-tests/health/README.md.
 #
 # Two jobs, split by what they may do. "Analyze" runs the tooling (and so downloads tsx from npm)
@@ -13,7 +13,14 @@ name: E2E health
 #
 # Issues are only planned: the plan is in the Analyze job's summary and in `issue-plan.json` in the
 # `e2e-health` artifact, and nothing carries it out. The chat summary is posted only when the
-# secret E2E_HEALTH_DISCORD_WEBHOOK is set.
+# secret E2E_HEALTH_DISCORD_WEBHOOK is set, and only after a run with something to act on: tests
+# that are failing, or a test that became flaky.
+#
+# To try a change to this workflow or the tooling before it merges, start the branch's version by
+# hand with `data_branch` set to a name starting with `e2e-health-scratch-`: it then publishes there
+# instead of to the real board, and posts nothing to Discord. Delete the scratch branch afterwards.
+# A run started by hand from any branch other than the default one must name a scratch branch: it
+# runs that branch's unmerged code, which must not rebuild the real board or post to Discord.
 
 on:
   workflow_run:
@@ -28,23 +35,68 @@ on:
         type: string
         required: false
         default: ''
+      data_branch:
+        description:
+          'Branch to publish to: e2e-health-data (the real board), or a name starting with
+          e2e-health-scratch- to try a change without touching the board. Any other value than
+          e2e-health-data posts nothing to Discord. A run started from a branch other than the
+          default one must name a scratch branch.'
+        type: string
+        required: false
+        default: e2e-health-data
 
 permissions:
   contents: read
 
-# One at a time: two runs would both push to the data branch
+# One at a time per data branch: two runs would both push to it
 concurrency:
-  group: e2e-health
+  group: e2e-health-${{ inputs.data_branch || 'e2e-health-data' }}
   cancel-in-progress: false
 
 env:
-  DATA_BRANCH: e2e-health-data
+  # A scheduled run has no inputs, and so publishes to the real board
+  DATA_BRANCH: ${{ inputs.data_branch || 'e2e-health-data' }}
 
 jobs:
+  # Before anything is read or written: a mistyped name must not overwrite another branch
+  data-branch:
+    name: Check the data branch
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      is-board: ${{ steps.check.outputs.is-board }}
+    steps:
+      - name: Accept only the board or a scratch branch
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$DATA_BRANCH" = e2e-health-data ] && [ "$EVENT" = workflow_dispatch ] \
+            && [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            # This run's code is not merged: it must not rebuild the real board or post to Discord
+            echo "::error title=Data branch refused::A run started from $REF_NAME must publish to a branch starting with e2e-health-scratch-, not to the real board"
+            exit 1
+          elif [ "$DATA_BRANCH" = e2e-health-data ]; then
+            echo "is-board=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$DATA_BRANCH" =~ ^e2e-health-scratch-[A-Za-z0-9._-]+$ ]] \
+            && git check-ref-format --branch "$DATA_BRANCH" > /dev/null; then
+            echo "::notice title=Scratch run::Publishes to $DATA_BRANCH and posts nothing to Discord"
+            echo "is-board=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error title=Data branch refused::The data branch must be e2e-health-data or start with e2e-health-scratch- (letters, digits, '.', '_' and '-' only)"
+            exit 1
+          fi
+
   analyze:
     name: Analyze
+    needs: data-branch
     outputs:
       recorded: ${{ steps.record.outputs.recorded }}
+      # True only when the digest is not empty: the run calls for action
+      has-digest: ${{ steps.build.outputs.has-digest }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -62,8 +114,9 @@ jobs:
 
     steps:
       # The whole history of the default branch: the suspects are read from `git log` between two
-      # commits that can be weeks apart. This is the default branch's own code, whatever branch the
-      # nightly run was started on.
+      # commits that can be weeks apart. After a nightly run this is the default branch's own code,
+      # whatever branch the nightly run was started on; started by hand, it is the code of the branch
+      # it was started from.
       - name: Check out Git repository
         uses: actions/checkout@v4
         with:
@@ -195,6 +248,7 @@ jobs:
       # announce the same failures a second time. With no run id (a rebuild by hand) the report is
       # built from the history as it is.
       - name: Build the report, the board and the issue plan
+        id: build
         if: ${{ steps.record.outputs.recorded == 'true' || env.NIGHTLY_RUN_ID == '' }}
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
@@ -210,9 +264,17 @@ jobs:
           health board --report out/health-report.json --out out
           health digest --report out/health-report.json \
             --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > out/digest.md
+          # Before the issue plan: a failure there must not keep the night's digest from Discord
+          if [ -s out/digest.md ]; then
+            echo "has-digest=true" >> "$GITHUB_OUTPUT"
+          fi
           health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
           {
-            cat out/digest.md
+            if [ -s out/digest.md ]; then
+              cat out/digest.md
+            else
+              echo 'Nothing to act on after this run, so no message for Discord.'
+            fi
             echo
             echo '<details><summary>Issue plan</summary>'
             echo
@@ -235,9 +297,10 @@ jobs:
 
   publish:
     name: Publish
-    needs: analyze
-    # Also when the analysis failed part-way: whatever it recorded is still published
-    if: ${{ !cancelled() }}
+    needs: [data-branch, analyze]
+    # Also when the analysis failed part-way: whatever it recorded is still published. Never when the
+    # data branch was refused.
+    if: ${{ !cancelled() && needs.data-branch.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -295,8 +358,11 @@ jobs:
             commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
           git push origin "HEAD:refs/heads/$DATA_BRANCH"
 
+      # Only from the real board (a scratch run is a trial), only for a newly recorded run (a rebuild
+      # would announce the same failures again), and only when the run calls for action, so a quiet
+      # night shows this step as skipped
       - name: Post the summary to Discord
-        if: ${{ env.HAS_WEBHOOK == 'true' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.HAS_WEBHOOK == 'true' && needs.data-branch.outputs.is-board == 'true' && needs.analyze.outputs.recorded == 'true' && needs.analyze.outputs.has-digest == 'true' && steps.download.outcome == 'success' }}
         env:
           DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
         run: |

@@ -7,9 +7,9 @@
  */
 import { isolatedCommand } from '../core-specs';
 import { type TestHealth } from './analyze';
-import { cellCode, code, day, shortSha, specName } from './format';
+import { cellCode, code, day, shortSha, specName, testLabel } from './format';
 import { type HealthReport, type IncidentReport } from './report';
-import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
+import { specFileOfKey, titleOfKey } from './run-record';
 import { type Suspect, type SuspectReason, isCloseSuspect } from './suspects';
 
 /** An issue that carries one of this tooling's labels, as far as planning needs it. */
@@ -196,7 +196,7 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
 }
 
 function flakyTitle(test: TestHealth): string {
-  return `E2E flaky: ${specName(specFileOfKey(test.key))}: ${titleOfKey(test.key).split(KEY_SEPARATOR).pop()}`;
+  return `E2E flaky: ${testLabel(test.key)}`;
 }
 
 export function flakyBody(test: TestHealth, report: HealthReport): string {
@@ -245,7 +245,7 @@ function closingComment(issueMarker: string, report: HealthReport): string {
   const { suite, runs } = report.health;
   const flakyPrefix = marker('flaky', suite, '').slice(0, -MARKER_END.length);
   if (!issueMarker.startsWith(flakyPrefix)) {
-    return `No test listed here is failing in \`${suite}\` any more: each one passes, is parked with a reason, or is tracked as flaky in an issue of its own. Closing.`;
+    return `No test listed here is failing in \`${suite}\` any more: each one passes, is switched off with a reason, or is tracked as flaky in an issue of its own. Closing.`;
   }
   const encodedKey = issueMarker.slice(flakyPrefix.length, -MARKER_END.length);
   let key = encodedKey;
@@ -258,7 +258,7 @@ function closingComment(issueMarker: string, report: HealthReport): string {
   if (test?.state === 'failing') {
     return `This test now fails in every run, so it is no longer tracked as flaky: it is listed in the issue for the tests failing since ${test.failingSince ? day(test.failingSince.startedAt) : 'then'}. Closing.`;
   }
-  if (test?.state === 'parked') return 'This test is parked now. Closing.';
+  if (test?.state === 'parked') return 'This test is switched off now. Closing.';
   if (!test) return `This test is no longer part of \`${suite}\`. Closing.`;
   return `No sign of flakiness left in the last ${runs.length} runs of \`${suite}\`. Closing.`;
 }

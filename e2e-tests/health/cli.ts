@@ -10,6 +10,8 @@
  *     tsx e2e-tests/health/cli.ts board  --report <report.json> --out <dir>
  *     tsx e2e-tests/health/cli.ts digest --report <report.json> [--board-url <url>]
  *
+ * `digest` prints nothing when the newest run calls for no action (see `needsAction`).
+ *
  * An option a command does not list is an error. The suite is always `e2e-nightly`. `report` and
  * `issues` act on the repository named by `GITHUB_REPOSITORY` when it is set, else on the one the
  * report or history records name.
@@ -36,8 +38,9 @@ import {
   readLabeledIssues,
   readReports,
   selectHistory,
+  toHealthReport,
 } from './cli-support';
-import { renderDigest } from './digest';
+import { renderDigestIfNeeded } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
 import { type IssueAction, planIssues } from './issues';
 import { type HealthReport, buildReport } from './report';
@@ -201,14 +204,14 @@ async function report(options: Options): Promise<void> {
       ),
     );
   process.stdout.write(
-    `${suite}: ${built.totals.passing} passing, ${built.totals.failing} failing in ${built.incidents.length} group(s), ${built.totals.flaky} flaky, ${built.totals.parked} parked\n`,
+    `${suite}: ${built.totals.passing} passing, ${built.totals.failing} failing in ${built.incidents.length} group(s), ${built.totals.flaky} flaky, ${built.totals.parked} switched off\n`,
   );
 }
 
-const readReport = (options: Options) =>
-  // A report file is this tooling's own output
-  // eslint-disable-next-line no-type-assertion/no-type-assertion
-  readJson(required(options, 'report')) as HealthReport;
+const readReport = (options: Options): HealthReport => {
+  const file = required(options, 'report');
+  return toHealthReport(readJson(file), file);
+};
 
 function describe(action: IssueAction): string {
   switch (action.kind) {
@@ -252,7 +255,8 @@ function board(options: Options): void {
   process.stdout.write(`Wrote README.md to ${outDirectory}\n`);
 }
 
-async function main(argv: string[]): Promise<void> {
+/** Runs one command; exported so a test can run it without a child process. */
+export async function main(argv: string[]): Promise<void> {
   const { command, options } = parseCommandLine(argv);
   switch (command) {
     case 'record':
@@ -267,9 +271,12 @@ async function main(argv: string[]): Promise<void> {
     case 'board':
       board(options);
       break;
-    case 'digest':
-      process.stdout.write(`${renderDigest(readReport(options), options['board-url'])}\n`);
+    case 'digest': {
+      const digest = renderDigestIfNeeded(readReport(options), options['board-url']);
+      // Nothing at all, not even a line break: the workflow posts only a non-empty digest
+      if (digest) process.stdout.write(`${digest}\n`);
       break;
+    }
     default:
       throw new Error(`Unknown command "${command}"`);
   }

@@ -184,12 +184,15 @@ one of these.
   full list is described beside `editor_paths`). If the changed-files lookup fails, both lists run.
   To add or remove a spec, edit the list.
 - **Every night** (`.github/workflows/e2e-nightly.yml`, also startable by hand): every isolated
-  spec, split over eight runners. GitHub runs the schedule only on `main`. A red nightly run is the
-  team's to pick up, like a red build on `main`; nobody is assigned to it. A run started by hand on
-  a feature branch belongs to that branch's owner. GitHub e-mails a failed scheduled run only to
-  whoever last changed its schedule line, so check the Actions tab.
+  spec, split over eight runners. GitHub runs the schedule only on `main`. A test that turns red in
+  the nightly run belongs to the author of the change that broke it, who fixes it; when no change
+  stands out, the bug-fix developer picks it up or finds someone who will (see "Working with E2E
+  tests" in `.context/standards/Testing-Guide.md`). A run started by hand on a feature branch
+  belongs to that branch's owner. GitHub e-mails a failed scheduled run only to whoever last changed
+  its schedule line, so check the Actions tab, or the Discord message the health workflow posts
+  when there is something to act on.
   After each nightly run, `.github/workflows/e2e-health.yml` works out which tests are failing,
-  flaky or parked and which changes could have broken them; see `e2e-tests/health/README.md`.
+  flaky or switched off and which changes could have broken them; see `e2e-tests/health/README.md`.
 - Both run on Linux with **one retry**. A test that passed only on its retry is named in a warning
   on the run ("E2E test passed only on its retry"): treat it as a defect, like any flaky test. On
   the nightly run it also fails the run (`--fail-on-flaky-tests`), since nobody opens a green nightly
