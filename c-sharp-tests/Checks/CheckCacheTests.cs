@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using Paranext.DataProvider.Checks;
+using Paranext.DataProvider.Projects;
 using Paratext.Data.Checking;
 using SIL.Scripture;
 
@@ -60,5 +62,45 @@ internal class CheckCacheTests : PapiTestBase
         Assert.That(failures[0].CheckId, Is.EqualTo(ThrowingCheckId));
         Assert.That(failures[0].Exception.Message, Is.EqualTo(ThrowingCheck.InitializeMessage));
         Assert.That(cachedCheck.SettingsChanged, Is.True);
+    }
+
+    /// <summary>
+    /// A save of the project's language changes its letters, so the checks reload their settings
+    /// before their next run and their results are invalidated, as a Settings.xml change does
+    /// </summary>
+    [Test]
+    public async Task LanguageChanged_MarksTheProjectsChecksAndInvalidatesTheirResults()
+    {
+        var invalidated = new ConcurrentQueue<CheckResultsInvalidated>();
+        await Client.RegisterRequestHandlerAsync(
+            "command:platformScripture.invalidateCheckResults",
+            new Func<CheckResultsInvalidated, CheckResultsInvalidated>(results =>
+            {
+                invalidated.Enqueue(results);
+                return results;
+            }),
+            null
+        );
+        var cache = new CheckCache([ThrowingCheckId], Client, (_, _) => new ThrowingCheck());
+        var cachedCheck = cache.GetCheck(ThrowingCheckId, _projectId);
+        using var otherProject = CreateDummyProject();
+        var otherDetails = CreateProjectDetails(otherProject);
+        ParatextProjects.FakeAddProject(otherDetails, otherProject);
+        var otherProjectsCheck = cache.GetCheck(ThrowingCheckId, otherDetails.Metadata.Id);
+        Assert.That(cachedCheck.SettingsChanged, Is.False);
+
+        ProjectLanguageChanges.Announce(Client, _projectId);
+
+        Assert.That(cachedCheck.SettingsChanged, Is.True);
+        Assert.That(otherProjectsCheck.SettingsChanged, Is.False);
+        Assert.That(
+            () =>
+                invalidated.Any(results =>
+                    results.ProjectId == _projectId
+                    && results.Scope == "all"
+                    && results.CheckIds.SequenceEqual([ThrowingCheckId])
+                ),
+            Is.True.After(5000, 20)
+        );
     }
 }

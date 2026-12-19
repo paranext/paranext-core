@@ -49,43 +49,64 @@ internal sealed class CheckCache
             if (!relFilePath.Contains("SETTINGS.XML", StringComparison.InvariantCultureIgnoreCase))
                 return;
 
+            // Read the id directly rather than building the whole (now display-enriched)
+            // ProjectDetails just to pull one field on every Settings.xml change; this is
+            // exactly what ProjectMetadata.Id holds (see ScrTextExtensions.GetProjectDetails).
+            var projectId = scrText.Guid.ToString().ToUpperInvariant();
             ThreadingUtils.RunTask(
                 Task.Run(async () =>
                 {
-                    // Read the id directly rather than building the whole (now display-enriched)
-                    // ProjectDetails just to pull one field on every Settings.xml change; this is
-                    // exactly what ProjectMetadata.Id holds (see ScrTextExtensions.GetProjectDetails).
-                    var projectId = scrText.Guid.ToString().ToUpperInvariant();
-
-                    // Update all checks for this project to indicate that settings have changed
-                    // This will cause them to reload settings and clear results before the next run
-                    foreach (
-                        var check in _checksByIds
-                            .Where((kvp) => kvp.Key.projectId == projectId)
-                            .Select((kvp) => kvp.Value)
-                    )
-                    {
-                        check.SettingsChanged = true;
-                    }
-
-                    // Notify the front end that all check results for this project are invalid
-                    try
-                    {
-                        await _papiClient.SendRequestAsync<CheckResultsInvalidated>(
-                            INVALIDATE_CHECK_RESULTS,
-                            [new CheckResultsInvalidated(_allCheckIds, projectId, null)]
-                        );
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine(
-                            $"Error calling {INVALIDATE_CHECK_RESULTS} for {projectId}: {ex.Message}"
-                        );
-                    }
+                    MarkSettingsChanged(projectId);
+                    await NotifyCheckResultsInvalidatedAsync(projectId);
                 }),
                 "Project settings file changed - clear check results for project"
             );
         };
+
+        // A save of the project's language changes its letters, and so what the checks do. Marked
+        // before the save returns, so the next run reloads.
+        ProjectLanguageChanges.LanguageChanged += projectId =>
+        {
+            MarkSettingsChanged(projectId);
+            ThreadingUtils.RunTask(
+                Task.Run(() => NotifyCheckResultsInvalidatedAsync(projectId)),
+                "Project language changed - clear check results for project"
+            );
+        };
+    }
+
+    /// <summary>
+    /// Marks every check of the project so it reloads its settings and clears its results before
+    /// its next run
+    /// </summary>
+    private void MarkSettingsChanged(string projectId)
+    {
+        foreach (
+            var check in _checksByIds
+                .Where((kvp) => kvp.Key.projectId == projectId)
+                .Select((kvp) => kvp.Value)
+        )
+        {
+            check.SettingsChanged = true;
+        }
+    }
+
+    /// <summary>Tells the front end that all check results for the project are invalid</summary>
+    private async Task NotifyCheckResultsInvalidatedAsync(string projectId)
+    {
+        try
+        {
+            await _papiClient.SendRequestAsync<CheckResultsInvalidated>(
+                INVALIDATE_CHECK_RESULTS,
+                [new CheckResultsInvalidated(_allCheckIds, projectId, null)]
+            );
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Error calling {INVALIDATE_CHECK_RESULTS} for {projectId}: {ex.Message}"
+            );
+        }
     }
 
     /// <summary>
