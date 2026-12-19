@@ -73,7 +73,11 @@ export function useInventoryItemStatuses(
 
   const [sentStatuses, setSentStatuses] = useState<ReadonlyMap<string, SentStatus>>(new Map());
 
-  // The provider's statuses now report every saved status
+  // The provider's statuses now report every saved status. A read can still be older than the
+  // latest save, and then shows the old status until the read that save's update starts arrives.
+  // Keeping each saved status until a read confirms it would hide that, but a read that disagrees
+  // may instead hold a newer change made elsewhere, and reads carry nothing to tell the two apart:
+  // kept, such a status could show forever.
   useEffect(() => {
     setSentStatuses((sent) => {
       if (![...sent.values()].some((entry) => entry.isSaved)) return sent;

@@ -273,6 +273,18 @@ describe('useInventoryItemStatuses', () => {
     expect(result.current.unapprovedItems).toEqual(['#']);
   });
 
+  it('keeps showing a later change when an earlier save of the item finishes', async () => {
+    const firstSave = deferSave();
+    deferSave();
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+    await giveStatus(result.current, result.current, '#', 'approved');
+    await giveStatus(result.current, result.current, '#', 'unknown');
+
+    await act(async () => firstSave.settle());
+
+    expect(result.current.approvedItems).not.toContain('#');
+  });
+
   it('shows the provider status again when a save fails', async () => {
     mockSetInventoryItemStatus.mockRejectedValue(new Error('The provider fell over'));
     const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
