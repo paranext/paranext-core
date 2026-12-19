@@ -3277,64 +3277,118 @@ declare module 'platform-scripture' {
    * save, and sends one setting update:
    *
    * - The whole object is refused, and nothing written, if any field holds a value Paratext can't
-   *   store (for example a decimal point that isn't one character), or while an automatic
-   *   Send/Receive of the project is running. Callers must handle that sync-blocked error.
+   *   store (for example a decimal point that isn't one character, or a control character in any
+   *   field), or while an automatic Send/Receive of the project is running. Callers must handle
+   *   that sync-blocked error. A save that fails part way, for example because `Settings.xml` can't
+   *   be written, leaves the settings as they were.
    * - `haveBeenReviewed` is written as given.
-   * - An emptied initial, medial or final punctuation field, or an emptied ordinals field, is left
-   *   unstored, so it reads as described above. Saving a read with `haveBeenReviewed: false` brings
-   *   Paratext's defaults back for those fields.
-   * - A save is refused on a Study Bible Additions project, whose Numbers check uses its base
-   *   project's Number settings. A read there gives the base project's settings, whatever the
-   *   project stores itself.
+   * - Spaces are taken out of the initial, medial and final punctuation.
+   * - An emptied initial, medial or final punctuation field, or an emptied ordinals field, is stored
+   *   as empty when `haveBeenReviewed` is true, as Paratext 9 stores it. When it is false, the
+   *   field is left unstored, so saving a read with `haveBeenReviewed: false` brings Paratext's
+   *   defaults back for those fields.
+   * - A save is always refused on a published resource, and on a Study Bible Additions project, whose
+   *   Numbers check uses its base project's Number settings. A read there gives the base project's
+   *   settings, whatever the project stores itself.
    * - An auxiliary resource reads any Number setting it doesn't store from its base project, so a
    *   save there stores every field and the settings become its own. There an emptied field reads
    *   as empty even before review.
+   * - `resetSetting` saves the registered default, which is what a project with nothing stored reads,
+   *   as ordinary values. So it is refused on a Study Bible Additions project, and on an auxiliary
+   *   resource it stores Paratext's defaults rather than going back to the base project's
+   *   settings.
+   * - The setting update comes only from the project saved. A Study Bible Additions project or an
+   *   auxiliary resource that reads its base project's Number settings sends none when the base
+   *   project's are saved, so read them again after such a save.
    * - There is no role check: only administrators should change Number settings, and the caller
    *   enforces that.
    *
    * @experimental
    */
   export type NumberSettings = {
-    /** The decimal point: one character. `Settings.xml`: `NumberDecimalPoint` */
+    /**
+     * The decimal point: one character. `Settings.xml`: `NumberDecimalPoint`
+     *
+     * @experimental
+     */
     decimalPoint: string;
-    /** The thousands separator: empty or one character. `Settings.xml`: `NumberThousandsSeparator` */
+    /**
+     * The thousands separator: empty or one character. `Settings.xml`: `NumberThousandsSeparator`
+     *
+     * @experimental
+     */
     thousandsSeparator: string;
     /**
      * How digits are grouped: `western` in threes (123,456,789), `indian` in threes and then twos
      * (12,34,56,789). `Settings.xml`: `HindiUrduNumberGrouping`
+     *
+     * @experimental
      */
     grouping: 'western' | 'indian';
     /**
      * The marks that may come before a number, with no spaces between them. `Settings.xml`:
      * `NumberInitialPunctuation`
+     *
+     * @experimental
      */
     initialPunctuation: string;
     /**
      * The marks that may come between the digits of a number, with no spaces between them.
      * `Settings.xml`: `NumberMedialPunctuation`
+     *
+     * @experimental
      */
     medialPunctuation: string;
     /**
      * The marks that may come after a number, with no spaces between them. `Settings.xml`:
      * `NumberFinalPunctuation`
+     *
+     * @experimental
      */
     finalPunctuation: string;
     /**
      * The space before a number: `notAllowed`, `any` space, or the one space character required.
      * `Settings.xml` keeps which sides need a space in `NumberSpacing`, and the character in
-     * `NumberSpaceBeforeChar` only when one is chosen. A project whose `Settings.xml` names some
-     * other character reads it as stored, but a save accepts only these.
+     * `NumberSpaceBeforeChar` only when one is chosen. Paratext's window offers the
+     * {@link NumberSettingsSpaceCharacter} spaces, but a project may store another space character:
+     * it reads as stored, and a save accepts any one space character.
+     *
+     * @experimental
      */
-    spaceBefore: 'notAllowed' | 'any' | NumberSettingsSpaceCharacter;
-    /** The space after a number, as `spaceBefore`. `Settings.xml`: `NumberSpaceAfterChar` */
-    spaceAfter: 'notAllowed' | 'any' | NumberSettingsSpaceCharacter;
-    /** Whether ordinals follow or come before the number. `Settings.xml`: `NumberOrdinalType` */
+    spaceBefore:
+      | 'notAllowed'
+      | 'any'
+      | NumberSettingsSpaceCharacter
+      // Keeps autocomplete for the known values while allowing any other space character
+      | (string & {});
+    /**
+     * The space after a number, as `spaceBefore`. `Settings.xml`: `NumberSpaceAfterChar`
+     *
+     * @experimental
+     */
+    spaceAfter:
+      | 'notAllowed'
+      | 'any'
+      | NumberSettingsSpaceCharacter
+      // Keeps autocomplete for the known values while allowing any other space character
+      | (string & {});
+    /**
+     * Whether ordinals follow or come before the number. `Settings.xml`: `NumberOrdinalType`
+     *
+     * @experimental
+     */
     ordinalType: 'suffix' | 'prefix';
-    /** The ordinals, such as `st nd rd th`, separated by spaces. `Settings.xml`: `NumberOrdinals` */
+    /**
+     * The ordinals, such as `st nd rd th`, separated by spaces. `Settings.xml`: `NumberOrdinals`
+     *
+     * @experimental
+     */
     ordinals: string;
     /**
      * Whether the settings have been reviewed. `Settings.xml`: `NumberSettingsHaveBeenReviewed`
      * (`T` or `F`)
+     *
+     * @experimental
      */
     haveBeenReviewed: boolean;
   };

@@ -8137,10 +8137,18 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     reviewed rule come from ParatextData and are not copied.
   - Unlike the other computed settings it can be saved. `SetProjectSetting` checks the whole
     object first, then writes every field through the typed setters inside its existing
-    Send/Receive write scope, with one `Settings.xml` save and one setting update event.
-  - An emptied field of the four is left unstored, so the reviewed rule decides how it reads:
-    saving a read with `haveBeenReviewed: false` brings Paratext's defaults back. A space
-    character's key is stored only when a character is chosen.
+    Send/Receive write scope, with one `Settings.xml` save and one setting update event. The check
+    refuses control characters, which Paratext can read back as nothing, and characters
+    Settings.xml can't hold. If the write or the save fails, `SettingsSave.WriteAllOrNothing` puts
+    the settings in memory back as they were, so no later read or save carries what wasn't saved.
+  - A save takes spaces out of the three punctuation fields, as Paratext 9's window does.
+  - An emptied field of the four is stored as empty when the object says the settings are
+    reviewed, as Paratext 9's window stores it. When it says they aren't, the field is left
+    unstored, so the reviewed rule decides how it reads: saving a read with
+    `haveBeenReviewed: false` brings Paratext's defaults back. A space character's key is stored
+    only when a character is chosen.
+  - A side's space may be any one space character, not only the eight the window offers, so a
+    project that stores another reads it and can save it back.
   - A save is refused on a Study Bible Additions project. Its Numbers check reads the settings of
     the project the merged Study Bible takes its settings from, which is the base project, so
     Number settings saved there would apply nowhere, and a later read would show rules not in
@@ -8162,13 +8170,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     rule, and one save per key.
   - A data type on a new data provider: the settings are project settings, which the project data
     provider already serves with its write gate and update events.
-  - Leaving an emptied field stored as empty: it would read as empty before review too, so a save
+  - Always storing an emptied field as empty: it would read as empty before review too, so a save
     with `haveBeenReviewed: false` could not bring the defaults back.
+  - Always leaving an emptied field unstored: users would see no difference once the settings are
+    reviewed, but Settings.xml would differ from what Paratext 9 stores.
 - **Consequences:**
   - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
   - In an auxiliary resource, an emptied field reads as empty even before review, because leaving
     it unstored would read the base project's value.
-  - A Study Bible Additions project's Number settings are changed only in its base project.
+  - A Study Bible Additions project's Number settings are changed only in its base project. Its
+    subscribers, and those of an auxiliary resource that reads its base project's settings, get no
+    setting update when the base project's are saved.
   - The Quotation rules can follow the same pattern when they get a window.
 
 ## adr-offered-interface-languages-allowlist: The interface languages offered to users are an explicit allowlist, not a coverage rule
