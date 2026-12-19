@@ -7,6 +7,7 @@ using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
+using PtxUtils;
 
 namespace TestParanextDataProvider.Projects;
 
@@ -205,7 +206,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
         );
     }
 
-    private static string With(string json, string field, JsonNode value)
+    private static string With(string json, string field, JsonNode? value)
     {
         JsonNode settings = JsonNode.Parse(json)!;
         settings[field] = value;
@@ -389,10 +390,11 @@ internal class NumberSettingsSettingTests : PapiTestBase
     }
 
     /// <summary>
-    /// Makes the test project a Study Bible Additions project of a new base project that stores
-    /// <paramref name="baseNumberSettings"/>
+    /// Makes the test project a project of <paramref name="projectType"/> based on a new project
+    /// that stores <paramref name="baseNumberSettings"/>
     /// </summary>
-    private DummyScrText MakeStudyBibleAdditionsOfABaseWith(
+    private DummyScrText MakeProjectOfABaseWith(
+        Enum<ProjectType> projectType,
         Dictionary<string, string> baseNumberSettings
     )
     {
@@ -400,24 +402,33 @@ internal class NumberSettingsSettingTests : PapiTestBase
         foreach (var (key, value) in baseNumberSettings)
             baseScrText.Settings.ParametersDictionary[key] = value;
         ParatextProjects.FakeAddProject(CreateProjectDetails(baseScrText), baseScrText);
-        _scrText.Settings.TranslationInfo = new TranslationInformation(
-            ProjectType.StudyBibleAdditions,
-            baseScrText
-        );
+        _scrText.Settings.TranslationInfo = new TranslationInformation(projectType, baseScrText);
         return baseScrText;
     }
 
-    [Test]
-    public void SetProjectSetting_StudyBibleAdditions_StoresEveryFieldSoNoneReadsFromTheBase()
-    {
-        var baseNumberSettings = new Dictionary<string, string>
+    private static readonly Dictionary<string, string> s_baseNumberSettings =
+        new()
         {
             ["NumberMedialPunctuation"] = ":",
             ["NumberSpacing"] = "bothRequired",
             ["NumberSpaceBeforeChar"] = "\u2009",
             ["NumberSettingsHaveBeenReviewed"] = "T",
         };
-        using DummyScrText baseScrText = MakeStudyBibleAdditionsOfABaseWith(baseNumberSettings);
+
+    // The project types whose unstored settings Paratext reads from their base project
+    private static readonly object[] ProjectTypesReadingTheirBase =
+    [
+        ProjectType.StudyBibleAdditions,
+        ProjectType.AuxiliaryResource,
+    ];
+
+    [TestCaseSource(nameof(ProjectTypesReadingTheirBase))]
+    public void SetProjectSetting_ProjectReadingItsBase_StoresEveryFieldSoNoneReadsFromTheBase(
+        Enum<ProjectType> projectType
+    )
+    {
+        var baseNumberSettings = s_baseNumberSettings;
+        using DummyScrText baseScrText = MakeProjectOfABaseWith(projectType, baseNumberSettings);
         // The positive control: before the save, the project reads its base's Number settings
         var before = ReadNumberSettings()!;
         Assert.That(before["medialPunctuation"]!.GetValue<string>(), Is.EqualTo(":"));
@@ -458,6 +469,32 @@ internal class NumberSettingsSettingTests : PapiTestBase
             Is.EquivalentTo(baseNumberSettings),
             "the base project's own Number settings are left as they were"
         );
+    }
+
+    /// <summary>
+    /// A daughter project has a base project but keeps its own settings, so an emptied field is
+    /// left unstored there as in any other project
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_DaughterOfABase_LeavesAnEmptiedFieldUnstored()
+    {
+        using DummyScrText baseScrText = MakeProjectOfABaseWith(
+            ProjectType.Daughter,
+            s_baseNumberSettings
+        );
+        // The positive control: the project reads Paratext's defaults, not its base's settings
+        Assert.That(
+            ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(),
+            Is.EqualTo("-/")
+        );
+
+        SaveNumberSettings(
+            With(With(DefaultsNotReviewed, "medialPunctuation", ""), "haveBeenReviewed", true)
+        );
+
+        Assert.That(StoredNumberSettings(), Does.Not.ContainKey("NumberMedialPunctuation"));
+        Assert.That(StoredNumberSettings(), Does.Not.ContainKey("NumberSpaceBeforeChar"));
+        Assert.That(ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(), Is.Empty);
     }
 
     /// <summary><see cref="EveryFieldChanged"/> with other spaces</summary>

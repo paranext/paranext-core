@@ -154,13 +154,14 @@ public sealed record NumberSettings
     /// settings are reviewed and as its default before, where a stored empty value would read as
     /// empty either way. A space character's key is stored only when a character is chosen.
     ///
-    /// A Study Bible Additions project reads any Number setting it doesn't store from its base
-    /// project. A save makes the settings its own, so there every field is stored, an empty one as
-    /// empty. Such a project's emptied field therefore reads as empty even before review.
+    /// A project whose settings ParatextData delegates to its base project (a Study Bible Additions
+    /// project or an auxiliary resource) reads any Number setting it doesn't store from that base. A
+    /// save makes the settings its own, so there every field is stored, an empty one as empty. Such
+    /// a project's emptied field therefore reads as empty even before review.
     /// </remarks>
     public void WriteTo(ProjectSettings settings)
     {
-        string? noValue = settings.IsStudyBibleAdditions ? "" : null;
+        string? noValue = settings.DelegatedText ? "" : null;
         bool isSpaceRequiredBefore = SpaceBefore != SpaceNotAllowed;
         bool isSpaceRequiredAfter = SpaceAfter != SpaceNotAllowed;
 

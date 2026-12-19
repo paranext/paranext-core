@@ -8141,10 +8141,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - An emptied field of the four is left unstored, so the reviewed rule decides how it reads:
     saving a read with `haveBeenReviewed: false` brings Paratext's defaults back. A space
     character's key is stored only when a character is chosen.
-  - A Study Bible Additions project reads any Number setting it doesn't store from its base
-    project, and ParatextData keeps no flag for Number settings (only one for Scripture
-    reference settings). There a save stores every field, empty ones as empty, so the settings
-    become the project's own.
+  - A project whose settings ParatextData delegates to its base (`ProjectSettings.DelegatedText`:
+    a Study Bible Additions project or an auxiliary resource) reads any Number setting it doesn't
+    store from that base, and ParatextData keeps no flag for Number settings (only one for
+    Scripture reference settings). There a save stores every field, empty ones as empty, so the
+    settings become the project's own. A daughter project or a back translation keeps its own
+    settings, so the rule above applies to it.
   - There is no role check in core: the window that changes Number settings enforces that only
     administrators do.
   - `projectSettings.json` must register a default; it registers what a project with nothing
@@ -8160,8 +8162,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     with `haveBeenReviewed: false` could not bring the defaults back.
 - **Consequences:**
   - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
-  - In a Study Bible Additions project, an emptied field reads as empty even before review, because
-    leaving it unstored would read the base project's value.
+  - In a Study Bible Additions project or an auxiliary resource, an emptied field reads as empty
+    even before review, because leaving it unstored would read the base project's value.
   - The Quotation rules can follow the same pattern when they get a window.
 
 ## adr-offered-interface-languages-allowlist: The interface languages offered to users are an explicit allowlist, not a coverage rule
