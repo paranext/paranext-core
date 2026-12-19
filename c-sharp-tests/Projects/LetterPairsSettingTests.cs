@@ -123,4 +123,33 @@ internal class LetterPairsSettingTests : PapiTestBase
             Is.EqualTo(new[] { "a/A à/À", "b/B", "c/C" })
         );
     }
+
+    [Test]
+    public void SetProjectSetting_SortOrderWrittenAsIcuRules_IsRefusedAndChangesNothing()
+    {
+        _scrText.Language.CharacterStr = "&a < b < ch";
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => SaveLetterPairs("""[["a","A"]]""")
+        );
+
+        Assert.That(ex!.Message, Does.Contain("ICU"));
+        Assert.That(_scrText.Language.CharacterStr, Is.EqualTo("&a < b < ch"));
+    }
+
+    /// <summary>
+    /// The library stores character lines that read as ICU sort rules as ICU rules, and an empty
+    /// alphabet reads that way, so saving it would leave a language whose letters can't be changed
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_NoLetters_IsRefusedAndChangesNothing()
+    {
+        _scrText.Language.CharacterStr = "a/A\nb/B";
+
+        var ex = Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("[]"));
+
+        Assert.That(ex!.Message, Does.Contain("ICU"));
+        Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
+        Assert.That(_scrText.Language.CharactersDefinedByIcuRules, Is.False);
+    }
 }

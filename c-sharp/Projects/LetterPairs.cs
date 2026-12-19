@@ -43,9 +43,24 @@ internal static class LetterPairs
     public static void Save(ScrText scrText, IReadOnlyList<string[]> entries)
     {
         ScrLanguage language = scrText.Language;
-        language.CharacterStr = ToCharacterStr(entries, language.CharacterLines.ToList());
+        if (language.CharactersDefinedByIcuRules)
+            throw new InvalidOperationException(IcuRulesRefusal);
+
+        string characterStr = ToCharacterStr(entries, language.CharacterLines.ToList());
+        // The library stores lines that read as ICU sort rules as ICU rules, as an empty alphabet
+        // does, and those would leave the language with no letters to change
+        if (ParatextStringCollator.IsValidIcuRules(characterStr))
+            throw new InvalidOperationException(
+                "These letters can't be saved: Paratext would read them as ICU sort rules, "
+                    + "and the language would have no alphabet to change."
+            );
+        language.CharacterStr = characterStr;
         language.Save(scrText);
     }
+
+    public const string IcuRulesRefusal =
+        "This project's language sets its sort order with ICU rules, so it has no alphabet "
+        + "to change.";
 
     /// <summary>
     /// The character lines for <paramref name="entries"/>. Entries on one line sort as one letter
