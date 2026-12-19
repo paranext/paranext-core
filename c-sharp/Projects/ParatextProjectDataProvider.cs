@@ -2395,6 +2395,10 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         SendDataUpdateEvent(ProjectDataType.SETTING, "project setting data update event");
         PublishContextKeys();
 
+        // The alphabet is kept in the language file, which no Settings.xml notice covers
+        if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
+            ProjectLanguageChanges.Announce(PapiClient, ProjectDetails.Metadata.Id);
+
         // If the write changed a setting that backs the project-picker / Home metadata (name,
         // fullName, language, languageTag, isEditable), tell those list consumers the metadata is
         // stale so they refetch it, rather than showing the old value until an unrelated refresh.

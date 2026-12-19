@@ -266,4 +266,49 @@ internal class LetterPairsSettingTests : PapiTestBase
 
         Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
     }
+
+    private const string LanguageChangedEvent = "platformScripture.onDidChangeProjectLanguage";
+
+    /// <summary>The payloads of the language-changed notices sent so far, as JSON</summary>
+    private List<string> SentLanguageChangedNotices()
+    {
+        var notices = new List<string>();
+        while (Client.SentEventCount > 0)
+        {
+            var (eventType, eventParameters) = Client.NextSentEvent;
+            if (eventType == LanguageChangedEvent)
+                notices.Add(
+                    JsonSerializer.Serialize(
+                        eventParameters,
+                        SerializationOptions.CreateSerializationOptions()
+                    )
+                );
+        }
+        return notices;
+    }
+
+    [Test]
+    public void SetProjectSetting_LetterPairs_SendsOneLanguageChangedNotice()
+    {
+        _scrText.Language.CharacterStr = "a/A";
+        SentLanguageChangedNotices();
+
+        SaveLetterPairs("""[["a","A"],["b","B"]]""");
+
+        Assert.That(
+            SentLanguageChangedNotices(),
+            Is.EqualTo(new[] { $$"""{"projectId":"{{_projectId}}"}""" })
+        );
+    }
+
+    [Test]
+    public void SetProjectSetting_Refused_SendsNoLanguageChangedNotice()
+    {
+        _scrText.Language.CharacterStr = "&a < b < ch";
+        SentLanguageChangedNotices();
+
+        Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("""[["a","A"]]"""));
+
+        Assert.That(SentLanguageChangedNotices(), Is.Empty);
+    }
 }
