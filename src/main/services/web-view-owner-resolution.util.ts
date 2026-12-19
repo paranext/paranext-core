@@ -13,7 +13,10 @@ import {
 } from '@main/services/window-state.service';
 import { clearWindowPendingContent } from '@main/services/window-layout-persistence.service';
 import { shouldContentAvoidDocumentFocus } from '@main/window-activation.util';
-import { resolveShardForWindow } from '@main/services/target-shard-resolver.util';
+import {
+  resolveShardForWindow,
+  WINDOW_START_TIMEOUT_MS,
+} from '@main/services/target-shard-resolver.util';
 import { SavedWebViewDefinition, WebViewId } from '@shared/models/web-view.model';
 import { Layout } from '@shared/models/docking-framework.model';
 import { NewWindowPlacement } from '@shared/models/tab-drag.model';
@@ -504,6 +507,7 @@ export async function createFreshWindow(
       NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
       webViewShards,
       windowId,
+      WINDOW_START_TIMEOUT_MS,
     );
   } catch (e) {
     await closeAbandonedWindow();

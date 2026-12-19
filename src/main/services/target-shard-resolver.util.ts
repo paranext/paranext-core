@@ -7,7 +7,7 @@
  */
 
 import { ServiceShardIndex } from '@main/services/service-shard-index';
-import { getTargetWindowId } from '@main/services/window-state.service';
+import { getTargetWindowId, wasWindowEverReady } from '@main/services/window-state.service';
 import { logger } from '@shared/services/logger.service';
 import { Unsubscriber } from 'platform-bible-utils';
 
@@ -20,8 +20,39 @@ import { Unsubscriber } from 'platform-bible-utils';
  * The wait ends as soon as the announcement arrives, so the bound only ever elapses for a shard
  * that is not coming at all because its own start failed. Long enough that a busy startup does not
  * trip it, short enough that such a window fails visibly instead of hanging.
+ *
+ * A window whose renderer has not started yet is a different wait: see
+ * {@link WINDOW_START_TIMEOUT_MS}.
  */
 const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
+
+/**
+ * How long to wait for a shard of a window whose renderer has not started yet.
+ *
+ * Unlike a window that is already running, such a window has to load the renderer bundle and
+ * connect to the network service before it registers anything, which takes several seconds and
+ * longer on a slow or busy machine. The wait ends as soon as the shard is announced, so this bound
+ * costs time only for a window that never starts. It is kept well under the 30-second default
+ * request timeout (the `platform.requestTimeout` setting) so that a caller waiting on a move or an
+ * open into such a window normally hears this wait's own error rather than a transport timeout. The
+ * caller's clock also covers the steps before this wait, such as creating the window, so a slow
+ * creation can still use up the rest of that budget.
+ */
+export const WINDOW_START_TIMEOUT_MS = 20000;
+
+/**
+ * How long {@link resolveShardForWindow} should wait for the shard of a window a caller named.
+ *
+ * A window that has never been ready may still be starting its renderer, so it gets
+ * {@link WINDOW_START_TIMEOUT_MS}. One that has been ready only has registration skew to wait out,
+ * the default; that includes a window reloading after its renderer died, which is a recovery rather
+ * than a start-up.
+ *
+ * @param windowId The window the caller named
+ */
+export function getShardAnnouncementTimeoutForWindow(windowId: string): number {
+  return wasWindowEverReady(windowId) ? SHARD_ANNOUNCEMENT_GRACE_MS : WINDOW_START_TIMEOUT_MS;
+}
 
 /**
  * Start watching for the given window's announcement of its shard of this service.
@@ -31,10 +62,14 @@ const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
  * finishes the instant one does.
  *
  * Started BEFORE the first lookup, deliberately. An announcement that lands while that lookup is in
- * flight would otherwise be missed, and the call would then wait out the whole grace period for
- * news it had already been given.
+ * flight would otherwise be missed, and the call would then wait out its whole bound for news it
+ * had already been given.
  */
-function watchForShardAnnouncement<T>(shardIndex: ServiceShardIndex<T>, windowId: string) {
+function watchForShardAnnouncement<T>(
+  shardIndex: ServiceShardIndex<T>,
+  windowId: string,
+  announcementTimeoutMs: number,
+) {
   let settle: (() => void) | undefined;
   const announced = new Promise<void>((resolve) => {
     settle = resolve;
@@ -42,13 +77,13 @@ function watchForShardAnnouncement<T>(shardIndex: ServiceShardIndex<T>, windowId
   const unsubscribe: Unsubscriber = shardIndex.onDidAddShard((announcedWindowId) => {
     if (announcedWindowId === windowId) settle?.();
   });
-  const graceTimeout = setTimeout(() => settle?.(), SHARD_ANNOUNCEMENT_GRACE_MS);
+  const announcementTimeout = setTimeout(() => settle?.(), announcementTimeoutMs);
   return {
-    /** Resolves when the window announces its shard, or when the grace period runs out */
+    /** Resolves when the window announces its shard, or when the wait's bound runs out */
     announced,
     /** Stop watching. Safe whether or not {@link announced} was ever awaited */
     stopWatching() {
-      clearTimeout(graceTimeout);
+      clearTimeout(announcementTimeout);
       unsubscribe();
     },
   };
@@ -74,12 +109,18 @@ export type TargetWindowShard<T> = {
  * @param serviceName Name the service is known by, for the errors this raises
  * @param shardIndex The router's index of the service's shards
  * @param windowId The window whose shard to resolve
- * @throws When the window's shard is not available and does not announce within the grace period
+ * @param announcementTimeoutMs How long to wait for a shard that has not been announced yet. The
+ *   default covers registration skew in a window whose renderer is already running (see
+ *   {@link SHARD_ANNOUNCEMENT_GRACE_MS}); a caller whose window may still be starting passes
+ *   {@link WINDOW_START_TIMEOUT_MS} or {@link getShardAnnouncementTimeoutForWindow}. The wait ends as
+ *   soon as the shard is announced, so a longer bound costs time only when the shard never comes.
+ * @throws When the window's shard is not available and is not announced within that time
  */
 export async function resolveShardForWindow<T>(
   serviceName: string,
   shardIndex: ServiceShardIndex<T>,
   windowId: string,
+  announcementTimeoutMs: number = SHARD_ANNOUNCEMENT_GRACE_MS,
 ): Promise<T> {
   // Read before resolving rather than after: an entry evicted while the resolve was in flight was
   // still a registration that failed to resolve, not a window that never registered one
@@ -89,7 +130,9 @@ export async function resolveShardForWindow<T>(
   // needs is a moment behind. Failing on first look would turn that ordinary skew into an error
   // for anything fired at a window in its first instants, which is exactly when a keyboard
   // shortcut or an activating extension is most likely to fire one.
-  const shardAnnouncement = isIndexed ? undefined : watchForShardAnnouncement(shardIndex, windowId);
+  const shardAnnouncement = isIndexed
+    ? undefined
+    : watchForShardAnnouncement(shardIndex, windowId, announcementTimeoutMs);
 
   try {
     let shard = await shardIndex.getShard(windowId);

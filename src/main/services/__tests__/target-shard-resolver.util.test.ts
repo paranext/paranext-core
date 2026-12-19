@@ -246,4 +246,64 @@ describe('resolveShardForWindow', () => {
       vi.useRealTimers();
     }
   });
+
+  test('gives up after the default bound when the caller names none', async () => {
+    vi.useFakeTimers();
+    try {
+      const { index, announceShard } = shardIndexAwaitingAnnouncement(async (windowId) => ({
+        servedBy: windowId,
+      }));
+
+      const resolving = resolveShardForWindow('TestService', index, '5');
+      resolving.catch(() => undefined);
+
+      // A shard that turns up after the default bound arrives too late to rescue this call
+      await vi.advanceTimersByTimeAsync(6_000);
+      announceShard('5');
+
+      await expect(resolving).rejects.toThrow('is not available');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('waits as long as a caller-given bound for a window whose renderer is still starting', async () => {
+    // A caller that has just created the window waits out the renderer's whole start, which takes
+    // longer than the default bound allows
+    vi.useFakeTimers();
+    try {
+      const { index, announceShard } = shardIndexAwaitingAnnouncement(async (windowId) => ({
+        servedBy: windowId,
+      }));
+
+      const resolving = resolveShardForWindow('TestService', index, '5', 20_000);
+      resolving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      announceShard('5');
+
+      await expect(resolving).resolves.toEqual({ servedBy: '5' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('still gives up once a caller-given bound runs out', async () => {
+    vi.useFakeTimers();
+    try {
+      const { index, announceShard } = shardIndexAwaitingAnnouncement(async (windowId) => ({
+        servedBy: windowId,
+      }));
+
+      const resolving = resolveShardForWindow('TestService', index, '5', 20_000);
+      resolving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(21_000);
+      announceShard('5');
+
+      await expect(resolving).rejects.toThrow('is not available');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -76,6 +76,9 @@ vi.mock('@main/services/window-state.service', () => ({
   isWindowClosing: () => false,
   // Driven by the window fixture, so a routed open names a window these tests actually set up
   isWindowTracked: mocks.isWindowTracked,
+  // Every window in these tests has been serving requests, so a shard wait keeps its short bound
+  wasWindowEverReady: () => true,
+  isWindowAbandoned: () => false,
   getFocusedWindowId: mocks.getFocusedWindowId,
   // No test here is about the cross-window raise; the app holding focus is what allows one
   isApplicationFocused: () => true,

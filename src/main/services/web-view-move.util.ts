@@ -11,12 +11,16 @@ import {
   focusWindow,
   isApplicationFocused,
   isWindowClosing,
+  isWindowAbandoned,
 } from '@main/services/window-state.service';
 import {
   forgetWindowWithholding,
   shouldContentAvoidDocumentFocus,
 } from '@main/window-activation.util';
-import { resolveShardForWindow } from '@main/services/target-shard-resolver.util';
+import {
+  getShardAnnouncementTimeoutForWindow,
+  resolveShardForWindow,
+} from '@main/services/target-shard-resolver.util';
 import { SavedWebViewDefinition, WebViewId } from '@shared/models/web-view.model';
 import {
   describeWebViewMoveFailure,
@@ -320,12 +324,20 @@ async function moveCapturedWebView(
       throw new Error(
         `Cannot move webview ${webViewId} to window ${target.windowId}: that window is closing.`,
       );
+    // A window that was given up on will never register anything, so waiting for it only delays
+    // the same failure
+    if (isWindowAbandoned(target.windowId))
+      throw new Error(
+        `Cannot move webview ${webViewId} to window ${target.windowId}: that window stopped working and was given up on.`,
+      );
     // Resolved before anything closes: an unknown target must fail the move with the web view
-    // untouched
+    // untouched. A target that has not finished starting (the tab menu lists every open window) is
+    // given its renderer's whole start to register.
     const shard = await resolveShardForWindow(
       NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
       webViewShards,
       target.windowId,
+      getShardAnnouncementTimeoutForWindow(target.windowId),
     );
     targetShard = shard;
     destinationWindowId = target.windowId;
