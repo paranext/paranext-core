@@ -207,69 +207,28 @@ jobs:
       - name: Verify third-party notices describe what this build ships
         run: npm run verify:third-party-notices:shipping-set
 
+      # The Windows and macOS installers are built UNSIGNED, and this workflow holds no code-signing
+      # or notarization secrets. This job runs every dependency's install scripts (`npm ci`) and then
+      # electron-builder from that same `node_modules`, so any secret given to a later step is within
+      # reach of any package in the tree. Nothing consumes signed builds of this repository: Paratext
+      # 10 is signed in `paranext/paratext-10-studio`. See `adr-core-release-builds-unsigned` before
+      # adding a signing secret back here.
       - name: Prepare release - Windows
         if: ${{ runner.os == 'Windows' }}
         timeout-minutes: 90
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --win
           mkdir release\\staged
           move release\\build\\*Setup*.exe release\\staged
 
-      - name: Code signing - Windows
-        if: ${{ runner.os == 'Windows' }}
-        timeout-minutes: 90
-        # See https://github.com/cognitedata/code-sign-action/blob/a29458b69495966f90920f07aeed5acfe03e1f45/README.md
-        # for descriptions. The action handles the signing secrets, so it is pinned to a reviewed
-        # commit rather than a tag its owner could move. Review the new code before bumping.
-        # The secrets are not confined to this step: the action writes them to $GITHUB_ENV as SM_*
-        # and leaves the decoded client certificate at D:\cognite_code_signing_github_actions.p12,
-        # so every later step on this leg can read them. TODO(PT-5030): clear both after signing.
-        env:
-          CERTIFICATE_HOST: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST }}
-          CERTIFICATE_HOST_API_KEY: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST_API_KEY }}
-          CLIENT_CERTIFICATE: ${{ secrets.WIN_CODE_SIGNING_CLIENT_CERT }}
-          CLIENT_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CODE_SIGNING_CLIENT_CERT_PASSWORD }}
-          KEYPAIR_ALIAS: ${{ secrets.WIN_CODE_SIGNING_KEYPAIR_ALIAS }}
-        uses: cognitedata/code-sign-action@a29458b69495966f90920f07aeed5acfe03e1f45 # v5
-        with:
-          path-to-binary: 'release\\staged'
-
-      # smctl can report a failed signing and still exit 0, which leaves the step above green. Check
-      # the signatures themselves so an unsigned installer never reaches the S3 upload.
-      - name: Verify code signatures - Windows
-        if: ${{ runner.os == 'Windows' }}
-        shell: pwsh
-        run: |
-          $files = @(Get-ChildItem -Path release\staged -File -Recurse)
-          if ($files.Count -eq 0) {
-            Write-Output '::error::release\staged has no files to verify'
-            exit 1
-          }
-          $invalid = 0
-          foreach ($f in $files) {
-            $signature = Get-AuthenticodeSignature -FilePath $f.FullName
-            Write-Output "$($signature.Status): $($f.Name) (signer: $($signature.SignerCertificate.Subject))"
-            if ($signature.Status -ne 'Valid') { $invalid++ }
-          }
-          if ($invalid -gt 0) {
-            Write-Output "::error::$invalid of $($files.Count) files in release\staged lack a valid signature"
-            exit 1
-          }
-
       - name: Prepare release - macOS
         if: ${{ runner.os == 'macOS' }}
         timeout-minutes: 90
         env:
-          # The APPLE_* values are used for auto updates signing
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          # This is used for uploading release assets to github
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without this, electron-builder signs with any Developer ID identity it finds in the
+          # runner's keychain. `.erb/scripts/notarize.js` skips signing and notarizing on its own
+          # without `CSC_LINK` and the `APPLE_*` variables, which this workflow does not set.
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: |
           npx electron-builder --publish never --mac
           mkdir release/staged
@@ -289,8 +248,6 @@ jobs:
         env:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
-          # This is used by electron-builder to prepare the release
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --linux
           # In the same block rather than a following step: a broken snap should fail the release
@@ -354,6 +311,7 @@ jobs:
           # only update if the release is still a draft
           updateOnlyUnreleased: true
 
+      # Uploads the installers unsigned; see the comment on "Prepare release - Windows".
       - name: Upload release assets to S3
         if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
         timeout-minutes: 90
