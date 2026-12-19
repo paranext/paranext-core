@@ -80,8 +80,19 @@ export function filterProjectSettingsContributionsByProjectInterfaces(
   return Object.keys(resultingContributions).length > 0 ? resultingContributions : undefined;
 }
 
-let networkObject: IProjectSettingsService;
-const initialize = createCachedInitializer(async () => {
+let networkObject: IProjectSettingsService | undefined;
+
+/**
+ * Cached resolution of the project settings network object, re-armed when it is disposed.
+ *
+ * The extension host hosts it, so `platform.restartExtensionHost` disposes it and revokes this
+ * process's proxy to it. Without the re-arm, main and the renderers would keep calling that revoked
+ * proxy until the app is relaunched. `theme-data.service.ts` explains the mechanism in full,
+ * including why the `onDidDispose` unsubscriber is not kept.
+ */
+let initialize = createCachedInitializer(initializeProjectSettingsService);
+
+async function initializeProjectSettingsService(): Promise<void> {
   const localProjectSettingsService = await networkObjectService.get<IProjectSettingsService>(
     projectSettingsServiceNetworkObjectName,
   );
@@ -90,11 +101,19 @@ const initialize = createCachedInitializer(async () => {
       `${projectSettingsServiceNetworkObjectName} is not available as a network object`,
     );
   networkObject = localProjectSettingsService;
-});
+  localProjectSettingsService.onDidDispose(() => {
+    networkObject = undefined;
+    initialize = createCachedInitializer(initializeProjectSettingsService);
+  });
+}
 
 export const projectSettingsService = createSyncProxyForAsyncObject<IProjectSettingsService>(
   async () => {
     await initialize();
+    if (!networkObject)
+      throw new Error(
+        `${projectSettingsServiceNetworkObjectName} is not available as a network object`,
+      );
     return networkObject;
   },
   projectSettingsServiceObjectToProxy,
