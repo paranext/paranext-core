@@ -51,7 +51,11 @@ internal static class OldPunctuationStatuses
         }
     }
 
-    private static void WaitForSync(string projectId)
+    /// <summary>
+    /// Moves the project's statuses once the sync that refused the move stops blocking the project.
+    /// Internal so tests can start the wait after the sync has already ended.
+    /// </summary>
+    internal static void WaitForSync(string projectId)
     {
         lock (s_waitingLock)
         {
@@ -59,7 +63,15 @@ internal static class OldPunctuationStatuses
             // Removing first keeps the handler attached once
             SendReceiveWriteLock.BlockStateChanged -= OnBlockStateChanged;
             SendReceiveWriteLock.BlockStateChanged += OnBlockStateChanged;
+            // The sync may have stopped blocking the project before the handler was attached. The
+            // handler takes this lock too, so whichever of the two removes the project moves it.
+            if (SendReceiveWriteLock.IsBlocked(projectId))
+                return;
+            s_waitingForSync.Remove(projectId);
+            if (s_waitingForSync.Count == 0)
+                SendReceiveWriteLock.BlockStateChanged -= OnBlockStateChanged;
         }
+        _ = Task.Run(() => MoveAfterSync(projectId));
     }
 
     /// <summary>

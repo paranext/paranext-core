@@ -338,6 +338,19 @@ internal class OldPunctuationStatusesTests
         Assert.That(SavedFileShowsTheMove, Is.True.After(5000, 50));
     }
 
+    [Test]
+    public void WaitForSync_SyncEndedBeforeTheWaitBegan_MovesAtOnce()
+    {
+        // A sync refused the move and stopped blocking the project before the wait began, so no
+        // change of the block state is left to start the move
+        var sample = InstallSample();
+        SaveOldStatuses(valid: "#", invalid: "@");
+
+        OldPunctuationStatuses.WaitForSync(sample.ProjectId);
+
+        Assert.That(SavedFileShowsTheMove, Is.True.After(5000, 50));
+    }
+
     /// <summary>
     /// Whether the project's Settings.xml holds "#" as approved and no old setting. False while
     /// the file can't be read, such as while it is being saved.
