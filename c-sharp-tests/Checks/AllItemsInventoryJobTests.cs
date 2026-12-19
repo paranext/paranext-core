@@ -130,6 +130,19 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         );
     }
 
+    // Both have verse number -1 in their VerseRef, which the range filter compares as verse 0
+    [TestCase("“28")]
+    [TestCase("1000")]
+    public void AllItemsJob_UnreadableVerseNumber_CompletesAndKeepsWhatFollows(string verseNumber)
+    {
+        PutGenesis($"\\c 1\r\n\\p\r\n\\v 1 abc\r\n\\v {verseNumber} bcd\r\n\\v 29 cde\r\n");
+
+        Assert.That(
+            FindAllItems(Words).Select(item => item.Key),
+            Is.EquivalentTo(new[] { "abc", "bcd", "cde" })
+        );
+    }
+
     [Test]
     public void ItemJob_EmptyKey_FindsNothingAndReportsTheError()
     {
