@@ -3629,10 +3629,6 @@ declare module 'papi-shared-types' {
 
     'platformScripture.nonRepeatableWords': string;
 
-    'platformScripture.validMarkers': string;
-
-    'platformScripture.invalidMarkers': string;
-
     'platformScripture.validPunctuation': string;
 
     'platformScripture.invalidPunctuation': string;
