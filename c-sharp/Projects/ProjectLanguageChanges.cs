@@ -3,12 +3,6 @@ using Paranext.DataProvider.NetworkObjects.Documentation;
 namespace Paranext.DataProvider.Projects;
 
 /// <summary>
-/// The payload of <see cref="ProjectLanguageChanges.EventType"/>. Must serialize to the
-/// <c>ProjectLanguageChanged</c> type in <c>platform-scripture.d.ts</c>.
-/// </summary>
-internal sealed record ProjectLanguageChanged(string ProjectId);
-
-/// <summary>
 /// Tells the checks and extensions that this backend saved a project's language settings (its
 /// LDML file), which change its letters and so what the checks do. Settings.xml changes are
 /// noticed from the file watcher instead; a language file changed by a Send/Receive or another
