@@ -84,7 +84,10 @@ internal class NumberSettingsOnDiskTests
         var folderMode = File.GetUnixFileMode(_sample.ProjectFolder);
         var fileMode = File.GetUnixFileMode(settingsXmlPath);
         File.SetUnixFileMode(settingsXmlPath, UnixFileMode.UserRead);
-        File.SetUnixFileMode(_sample.ProjectFolder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(
+            _sample.ProjectFolder,
+            UnixFileMode.UserRead | UnixFileMode.UserExecute
+        );
         try
         {
             Assert.That(
@@ -119,10 +122,7 @@ internal class NumberSettingsOnDiskTests
                 provider.GetProjectSetting(ProjectSettingsNames.PB_NUMBER_SETTINGS),
                 Is.EqualTo(before)
             );
-            Assert.That(
-                File.ReadAllText(settingsXmlPath),
-                Is.EqualTo(settingsXmlBefore)
-            );
+            Assert.That(File.ReadAllText(settingsXmlPath), Is.EqualTo(settingsXmlBefore));
             Assert.That(_sample.Client.SentEventCount, Is.Zero, "no setting update is sent");
         });
     }

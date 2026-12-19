@@ -267,7 +267,11 @@ internal class NumberSettingsSettingTests : PapiTestBase
     {
         SaveNumberSettings(
             With(
-                With(With(EveryFieldChanged, "initialPunctuation", "( ["), "medialPunctuation", " - "),
+                With(
+                    With(EveryFieldChanged, "initialPunctuation", "( ["),
+                    "medialPunctuation",
+                    " - "
+                ),
                 "finalPunctuation",
                 ") ]"
             )
@@ -336,7 +340,10 @@ internal class NumberSettingsSettingTests : PapiTestBase
         // A character Settings.xml can't hold, and control characters, a line break among them,
         // which Paratext reads back as nothing
         // Named, since the test runner drops a case whose name holds this character
-        new TestCaseData("medialPunctuation", "-\u0001").SetArgDisplayNames("medialPunctuation", "-U+0001"),
+        new TestCaseData("medialPunctuation", "-\u0001").SetArgDisplayNames(
+            "medialPunctuation",
+            "-U+0001"
+        ),
         new object?[] { "decimalPoint", "\n" },
         // Named, since the test runner drops a case whose name holds this character
         new TestCaseData("decimalPoint", "\uFFFE").SetArgDisplayNames("decimalPoint", "U+FFFE"),
