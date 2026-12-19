@@ -651,5 +651,54 @@ internal class QuotationRulesSettingTests : PapiTestBase
         Assert.That(StoredSettings(), Is.EquivalentTo(before));
     }
 
+    /// <summary>
+    /// An auxiliary resource reads any quotation setting it doesn't store from its base project, but
+    /// its Quotations check uses its own settings: a save stores every part it gives, so those stop
+    /// following the base project, and a space left out still reads the base project's
+    /// </summary>
+    [Test]
+    public void Set_AuxiliaryResource_StoresItsPartsAndASpaceLeftOutReadsTheBaseProjects()
+    {
+        using DummyScrText baseScrText = CreateDummyProject();
+        StoreUsualEnglishRules(baseScrText);
+        Store(baseScrText, "VerboseQuotes", "Yes");
+        Store(baseScrText, "QuoteClosesAllQuoteLevels", "Yes");
+        Store(baseScrText, "ApplyQuoteRulesInFootnoteCitations", "F");
+        Store(baseScrText, "QuoteFirstLevelSpace", "U+00A0");
+        Store(baseScrText, "QuoteSecondLevelSpace", "U+202F");
+        ParatextProjects.FakeAddProject(CreateProjectDetails(baseScrText), baseScrText);
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.AuxiliaryResource,
+            baseScrText
+        );
+        var baseBefore = new Dictionary<string, string>(baseScrText.Settings.ParametersDictionary);
+        // The positive control: before the save, the project reads its base project's rules
+        QuotationRules before = GetRules();
+        Assert.That(before.ListAllMarksNearErrors, Is.True);
+        Assert.That(before.Spaces.SecondLevel, Is.EqualTo("U+202F"));
+
+        QuotationRules saved = UsualEnglishRules with
+        {
+            Levels = [Level("«", "»", "»"), Level("‹", "", "›"), Level("", "", "")],
+            ContinueAt = "p",
+            Spaces = new QuotationSpaces { SecondLevel = "" },
+        };
+        SaveRules(saved);
+
+        AssertSameRules(
+            GetRules(),
+            saved with
+            {
+                Spaces = new QuotationSpaces { FirstLevel = "U+00A0", SecondLevel = "" },
+            }
+        );
+        Assert.That(Stored("QuoteFirstLevelSpace"), Is.Null);
+        Assert.That(
+            baseScrText.Settings.ParametersDictionary,
+            Is.EquivalentTo(baseBefore),
+            "the base project's settings are left as they were"
+        );
+    }
+
     #endregion
 }
