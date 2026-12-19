@@ -225,7 +225,8 @@ global.webViewComponent = function InventoryWebView({
       return {
         ...config,
         statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
-        statusesInInventoryDataProvider: 'statusesInInventoryDataProvider' in config,
+        statusesInInventoryDataProvider:
+          'statusesInInventoryDataProvider' in config && config.statusesInInventoryDataProvider,
         titleKey: INVENTORY_TITLE_KEYS[webViewType],
       };
     }, [webViewType]);

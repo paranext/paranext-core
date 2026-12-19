@@ -8180,13 +8180,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `INVENTORY_TYPE_CONFIG`, an inventory that still keeps its statuses in project settings names
     them in `statusSettings`, and Punctuation's entry says `statusesInInventoryDataProvider`
     instead. The old settings, their validator and their strings are gone.
-  - `OldPunctuationStatuses.MoveToParatext9Lists` runs when `ParatextProjectDataProviderFactoryBase`
+  - `OldPunctuationStatuses` moves the old answers when `ParatextProjectDataProviderFactoryBase`
     first creates a project's data provider. If the project holds either old setting, then inside
     `SendReceiveWriteLock.EnterWrite` and in one save, it adds each old item that Paratext 9's
     verse-text lists don't mention, keeps Paratext 9's status where both hold one, and removes the
     old settings. A project without them is only read.
-  - If the move fails, because the project is syncing or Platform.Bible can't open it, the failure
-    is logged and the project opens. The old settings stay, and the move runs on the next open.
+  - Only an Administrator or a Translator moves them, the roles Paratext 9 lets change inventory
+    statuses, read from the same role check Manage Books uses. On anyone else's computer the old
+    settings stay, for such a teammate's computer to move; Send/Receive brings the result back.
+  - A move a sync refuses runs again once the sync stops blocking the project (on
+    `SendReceiveWriteLock.BlockStateChanged`, handed to the thread pool). Any other failure, such as
+    a project Platform.Bible can't open, is logged; the project opens and the old settings stay.
 - **Alternatives:**
   - Mapping the old names to Paratext 9's in `ProjectSettingsNames`, as the Characters inventory's
     settings are: each save would write the whole list read earlier, overwriting a change made
@@ -8199,10 +8203,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Keeping the old settings after the move, with a marker that it ran: removing them is the marker,
     and leaves nothing under the old names.
 - **Consequences:**
-  - Opening a project that holds the old settings writes its Settings.xml once, which reaches
-    teammates at the next Send/Receive. Opening any other project still writes nothing
-    (`ProjectOpenWritesNothingTests`).
-  - The move adds the project's always-valid punctuation to `ValidPunctuation`, as any save through
+  - Opening a project that holds the old settings, as an Administrator or a Translator, writes its
+    Settings.xml once, which reaches teammates at the next Send/Receive. Opening any other project,
+    or opening it in another role, still writes nothing (`ProjectOpenWritesNothingTests`).
+  - The old answers go only into the verse-text lists. The same save also writes the
+    `ValidPunctuation_NonText` and `InvalidPunctuation_NonText` lists as they were read, with the
+    project's always-valid punctuation added to both valid lists, as any save through
     `setInventoryItemStatus` does.
   - Remove `OldPunctuationStatuses` once no project is expected to hold the old names.
   - The Characters, Repeated words and Markers inventories still keep their statuses in project
