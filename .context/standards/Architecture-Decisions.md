@@ -10581,6 +10581,80 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   reaches a TypeScript caller as the error's `code`. The documented message prefix remains a
   fallback only where a caller may meet a core build without that change.
 
+## adr-quotation-rules-save-through-typed-settings: The Quotation rules are one computed project setting that saves every part through ParatextData's typed settings
+
+- **Date:** 2026-12-18
+- **Status:** Proposed — `platformScripture.quotationRules` is `@experimental`. The first consumer
+  is the Checking Assistant's Quotation rules window.
+- **Context:** The Quotations check reads the project's Quotation rules from many Settings.xml
+  keys: three levels of marks, three continuing marks, where a continuing mark is required, two
+  options, a space for each level, and the Quotation types settings. Several are not stored as they
+  read: a project that uses no quotation marks stores `none` as its first opening mark, a mark can
+  carry one alternate after `|`, `ContinueQuotes` and `ContinueInnerQuotes` follow the continuing
+  marks, and under Recommended the expected and unexpected types are ParatextData's, not stored
+  lists. A raw `setSetting` writes one key and saves Settings.xml once per key, so a window saving
+  the set could stop half way.
+- **Decision:**
+  - The Paratext project data provider computes a hidden project setting,
+    `platformScripture.quotationRules`, beside `platformScripture.copyrightNotice`. Get reads every
+    part through `ProjectSettings`' typed quotation properties, so `none`, the alternates and the
+    Recommended types come from ParatextData and are not copied.
+  - Set reads the whole object first and refuses a malformed one before anything is written: a part
+    left out or null, other than three levels, a null level, an unknown Quotation types option, a
+    quotation type that is null, empty or holds a comma (the lists are stored comma-separated), or a
+    control character or a character Settings.xml can't hold in any part. Then it writes every part
+    through the typed setters inside the existing Send/Receive write scope, with one `Settings.xml`
+    save and one setting update event. If the write or the save fails,
+    `SettingsSave.WriteAllOrNothing` puts the settings in memory back as they were, so no later read
+    or save carries what wasn't saved.
+  - The marks themselves are stored as given: the window applies Paratext 9's rules for them.
+  - A project that never set up its rules and one that uses no quotation marks both read an empty
+    first level, but Paratext 9's window treats them differently: it offers the usual English rules
+    for the first and shows the marks as not used for the second. So the value says which it is,
+    `firstLevelStored`, and a save stores an empty first level as `none` only where that is true.
+    Where it is false the first level is left unstored, so saving a never-set-up project's rules
+    doesn't make it one that uses no quotation marks.
+  - Under Recommended a save stores no expected or unexpected types, whatever the object holds, and
+    removes any stored before, as Paratext 9's Quotation rules window does. Under Custom it stores
+    the lists given.
+  - A Study Bible Additions project's save is refused. ParatextData builds its quotation
+    information from the base project's settings, so rules saved there would change neither the
+    Quotations run nor the setup status, and later reads would show rules that aren't in effect.
+    Get reads such a project's rules from its base project too (`ScrText.SettingsScrText`), so a
+    key the project stores itself doesn't show rules its check doesn't use. Core already treats
+    Study Bible Additions specially for Quotation types (`CheckSetupStatusLookup`).
+  - An auxiliary resource reads any quotation setting it doesn't store from its base project
+    (`ProjectSettings.DelegatedText`), but its Quotations check uses its own settings, so its save
+    is allowed. A save stores every mark, continuing mark and option, `ContinueAt` and the
+    Quotation types option, so those become the project's own and stop following the base project.
+    A space left out and the type lists under Recommended are not stored, so a space left out still
+    reads the base project's.
+  - Only project administrators may save it: `SetProjectSetting` refuses anyone else, through the
+    same gate as the project's language and referenced projects, so no caller can bypass the
+    window. The window still checks too, and is read-only for others. A raw `setSetting` of one of
+    the keys stays ungated, as every other key's is.
+  - `projectSettings.json` must register a default; it registers what a project with nothing stored
+    reads, and `QuotationRulesSettingTests`
+    `PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads` pins the
+    two together so the registered copy can't drift.
+  - The space between consecutive quote marks is left out: the ParatextData version core uses
+    (9.5.0.24) has no typed setting for it, and its Quotations check doesn't read one.
+- **Alternatives:**
+  - One project setting per key, each mapped to its Settings.xml name: no `none`, no Recommended
+    types, nothing keeping the continuing flags in step, and one save per key.
+  - Keeping the type lists stored under Recommended: they would come back unseen if the project
+    later switched to Custom, which Paratext 9 does not do.
+  - Saving a Study Bible Additions project's rules to its base project: a save in one project would
+    change another project's rules.
+- **Consequences:**
+  - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
+  - After a save that changes only the spaces, the Quotations check keeps the old spaces until
+    something else resets ParatextData's cached quotation information.
+  - Resetting the setting saves the registered default, what a project with nothing stored reads,
+    so it takes the project back to never set up.
+  - A Study Bible Additions project's subscribers get no setting update when its base project's
+    rules are saved.
+
 ## adr-range-scroll-owned-by-editor: The editor, not the requesting panel, owns bringing a Find/Checks/Comments jump target into view
 
 - **Date:** 2026-09-15
