@@ -2191,8 +2191,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             ProjectSettingsNames.GetParatextSettingNameFromPlatformBibleSettingName(settingName)
             ?? settingName;
 
-        // Only project administrators may change the project's language, its Quotation rules, or
-        // the referenced-projects-and-resources list: it carries the admin-only isInTextCollection
+        // Only project administrators may change the project's language, or the
+        // referenced-projects-and-resources list: it carries the admin-only isInTextCollection
         // flag (the shared text-collection default for the Scripture Text Grid; the UI-facing query
         // is canUserWriteProjectTextConnectionSettings()). Model texts do NOT participate in
         // text-collection and keep their pre-existing ungated behavior. USER-scope writes (user
@@ -2201,7 +2201,6 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             (
                 paratextSettingName == ProjectSettingsNames.PT_REFERENCED_PROJECTS_AND_RESOURCES
                 || paratextSettingName == ProjectSettingsNames.PT_LANGUAGE
-                || settingName == ProjectSettingsNames.PB_QUOTATION_RULES
             ) && !IsUserProjectAdministrator()
         )
             throw new UnauthorizedAccessException(
@@ -2217,6 +2216,12 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         )
             throw new InvalidOperationException(
                 $"'{settingName}' of a registered project can only be changed through the registry."
+            );
+
+        // Only project administrators may change the project's Quotation rules
+        if (settingName == ProjectSettingsNames.PB_QUOTATION_RULES && !IsUserProjectAdministrator())
+            throw new UnauthorizedAccessException(
+                $"Only project administrators may write '{settingName}'."
             );
 
         // If there is no Paratext setting for the name given, we'll create one lower down
