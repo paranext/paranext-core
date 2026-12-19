@@ -102,9 +102,23 @@ public sealed record QuotationRules
     /// </summary>
     public static QuotationRules Parse(object? value)
     {
+        QuotationRules? parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize<QuotationRules>(
+                value?.ToString() ?? "null",
+                s_jsonOptions
+            );
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException(
+                $"The Quotation rules could not be read: {ex.Message}",
+                ex
+            );
+        }
         QuotationRules rules =
-            JsonSerializer.Deserialize<QuotationRules>(value?.ToString() ?? "null", s_jsonOptions)
-            ?? throw new InvalidDataException("The Quotation rules must not be null.");
+            parsed ?? throw new InvalidDataException("The Quotation rules must not be null.");
         if (rules.Levels.Count != LevelCount || rules.Levels.Any(level => level is null))
             throw new InvalidDataException($"The Quotation rules must have {LevelCount} levels.");
         // A null type would be stored as an empty name

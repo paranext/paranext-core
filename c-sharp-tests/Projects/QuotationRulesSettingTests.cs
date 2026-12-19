@@ -626,7 +626,8 @@ internal class QuotationRulesSettingTests : PapiTestBase
         StoreUsualEnglishRules();
         Dictionary<string, string> before = StoredSettings();
 
-        Assert.That(() => SaveRules(json), Throws.Exception);
+        // Refused before anything is written, not undone after a failed save
+        Assert.That(() => SaveRules(json), Throws.InstanceOf<InvalidDataException>());
 
         Assert.That(StoredSettings(), Is.EquivalentTo(before));
     }
