@@ -15515,7 +15515,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 
 ## adr-windows-enforce-inventory-status-roles: Core reports who may change an inventory item's status and the windows enforce it; `setInventoryItemStatus` refuses only Observers and users with no role
 
-- **Date:** 2026-12-17; the `setInventoryItemStatus` check decided by Mark Woodward on 2026-12-19
+- **Date:** 2026-12-17 (`setInventoryItemStatus` check added 2026-12-19, the product owner's decision)
 - **Status:** Proposed
 - **Context:** In Paratext 9, administrators and translators change an inventory item's status, in
   an editable project or a transliteration made with an encoder; consultants and observers see the

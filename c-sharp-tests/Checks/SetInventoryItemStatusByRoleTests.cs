@@ -43,6 +43,27 @@ internal class SetInventoryItemStatusByRoleTests
         Assert.That(status!.Single().IsValid, Is.False);
     }
 
+    [Test]
+    public async Task SetInventoryItemStatus_NoUsersList_SavesTheChange()
+    {
+        // With no users list, Paratext treats the user as the project's administrator, as
+        // canUserChangeInventoryStatus does
+        using var sample = SampleProjectInTempDir.Install();
+        var selector = await SetUpAsync(sample, role: null);
+        var before = sample.SnapshotProjectFolder();
+        Assert.That(before.Keys, Has.None.EqualTo("ProjectUserAccess.xml"));
+        Assert.That(SampleProjectInTempDir.Project.Permissions.AmAdministrator, Is.True);
+
+        bool? saved = await SetStatusAsync(sample, selector);
+
+        Assert.That(saved, Is.True);
+        var status = await sample.Client.SendRequestAsync<List<InventoryItemStatus>>(
+            $"{InventoryPrefix}.getInventoryItemStatus",
+            [selector]
+        );
+        Assert.That(status!.Single().IsValid, Is.False);
+    }
+
     [TestCase(UserRoles.Observer)]
     [TestCase(UserRoles.None)]
     public async Task SetInventoryItemStatus_ObserverOrNoRole_IsRefusedAndWritesNothing(
@@ -70,17 +91,24 @@ internal class SetInventoryItemStatusByRoleTests
 
     private static async Task<InventoryItemStatusSelector> SetUpAsync(
         SampleProjectInTempDir sample,
-        UserRoles role
+        UserRoles? role
     )
     {
         await new InventoryDataProvider(
             sample.Client,
             sample.LocalProjects
         ).RegisterDataProviderAsync();
-        var permissions = SampleProjectInTempDir.Project.Permissions;
-        permissions.CreateFirstAdminUser();
-        permissions.ChangeUserRole(RegistrationInfo.DefaultUser.Name, role);
-        Assert.That(permissions.GetRole(RegistrationInfo.DefaultUser.Name), Is.EqualTo(role));
+        // No role leaves the sample project without a users list
+        if (role is UserRoles givenRole)
+        {
+            var permissions = SampleProjectInTempDir.Project.Permissions;
+            permissions.CreateFirstAdminUser();
+            permissions.ChangeUserRole(RegistrationInfo.DefaultUser.Name, givenRole);
+            Assert.That(
+                permissions.GetRole(RegistrationInfo.DefaultUser.Name),
+                Is.EqualTo(givenRole)
+            );
+        }
 
         return new InventoryItemStatusSelector
         {
