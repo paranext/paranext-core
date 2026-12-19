@@ -300,7 +300,8 @@ internal class QuotationRulesSettingTests : PapiTestBase
 
     /// <summary>
     /// The default projectSettings.json registers is what a Paratext project with nothing stored
-    /// reads. Resetting the setting saves it, which stores an empty first level as <c>none</c>.
+    /// reads. Resetting the setting saves it, which leaves the first level unstored, as
+    /// <c>firstLevelStored</c> is false.
     /// </summary>
     [Test]
     public void PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads()
@@ -489,6 +490,39 @@ internal class QuotationRulesSettingTests : PapiTestBase
 
         Assert.That(Stored("Quotes"), Is.Null);
         Assert.That(QuotationsSetupStatus().Status, Is.EqualTo(CheckSetupStatus.SetupRequired));
+    }
+
+    /// <summary>
+    /// Taking the first level back to unstored also clears the quotation information ParatextData
+    /// caches for the Quotations check, so the check doesn't keep the old marks
+    /// </summary>
+    [Test]
+    public void Set_EmptyFirstLevelNotStored_ClearsTheCachedQuotationInformation()
+    {
+        SaveRules(
+            UsualEnglishRules with
+            {
+                Levels = [Level("“", "", "”"), Level("", "", ""), Level("", "", "")],
+                ContinueAt = "",
+            }
+        );
+        // The positive control: the marks just saved are in effect
+        Assert.That(() => _scrText.QuotationMarkInfo, Throws.Nothing);
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                Levels = [Level("", "", ""), Level("", "", ""), Level("", "", "")],
+                FirstLevelStored = false,
+                ContinueAt = "",
+            }
+        );
+
+        Assert.That(Stored("Quotes"), Is.Null);
+        Assert.That(
+            () => _scrText.QuotationMarkInfo,
+            Throws.InstanceOf<InvalidQuoteSettingsException>()
+        );
     }
 
     /// <summary>A first level with marks is stored whatever <c>firstLevelStored</c> says</summary>

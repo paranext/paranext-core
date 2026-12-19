@@ -22,9 +22,6 @@ public sealed record QuotationRules
 
     private const char TypeSeparator = ',';
 
-    /// <summary>The Settings.xml key of the first level's marks</summary>
-    private const string FirstLevelKey = "Quotes";
-
     private const int LevelCount = 3;
 
     // A null where the type allows none is refused, as a missing part is
@@ -181,7 +178,9 @@ public sealed record QuotationRules
         // An empty first level is stored as "none" only where the rules say it is stored, so that
         // saving the rules of a project never set up doesn't make it one that uses no quotation marks
         if (!FirstLevelStored && Levels[0].Open == "" && Levels[0].Close == "")
-            settings.RemoveSetting(FirstLevelKey);
+            // Unlike RemoveSetting, this tells ParatextData the setting changed, so the quotation
+            // information it caches for the Quotations check is rebuilt
+            settings.SetSetting(Setting.Quotes, null);
         else
             settings.Quotes = new QuoteMarks(Levels[0].Open, Levels[0].Close);
         settings.InnerQuotes = new QuoteMarks(Levels[1].Open, Levels[1].Close);
