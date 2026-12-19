@@ -139,6 +139,13 @@ public sealed record QuotationRules
     private static string[] ReadTypes(string types) =>
         types.Split(TypeSeparator, StringSplitOptions.RemoveEmptyEntries);
 
+    /// <summary>
+    /// Why a save is refused on a Study Bible Additions project: its Quotations check uses its base
+    /// project's Quotation rules
+    /// </summary>
+    public const string StudyBibleAdditionsRefusal =
+        "A Study Bible Additions project uses its base project's Quotation rules, so they can't be saved in it.";
+
     private const char TypeSeparator = ',';
 
     private const int LevelCount = 3;

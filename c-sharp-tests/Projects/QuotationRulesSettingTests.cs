@@ -620,7 +620,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
             () => SaveRules(UsualEnglishRules with { ContinueAt = "p" }),
             Throws
                 .InstanceOf<InvalidOperationException>()
-                .With.Message.Contains("Study Bible Additions")
+                .With.Message.EqualTo(QuotationRules.StudyBibleAdditionsRefusal)
         );
 
         Assert.That(StoredSettings(), Is.EquivalentTo(before));
