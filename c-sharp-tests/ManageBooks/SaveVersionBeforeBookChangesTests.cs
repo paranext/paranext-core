@@ -23,8 +23,6 @@ namespace TestParanextDataProvider.ManageBooks
     {
         private const string CommitChangesRequest =
             "command:paratextBibleSendReceive.commitChanges";
-        private const string NotSavedMessage =
-            "No book was changed because a version of the project could not be saved first. Try again in a moment.";
         private const string OldText = "\\id GEN Old\r\n\\c 1\r\n\\p\r\n\\v 1 old";
         private const string NewText = "\\id GEN New\r\n\\c 1\r\n\\p\r\n\\v 1 new";
 
@@ -165,8 +163,12 @@ namespace TestParanextDataProvider.ManageBooks
             AssertGenesisChanged(operation);
         }
 
+        /// <summary>
+        /// Saving a version is best-effort: a save that outlasts the limit is logged and left to end on
+        /// its own, and the books change without waiting for it or starting another.
+        /// </summary>
         [Test]
-        public async Task ChangingBooks_SaveOutlastsTheLimit_RefusesAndNeverChangesBooks(
+        public async Task ChangingBooks_SaveOutlastsTheLimit_LogsItAndChangesBooks(
             [Values("delete", "copy", "import")] string operation
         )
         {
@@ -179,37 +181,40 @@ namespace TestParanextDataProvider.ManageBooks
                 saveEnded.Set();
                 return true;
             });
-            string textBefore = _scrText.GetText(1);
 
             Exception? thrown = null;
-            await CaptureErrorsAsync(
+            string errors = await CaptureErrorsAsync(
                 async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
             );
-            bool refusedBeforeTheSaveEnded = !saveEnded.IsSet;
+            bool changedBeforeTheSaveEnded = !saveEnded.IsSet;
             saveMayEnd.Set();
             Assert.That(saveEnded.Wait(5000), Is.True);
-            await Task.Delay(300);
 
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
-            Assert.That(refusedBeforeTheSaveEnded, Is.True);
-            AssertGenesisUnchanged(textBefore);
+            Assert.That(thrown, Is.Null);
+            Assert.That(changedBeforeTheSaveEnded, Is.True);
+            Assert.That(_savedVersions, Has.Count.EqualTo(1));
+            Assert.That(errors, Does.Contain("saving took too long").And.Contain(_projectId));
+            AssertGenesisChanged(operation);
         }
 
         [Test]
-        public async Task ChangingBooks_HistoryStaysLocked_RefusesWithoutStartingASave(
+        public async Task ChangingBooks_HistoryStaysLocked_LogsItAndChangesBooksWithoutASave(
             [Values("delete", "copy", "import")] string operation
         )
         {
             _service.SaveVersionTimeLimit = TimeSpan.FromMilliseconds(200);
             _hg.LocksHeld = () => 1;
             await RegisterCommitChangesAsync(() => true);
-            string textBefore = _scrText.GetText(1);
 
-            Exception? thrown = await CatchAsync(() => ChangeGenesisAsync(operation));
+            Exception? thrown = null;
+            string errors = await CaptureErrorsAsync(
+                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+            );
 
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
+            Assert.That(thrown, Is.Null);
             Assert.That(_savedVersions, Is.Empty);
-            AssertGenesisUnchanged(textBefore);
+            Assert.That(errors, Does.Contain("version history stayed locked"));
+            AssertGenesisChanged(operation);
         }
 
         [Test]
@@ -253,7 +258,7 @@ namespace TestParanextDataProvider.ManageBooks
         }
 
         [Test]
-        public async Task ChangingBooks_TypingGoesOn_RefusesInsteadOfLosingText(
+        public async Task ChangingBooks_TypingGoesOn_SavesTwiceThenLogsItAndChangesBooks(
             [Values("delete", "copy", "import")] string operation
         )
         {
@@ -263,12 +268,16 @@ namespace TestParanextDataProvider.ManageBooks
                 return true;
             });
 
-            Exception? thrown = await CatchAsync(() => ChangeGenesisAsync(operation));
+            Exception? thrown = null;
+            string errors = await CaptureErrorsAsync(
+                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+            );
 
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
+            Assert.That(thrown, Is.Null);
             Assert.That(_savedVersions, Has.Count.EqualTo(2));
-            Assert.That(_scrText.BooksPresentSet.IsSelected(1), Is.True);
-            Assert.That(_scrText.GetText(1), Does.Contain("typed 2"));
+            Assert.That(_savedVersions[1].TextWhenSaved, Does.Contain("typed 1"));
+            Assert.That(errors, Does.Contain("unsaved text after every save"));
+            AssertGenesisChanged(operation);
         }
 
         /// <summary>
@@ -437,48 +446,38 @@ namespace TestParanextDataProvider.ManageBooks
         }
 
         [Test]
-        public async Task ChangingBooks_SavedVersionCannotBeChecked_ChangesNothing()
+        public async Task ChangingBooks_SavedVersionCannotBeChecked_SavesTwiceThenChangesBooks()
         {
             await RegisterCommitChangesAsync(() => true);
             _hg.OnLook = () => throw new IOException("Exit code: 255");
-            string textBefore = _scrText.GetText(1);
 
             Exception? thrown = null;
             string errors = await CaptureErrorsAsync(
                 async () => thrown = await CatchAsync(() => ChangeGenesisAsync("delete"))
             );
 
-            Assert.That(
-                thrown?.Data["platformErrorCode"],
-                Is.EqualTo(PlatformErrorCodes.FailedPrecondition)
-            );
+            Assert.That(thrown, Is.Null);
+            Assert.That(_savedVersions, Has.Count.EqualTo(2));
             Assert.That(errors, Does.Contain("Exit code: 255"));
-            AssertGenesisUnchanged(textBefore);
+            AssertGenesisChanged("delete");
         }
 
         [Test]
-        public async Task ChangingBooks_SavingFails_ChangesNothingAndLogsTheReason(
+        public async Task ChangingBooks_SavingFails_LogsTheReasonAndChangesBooks(
             [Values("delete", "copy", "import")] string operation
         )
         {
             await RegisterCommitChangesAsync(() => throw new IOException("repository is broken"));
-            string textBefore = _scrText.GetText(1);
-            int eventsBefore = Client.SentEventCount;
 
             Exception? thrown = null;
             string errors = await CaptureErrorsAsync(
                 async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
             );
 
-            Assert.That(
-                thrown?.Data["platformErrorCode"],
-                Is.EqualTo(PlatformErrorCodes.FailedPrecondition)
-            );
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
+            Assert.That(thrown, Is.Null);
+            Assert.That(_savedVersions, Has.Count.EqualTo(1), "a failed save is not tried again");
             Assert.That(errors, Does.Contain("repository is broken").And.Contain(_projectId));
-            Assert.That(_scrText.BooksPresentSet.SelectedBookNumbers, Is.EqualTo(new[] { 1 }));
-            Assert.That(_scrText.GetText(1), Is.EqualTo(textBefore));
-            Assert.That(Client.SentEventCount, Is.EqualTo(eventsBefore), "no update was announced");
+            AssertGenesisChanged(operation);
         }
 
         /// <summary>
@@ -498,35 +497,17 @@ namespace TestParanextDataProvider.ManageBooks
             Assert.That(attribute!.TimeoutMilliseconds, Is.Zero, methodName);
         }
 
-        /// <summary>
-        /// The latest version already has the text, for example because a save that outlasted the limit
-        /// of an earlier try has ended meanwhile.
-        /// </summary>
         [Test]
-        public async Task ChangingBooks_AnEarlierTrysSaveHasEnded_ChangesBooksWithoutAnotherSave(
+        public async Task ChangingBooks_LatestVersionHasTheText_ChangesBooksWithoutASave(
             [Values("delete", "copy", "import")] string operation
         )
         {
-            _service.SaveVersionTimeLimit = TimeSpan.FromMilliseconds(200);
-            using var saveMayEnd = new ManualResetEventSlim();
-            bool hasSaveEnded = false;
-            _hg.IsGenesisSaved = () => hasSaveEnded;
-            await RegisterCommitChangesAsync(() =>
-            {
-                saveMayEnd.Wait(5000);
-                return hasSaveEnded = true;
-            });
+            _hg.IsGenesisSaved = () => true;
+            await RegisterCommitChangesAsync(() => true);
 
-            Exception? firstTry = null;
-            await CaptureErrorsAsync(
-                async () => firstTry = await CatchAsync(() => ChangeGenesisAsync(operation))
-            );
-            saveMayEnd.Set();
-            Assert.That(() => hasSaveEnded, Is.True.After(5000, 20));
             await ChangeGenesisAsync(operation);
 
-            Assert.That(firstTry?.Message, Is.EqualTo(NotSavedMessage));
-            Assert.That(_savedVersions, Has.Count.EqualTo(1));
+            Assert.That(_savedVersions, Is.Empty);
             AssertGenesisChanged(operation);
         }
 
@@ -549,34 +530,38 @@ namespace TestParanextDataProvider.ManageBooks
         }
 
         [Test]
-        public async Task ChangingBooks_VersionHistoryDoesNotKnowTheBooksFile_ChangesNothing(
+        public async Task ChangingBooks_VersionHistoryDoesNotKnowTheBooksFile_SavesTwiceThenChangesBooks(
             [Values("delete", "copy", "import")] string operation
         )
         {
             _hg.KnowsGenesis = false;
             await RegisterCommitChangesAsync(() => true);
-            string textBefore = _scrText.GetText(1);
-
-            Exception? thrown = await CatchAsync(() => ChangeGenesisAsync(operation));
-
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
-            AssertGenesisUnchanged(textBefore);
-        }
-
-        [Test]
-        public async Task ChangingBooks_SaveIsRefusedAndTextIsUnsaved_ChangesNothing()
-        {
-            await RegisterCommitChangesAsync(() => false);
-            _hg.IsGenesisSaved = () => false;
-            string textBefore = _scrText.GetText(1);
 
             Exception? thrown = null;
             await CaptureErrorsAsync(
+                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+            );
+
+            Assert.That(thrown, Is.Null);
+            Assert.That(_savedVersions, Has.Count.EqualTo(2));
+            AssertGenesisChanged(operation);
+        }
+
+        [Test]
+        public async Task ChangingBooks_SaveIsRefusedAndTextIsUnsaved_SavesTwiceThenChangesBooks()
+        {
+            await RegisterCommitChangesAsync(() => false);
+            _hg.IsGenesisSaved = () => false;
+
+            Exception? thrown = null;
+            string errors = await CaptureErrorsAsync(
                 async () => thrown = await CatchAsync(() => ChangeGenesisAsync("delete"))
             );
 
-            Assert.That(thrown, Is.Not.Null);
-            AssertGenesisUnchanged(textBefore);
+            Assert.That(thrown, Is.Null);
+            Assert.That(_savedVersions, Has.Count.EqualTo(2));
+            Assert.That(errors, Does.Contain("gave false"));
+            AssertGenesisChanged("delete");
         }
 
         [Test]
@@ -622,11 +607,11 @@ namespace TestParanextDataProvider.ManageBooks
 
         /// <summary>
         /// Saving a version as an Observer makes ParatextData discard the project's unsaved changes,
-        /// so no version is saved and an Observer who passes the administrator check is refused when
-        /// the books have unsaved text.
+        /// so no version is asked for. An Observer who passes the administrator check goes ahead as if
+        /// the save had failed.
         /// </summary>
         [Test]
-        public async Task ChangingBooks_ObserverAndTextIsUnsaved_SavesNoVersionAndChangesNothing(
+        public async Task ChangingBooks_ObserverAndTextIsUnsaved_SavesNoVersionAndGoesAhead(
             [Values("delete", "copy", "import")] string operation,
             [Values] bool passesAdministratorCheck
         )
@@ -639,19 +624,20 @@ namespace TestParanextDataProvider.ManageBooks
             string textBefore = observerScrText.GetText(1);
 
             Exception? thrown = null;
+            object? result = null;
             string errors = await CaptureErrorsAsync(
-                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+                async () =>
+                    thrown = await CatchAsync(
+                        async () => result = await ChangeGenesisAsync(operation)
+                    )
             );
 
             Assert.That(_savedVersions, Is.Empty);
             if (passesAdministratorCheck)
             {
-                Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
-                Assert.That(
-                    thrown?.Data["platformErrorCode"],
-                    Is.EqualTo(PlatformErrorCodes.FailedPrecondition)
-                );
+                Assert.That(thrown, Is.Null);
                 Assert.That(errors, Does.Contain("no editing role").And.Contain(_projectId));
+                AssertObserversRequestWentAhead(operation, result!, observerScrText, textBefore);
             }
             else
             {
@@ -659,9 +645,9 @@ namespace TestParanextDataProvider.ManageBooks
                     thrown?.Data["platformErrorCode"],
                     Is.EqualTo(PlatformErrorCodes.PermissionDenied)
                 );
+                Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
+                Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
             }
-            Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
-            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
         }
 
         /// <summary>
@@ -686,20 +672,13 @@ namespace TestParanextDataProvider.ManageBooks
             object result = await ChangeGenesisAsync(operation);
 
             Assert.That(_savedVersions, Is.Empty);
-            if (operation == "delete")
-            {
-                AssertGenesisChanged(operation, observerScrText);
-                return;
-            }
-            Assert.That(result, Has.Property("Success").False, "ParatextData refused the edit");
-            Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
-            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
+            AssertObserversRequestWentAhead(operation, result, observerScrText, textBefore);
         }
 
         /// <summary>
         /// Only a save tells whether this application has a version history, and asking for one as an
-        /// Observer discards the unsaved text. So unsaved text stops an Observer even where there is
-        /// no version history.
+        /// Observer discards the unsaved text. So an Observer never asks, even where there is no
+        /// version history, and goes ahead.
         /// </summary>
         [Test]
         public async Task ChangingBooks_ObserverAndNoVersionHistoryAndTextIsUnsaved_NeverAsksForASave(
@@ -715,14 +694,11 @@ namespace TestParanextDataProvider.ManageBooks
             );
             string textBefore = observerScrText.GetText(1);
 
-            Exception? thrown = null;
-            await CaptureErrorsAsync(
-                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
-            );
+            object? result = null;
+            await CaptureErrorsAsync(async () => result = await ChangeGenesisAsync(operation));
 
             Assert.That(_savedVersions, Is.Empty, "commitChanges was never called");
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
-            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
+            AssertObserversRequestWentAhead(operation, result!, observerScrText, textBefore);
         }
 
         /// <summary>
@@ -731,7 +707,7 @@ namespace TestParanextDataProvider.ManageBooks
         /// came in.
         /// </summary>
         [Test]
-        public async Task ChangingBooks_ProjectReloadsWithTheUserAsObserver_SavesNoVersionAndChangesNothing(
+        public async Task ChangingBooks_ProjectReloadsWithTheUserAsObserver_SavesNoVersionAndGoesAhead(
             [Values("delete", "copy", "import")] string operation
         )
         {
@@ -754,16 +730,15 @@ namespace TestParanextDataProvider.ManageBooks
                 return 0;
             };
 
-            Exception? thrown = null;
-            await CaptureErrorsAsync(
-                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+            object? result = null;
+            string errors = await CaptureErrorsAsync(
+                async () => result = await ChangeGenesisAsync(operation)
             );
 
             Assert.That(isReloaded, Is.True);
             Assert.That(_savedVersions, Is.Empty, "commitChanges was never called");
-            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
-            Assert.That(reloaded.BooksPresentSet.IsSelected(1), Is.True);
-            Assert.That(reloaded.GetText(1), Is.EqualTo(textBefore));
+            Assert.That(errors, Does.Contain("no editing role"));
+            AssertObserversRequestWentAhead(operation, result!, reloaded, textBefore!);
         }
 
         [Test]
@@ -857,6 +832,27 @@ namespace TestParanextDataProvider.ManageBooks
                 );
             else
                 Assert.That(scrText.GetText(1), Does.Contain("\\v 1 new"));
+        }
+
+        /// <summary>
+        /// Delete removes the Observer's Genesis. Copy and import meet ParatextData's own refusal of an
+        /// Observer's edit of a book it has, so Genesis stays as it was and the result reports failure.
+        /// </summary>
+        private void AssertObserversRequestWentAhead(
+            string operation,
+            object result,
+            ScrText observerScrText,
+            string textBefore
+        )
+        {
+            if (operation == "delete")
+            {
+                AssertGenesisChanged(operation, observerScrText);
+                return;
+            }
+            Assert.That(result, Has.Property("Success").False, "ParatextData refused the edit");
+            Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
+            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
         }
 
         private void AssertGenesisUnchanged(string textBefore)

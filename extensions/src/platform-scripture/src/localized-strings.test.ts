@@ -176,13 +176,11 @@ describe('Manage Books tab title with a project', () => {
 });
 
 /**
- * The comments Manage Books gives the versions it saves before it changes books, and the error it
- * shows when it could not save one. Only C# (`ManageBooksService` and
- * `SaveVersionBeforeBookChanges`) uses these keys, and it has an English fallback, so a dropped
- * value fails nowhere else.
+ * The comments Manage Books gives the versions it saves before it changes books. Only C#
+ * (`ManageBooksService`) uses these keys, and it has an English fallback, so a dropped value fails
+ * nowhere else.
  */
 describe.each([
-  '%manageBooks_error_versionNotSaved%',
   '%versionHistoryCommit_beforeCopyBooks%',
   '%versionHistoryCommit_beforeDeleteBooks%',
   '%versionHistoryCommit_beforeImportBooks%',
