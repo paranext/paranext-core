@@ -19,9 +19,11 @@ internal sealed partial class CheckResultsRecorder(string checkId, string projec
     : IRecordCheckError
 {
     /// <summary>
-    /// Pre-compiled regex for extracting text between ||...|| markers for better performance
+    /// Checks wrap the item a message is about (the project text it quotes) in ||...||, e.g.
+    /// `Invalid or unknown character: ||x||`. Greedy, from the first || to the last, because the item
+    /// can itself be or contain vertical bars.
     /// </summary>
-    [GeneratedRegex(@"\|\|(.*?)\|\|")]
+    [GeneratedRegex(@"\|\|(.*)\|\|", RegexOptions.Singleline)]
     private static partial Regex ItemTextRegex();
 
     public List<CheckRunResult> CheckRunResults { get; } = [];
@@ -44,6 +46,18 @@ internal sealed partial class CheckResultsRecorder(string checkId, string projec
 
         if (normalized.StartsWith('#'))
             normalized = normalized.Substring(1).Trim();
+
+        // The item is kept exactly as the check reported it, so allowing or denying a result uses
+        // the item the check flagged
+        Match itemMatch = ItemTextRegex().Match(normalized);
+        if (itemMatch.Success)
+        {
+            string item = itemMatch.Groups[1].Value;
+            return (
+                normalized.Remove(itemMatch.Index, itemMatch.Length).Insert(itemMatch.Index, item),
+                item
+            );
+        }
 
         string[] parts = normalized.Split(':', 2);
         string messageText = parts[0].Trim();
