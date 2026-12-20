@@ -2512,6 +2512,18 @@ declare module 'platform-scripture' {
   };
 
   /**
+   * Selector for the items an inventory always counts as valid
+   *
+   * @experimental
+   */
+  export type InventoryAlwaysValidItemsSelector = {
+    /** ID of the project */
+    projectId: string;
+    /** ID of the inventory */
+    inventoryId: string;
+  };
+
+  /**
    * Range of project text to evaluate for inventory data
    *
    * See {@link ScriptureRange} for details on how to represent ranges.
@@ -2650,6 +2662,57 @@ declare module 'platform-scripture' {
       InventoryItemStatusSelector,
       InventoryItemStatus[],
       InventoryItemStatus[] | boolean | undefined
+    >;
+    /**
+     * Get the items an inventory always counts as valid, whatever its lists say (get only, no set).
+     * These are Paratext's `ScriptureInventoryBase.AlwaysValidItems`:
+     *
+     * - Characters: space, carriage return, line feed, the letters of the project's language
+     *   (multigraphs included) and its word-medial punctuation. Any letter or punctuation that
+     *   contains a control character is left out.
+     * - Punctuation: the word-medial punctuation.
+     * - Every other inventory: none (an empty list).
+     *
+     * Getting inventory item status reports these items as valid, the same as items the team
+     * approved, so this is how to tell the two apart.
+     *
+     * No update is sent when the language settings change, so a subscriber isn't told; get the list
+     * again whenever a current one is needed.
+     *
+     * Like getting inventory item status, this initializes the inventory, which applies Paratext's
+     * first-use defaults:
+     *
+     * - The first time a project's characters inventory is used, Paratext saves its valid lists:
+     *   `ValidCharacters` gets every always-valid item, plus zero width non-joiner and zero width
+     *   joiner, and `ValidCharacters_NonText` is created with the always-valid items. So from the
+     *   first read on, the stored valid list mixes the alphabet with the team's approvals. Nothing
+     *   is saved when the user can't write to the project, such as an Observer.
+     * - The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`, `PoeticStyles` and
+     *   `IntroductionOutlineStyles` defaults in memory, and the project's next settings save writes
+     *   them.
+     * - The punctuation followed by lowercase inventory puts `._ !_ ?_` into `ValidPunctuation` in
+     *   memory when that list is empty, and the project's next settings save writes it.
+     *   `ValidPunctuation` is the punctuation inventory's own valid list, so a caller that reads
+     *   every inventory can add three items to it that the team never approved.
+     * - The paragraph-final punctuation inventory sets its default valid list in memory when the
+     *   project uses the advanced sentence-final view and has no valid items there; the next
+     *   settings save writes it.
+     *
+     * Because it can write, this takes the project's Send/Receive write gate, as getting inventory
+     * item status does. It throws:
+     *
+     * - While an automatic Send/Receive of the project is running. Callers must handle this
+     *   sync-blocked error.
+     * - When the project can't be opened (see `ProjectMetadata.unsupportedReason`).
+     * - When `projectId` or `inventoryId` is empty.
+     * - When `inventoryId` names no inventory. It does not return an empty list.
+     *
+     * @experimental
+     */
+    InventoryAlwaysValidItems: DataProviderDataType<
+      InventoryAlwaysValidItemsSelector,
+      string[],
+      never
     >;
   };
 
@@ -3217,6 +3280,35 @@ declare module 'platform-scripture' {
     | { kind: 'none' }
     | { kind: 'notification'; name: string; fullName: string; bannerText: string; details: string }
     | { kind: 'restrictedLicense'; name: string; fullName: string; copyrightYears: string };
+
+  /**
+   * A Paratext project type: the internal values of ParatextData's `ProjectType`, except
+   * `Resource`, which the `platformScripture.paratextProjectType` setting reports as `Standard`.
+   * `Transliteration` is a manual transliteration. ParatextData keeps any type string it finds in
+   * `Settings.xml`, so other strings can occur, and more values may be added; adding them will not
+   * be considered a breaking change.
+   *
+   * @experimental
+   */
+  export type ParatextProjectType =
+    | 'Standard'
+    | 'BackTranslation'
+    | 'Daughter'
+    | 'Transliteration'
+    | 'TransliterationWithEncoder'
+    | 'StudyBible'
+    | 'StudyBibleAdditions'
+    | 'ConsultantNotes'
+    | 'GlobalConsultantNotes'
+    | 'GlobalAnthropologyNotes'
+    | 'Auxiliary'
+    | 'AuxiliaryResource'
+    | 'MarbleResource'
+    | 'XmlResource'
+    | 'XmlDictionary'
+    | 'NotSelected'
+    // Keeps autocomplete for the known values while allowing any other string
+    | (string & {});
 }
 
 declare module 'papi-shared-types' {
@@ -3255,6 +3347,7 @@ declare module 'papi-shared-types' {
     IRecentlyOpenedProjectsService,
     IFindHistoryDataProvider,
     CopyrightNotice,
+    ParatextProjectType,
   } from 'platform-scripture';
 
   export interface ProjectDataProviderInterfaces {
@@ -3599,10 +3692,6 @@ declare module 'papi-shared-types' {
 
     'platformScripture.nonRepeatableWords': string;
 
-    'platformScripture.validMarkers': string;
-
-    'platformScripture.invalidMarkers': string;
-
     'platformScripture.validPunctuation': string;
 
     'platformScripture.invalidPunctuation': string;
@@ -3640,6 +3729,26 @@ declare module 'papi-shared-types' {
      * regex-escaped.
      */
     'platformScripture.wordBreakRegex': string;
+
+    /**
+     * The letters of the project's alphabet, read the way Paratext pairs them from the character
+     * lines of its language settings (`ScrLanguage.CharacterLines`, in the project's LDML file).
+     * Each entry of the lines is one array, in the order written, split on `/` as Paratext's
+     * `LanguageCharacters` splits it:
+     *
+     * - `[lower, upper]`, such as `['a', 'A']` or the multigraph `['ch', 'Ch']`: Paratext takes the
+     *   second as the capital of the first, even where Unicode doesn't pair them. It pairs them
+     *   only when both are single letters or both are multigraphs: `['ch', 'C']` pairs nothing.
+     * - `[letter]`, such as `['ŋ']`: a letter with no case partner.
+     *
+     * An entry with more than two parts is kept as written; Paratext pairs no case in it. So check
+     * an entry's length and parts before reading it as `[lower, upper]`. Empty when the language
+     * has no character lines, or defines its sort order with ICU rules, since Paratext finds no
+     * letters there. This is a computed, read-only setting — it is not stored in Settings.xml.
+     *
+     * @experimental
+     */
+    'platformScripture.letterPairs': string[][];
 
     /**
      * Translations/resources used as translation models. In the vast majority of projects there
@@ -3753,6 +3862,44 @@ declare module 'papi-shared-types' {
      * settings surface.
      */
     'platformScripture.copyrightNotice': CopyrightNotice;
+
+    /**
+     * The project's Paratext project type, from the `TranslationInfo` field of `Settings.xml`: e.g.
+     * `Standard`, `BackTranslation`, `Daughter`, or `Transliteration` (a manual transliteration).
+     * See {@link ParatextProjectType}. A published project reports its underlying type (usually
+     * `Standard`); use `platform.isPublished` to tell published projects apart. Read-only through
+     * the settings surface.
+     *
+     * @experimental
+     */
+    'platformScripture.paratextProjectType': ParatextProjectType;
+
+    /**
+     * The project ID of the project this project is based on (e.g. the project a back translation
+     * or daughter translates), as named in the `TranslationInfo` field of `Settings.xml`. Empty
+     * string when the project's type has no base project (only derived types such as
+     * `BackTranslation`, `Daughter`, and `Transliteration` have one), or when `TranslationInfo`
+     * names the base only by its short name. The base project might not be available on this
+     * machine. Read-only through the settings surface.
+     *
+     * This is the GUID alone. ParatextData's own "derived from" test (`IsDerivedFrom`, which
+     * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
+     * match the base project's, so this setting can name a base project that Paratext 9 would not
+     * count. When the base is installed as a published resource, its project ID can differ from
+     * this value: ParatextData gives a published resource the stored GUID with a resource suffix.
+     *
+     * To list export destinations as Paratext 9's interlinear setup does, a consumer also leaves
+     * out published projects (`platform.isPublished`) and, for a back translation with a model
+     * text, projects in a different language from the model's. Paratext 9 compares only the
+     * language part of the tag, so `en` matches `en-GB`. A consumer that writes to the project
+     * should filter on `platform.isEditable` instead of `platform.isPublished`: it also leaves out
+     * projects that can't be edited. All three are on `ProjectMetadata`, so narrowing the
+     * candidates with one `getMetadataForAllProjects` call first saves reading these settings from
+     * every project.
+     *
+     * @experimental
+     */
+    'platformScripture.paratextBaseProjectId': string;
   }
 
   export interface NetworkEvents {

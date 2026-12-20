@@ -83,6 +83,9 @@ namespace TestParanextDataProvider.Checks
         private InventoryOptionsSelector OptionsSelector =>
             new() { ProjectId = _projectId, InventoryId = InventoryId };
 
+        private InventoryAlwaysValidItemsSelector AlwaysValidItemsSelector =>
+            new() { ProjectId = _projectId, InventoryId = InventoryId };
+
         private InputRange[] GenesisRange =>
             [new InputRange(_projectId, new VerseRef(1, 1, 0), null)];
 
@@ -284,6 +287,13 @@ namespace TestParanextDataProvider.Checks
                             [OptionsSelector]
                         )
                 );
+                AssertHandlerRefusesOpenBlocked(
+                    () =>
+                        Client.SendRequestAsync<List<string>>(
+                            $"{InventoryPrefix}.getInventoryAlwaysValidItems",
+                            [AlwaysValidItemsSelector]
+                        )
+                );
             });
         }
 
@@ -345,9 +355,14 @@ namespace TestParanextDataProvider.Checks
                 $"{InventoryPrefix}.getInventoryOptionValues",
                 [OptionsSelector]
             );
+            var alwaysValidItems = await Client.SendRequestAsync<List<string>>(
+                $"{InventoryPrefix}.getInventoryAlwaysValidItems",
+                [AlwaysValidItemsSelector]
+            );
 
             Assert.That(itemStatus, Is.Not.Null);
             Assert.That(optionValues, Is.Not.Null);
+            Assert.That(alwaysValidItems, Is.Not.Null);
         }
 
         [Test]

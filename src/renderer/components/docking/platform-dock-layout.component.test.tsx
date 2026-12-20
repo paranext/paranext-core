@@ -8,7 +8,7 @@ import { WebViewTabProps } from '@shared/models/docking-framework.model';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
 import { getDockLayoutSync } from '@renderer/services/web-view.service-shard';
 import { logger } from '@shared/services/logger.service';
-import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/platform-dock-layout-middle-click-handlers.util';
+import { installTabBarPressHandlers } from '@renderer/components/docking/platform-dock-layout-tab-bar-press-handlers.util';
 
 // The same file-level stubs `platform-dock-layout-storage.document-focus.test.ts` needs to import
 // the storage util cleanly, since this file exercises that same module through the component.
@@ -41,9 +41,7 @@ vi.mock('@renderer/components/docking/dock-layout-wrapper.component', () => ({
   }),
 }));
 
-vi.mock('@renderer/components/docking/platform-dock-layout-middle-click-handlers.util', () => ({
-  installMiddleClickTabBarHandlers: vi.fn(),
-}));
+vi.mock('@renderer/components/docking/platform-dock-layout-tab-bar-press-handlers.util');
 
 // Imported after the mocks above so `vi.mock` hoisting wires them up before this pulls in the real
 // component and its real `platform-dock-layout-storage.util` dependency.
@@ -133,7 +131,7 @@ describe('PlatformDockLayout middle-click tab-bar handlers wiring', () => {
       floatbox: { mode: 'float', children: [] },
     } as ReturnType<DockLayout['getLayout']>);
     mockDockLayoutInstance = instance(localMockDockLayout);
-    vi.mocked(installMiddleClickTabBarHandlers).mockReset();
+    vi.mocked(installTabBarPressHandlers).mockReset();
     vi.spyOn(logger, 'warn');
     vi.spyOn(logger, 'error');
   });
@@ -146,8 +144,8 @@ describe('PlatformDockLayout middle-click tab-bar handlers wiring', () => {
 
   /** The options `PlatformDockLayout` passed when it installed the handlers */
   function installedOptions() {
-    const [call] = vi.mocked(installMiddleClickTabBarHandlers).mock.calls;
-    if (!call) throw new Error('installMiddleClickTabBarHandlers was not called');
+    const [call] = vi.mocked(installTabBarPressHandlers).mock.calls;
+    if (!call) throw new Error('installTabBarPressHandlers was not called');
     return call[1];
   }
 
@@ -165,7 +163,7 @@ describe('PlatformDockLayout middle-click tab-bar handlers wiring', () => {
   it('installs the middle-click tab-bar handlers on the window’s document on mount', () => {
     render(<PlatformDockLayout />);
 
-    expect(installMiddleClickTabBarHandlers).toHaveBeenCalledExactlyOnceWith(
+    expect(installTabBarPressHandlers).toHaveBeenCalledExactlyOnceWith(
       document,
       expect.objectContaining({
         findTab: expect.any(Function),
@@ -216,7 +214,7 @@ describe('PlatformDockLayout middle-click tab-bar handlers wiring', () => {
 
   it('cleans up the installed handlers on unmount', () => {
     const removeHandlers = vi.fn();
-    vi.mocked(installMiddleClickTabBarHandlers).mockReturnValue(removeHandlers);
+    vi.mocked(installTabBarPressHandlers).mockReturnValue(removeHandlers);
 
     const { unmount } = render(<PlatformDockLayout />);
     expect(removeHandlers).not.toHaveBeenCalled();

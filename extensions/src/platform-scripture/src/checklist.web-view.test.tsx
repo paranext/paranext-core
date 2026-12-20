@@ -293,63 +293,29 @@ afterEach(() => {
 });
 
 describe('ChecklistWebView tab title', () => {
-  it("sets the tab title from the project's localized title", async () => {
+  it("has the tab titled from the provider's key and the web view's project", async () => {
     mockRecentProjects.value = [];
-    mockUseLocalizedProjectTitle.mockReturnValue('Markers Checklist - P1');
 
     const ChecklistWebView = getChecklistWebView();
     const props = makeProps();
-    render(<ChecklistWebView {...props} />);
-
-    await waitFor(() =>
-      expect(props.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: 'Markers Checklist - P1',
-      }),
-    );
-    expect(mockUseLocalizedProjectTitle).toHaveBeenCalledWith({
-      localizeKey: '%markersChecklist_windowTitle%',
-      projectId: 'project-1',
-    });
-  });
-
-  it('retitles the tab when the project changes', async () => {
-    mockRecentProjects.value = [];
-    mockUseLocalizedProjectTitle.mockImplementation(({ projectId }) =>
-      projectId === 'P2' ? 'Markers Checklist - P2' : 'Markers Checklist - P1',
-    );
-
-    const ChecklistWebView = getChecklistWebView();
-    const props = { ...makeProps(), projectId: 'P1' };
     const { rerender } = render(<ChecklistWebView {...props} />);
+
     await waitFor(() =>
-      expect(props.updateWebViewDefinition).toHaveBeenLastCalledWith({
-        title: 'Markers Checklist - P1',
+      expect(mockUseLocalizedProjectTitle).toHaveBeenCalledWith({
+        localizeKey: '%markersChecklist_windowTitle%',
+        projectId: 'project-1',
+        updateWebViewDefinition: props.updateWebViewDefinition,
       }),
     );
 
     rerender(<ChecklistWebView {...props} projectId="P2" />);
 
     await waitFor(() =>
-      expect(props.updateWebViewDefinition).toHaveBeenLastCalledWith({
-        title: 'Markers Checklist - P2',
+      expect(mockUseLocalizedProjectTitle).toHaveBeenLastCalledWith({
+        localizeKey: '%markersChecklist_windowTitle%',
+        projectId: 'P2',
+        updateWebViewDefinition: props.updateWebViewDefinition,
       }),
-    );
-    expect(mockUseLocalizedProjectTitle).toHaveBeenLastCalledWith({
-      localizeKey: '%markersChecklist_windowTitle%',
-      projectId: 'P2',
-    });
-  });
-
-  it('leaves the tab title alone while the title is loading', async () => {
-    mockRecentProjects.value = [];
-
-    const ChecklistWebView = getChecklistWebView();
-    const props = makeProps();
-    render(<ChecklistWebView {...props} />);
-
-    expect(await screen.findByTestId('checklist-primary-project-trigger')).toBeInTheDocument();
-    expect(props.updateWebViewDefinition).not.toHaveBeenCalledWith(
-      expect.objectContaining({ title: expect.anything() }),
     );
   });
 });

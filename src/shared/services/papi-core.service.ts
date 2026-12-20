@@ -106,6 +106,7 @@ export type {
   GetWebViewOptions,
   OpenWebViewOptions,
   SavedWebViewDefinition,
+  UpdateWebViewDefinition,
   UseWebViewStateHook,
   UseWebViewScrollGroupScrRefHook,
   WebViewContentType,

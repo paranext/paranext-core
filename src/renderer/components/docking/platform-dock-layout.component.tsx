@@ -56,7 +56,7 @@ import {
 import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
 import { getDockLayoutOuterInset } from '@renderer/components/docking/platform-dock-layout-positioning.util';
 import { updateWindowTitle } from '@renderer/components/docking/window-label.util';
-import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/platform-dock-layout-middle-click-handlers.util';
+import { installTabBarPressHandlers } from '@renderer/components/docking/platform-dock-layout-tab-bar-press-handlers.util';
 import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
 import { sendTabDragBegin, sendTabDragEnd } from '@renderer/services/tab-drag-request.service';
@@ -270,7 +270,7 @@ export function PlatformDockLayout() {
 
   useEffect(
     () =>
-      installMiddleClickTabBarHandlers(document, {
+      installTabBarPressHandlers(document, {
         findTab: (tabId) => dockLayoutRef.current.find(tabId),
         onCloseTab: handleCloseTab,
       }),
