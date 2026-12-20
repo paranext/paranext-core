@@ -7,7 +7,8 @@ import {
   TableRow,
 } from '@/components/shadcn-ui/table';
 import { SerializedVerseRef } from '@sillsdev/scripture';
-import { formatScrRefWithOptionalParts, LanguageStrings } from 'platform-bible-utils';
+import { LanguageStrings } from 'platform-bible-utils';
+import { formatScrRefWithOptionalParts } from 'platform-bible-utils/experimental';
 import { ReactNode, useMemo } from 'react';
 import { useContentZoomTextProps } from '@/context/content-zoom-text.context';
 import { InventoryItemOccurrence } from './inventory-utils';
