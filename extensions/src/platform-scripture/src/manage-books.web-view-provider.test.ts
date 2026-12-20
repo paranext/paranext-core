@@ -103,12 +103,14 @@ describe('ManageBooksWebViewProvider transient launch options', () => {
 
 describe('ManageBooksWebViewProvider title', () => {
   it("opens with the project's localized title", async () => {
-    const result = await new ManageBooksWebViewProvider().getWebView(savedWebView(), options());
+    const saved = savedWebView();
+    const result = await new ManageBooksWebViewProvider().getWebView(saved, options());
 
     expect(result?.title).toBe('Manage Books — project-1');
     expect(papi.localization.getLocalizedProjectTitle).toHaveBeenCalledWith({
       localizeKey: '%manageBooks_dialog_titleWithProject%',
       projectId: 'project-1',
+      savedWebView: saved,
     });
   });
 

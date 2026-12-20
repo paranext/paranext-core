@@ -1,6 +1,10 @@
 import { WebViewProps } from '@papi/core';
 import { logger } from '@papi/frontend';
-import { useProjectData, useWebViewController } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useProjectData,
+  useWebViewController,
+} from '@papi/frontend/react';
 import { Button } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import { CSSProperties, useMemo } from 'react';
@@ -12,7 +16,14 @@ const namesDefault: string[] = [];
 globalThis.webViewComponent = function HelloRock3ProjectViewer({
   projectId,
   useWebViewState,
+  updateWebViewDefinition,
 }: WebViewProps) {
+  useLocalizedProjectTitle({
+    localizeKey: '%helloRock3_projectViewer_titleWithProject%',
+    projectId,
+    updateWebViewDefinition,
+  });
+
   const [callerWebViewId] = useWebViewState<string | undefined>('callerWebViewId', undefined);
 
   const callerWebViewController = useWebViewController(

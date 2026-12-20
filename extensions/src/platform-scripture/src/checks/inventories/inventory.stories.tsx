@@ -242,14 +242,18 @@ function InventoryHarness({ config }: { config: HarnessConfig }) {
     inventoryItems,
     setVerseRef,
     localizedStrings: sharedStrings,
-    approvedItems,
-    onApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange,
     scope,
     onScopeChange: setScope,
     areInventoryItemsLoading: config.loading ?? false,
     onItemSelected,
+  };
+
+  // Every inventory but the marker inventory has statuses
+  const statusProps = {
+    approvedItems,
+    onApprovedItemsChange,
+    unapprovedItems,
+    onUnapprovedItemsChange,
   };
 
   switch (config.kind) {
@@ -257,6 +261,7 @@ function InventoryHarness({ config }: { config: HarnessConfig }) {
       return (
         <RepeatedWordsInventory
           {...sharedProps}
+          {...statusProps}
           repeatedWordsInventoryStrings={repeatedWordsStrings}
         />
       );
@@ -270,7 +275,13 @@ function InventoryHarness({ config }: { config: HarnessConfig }) {
       );
     case 'character':
     default:
-      return <CharacterInventory {...sharedProps} characterInventoryStrings={characterStrings} />;
+      return (
+        <CharacterInventory
+          {...sharedProps}
+          {...statusProps}
+          characterInventoryStrings={characterStrings}
+        />
+      );
   }
 }
 
@@ -318,17 +329,11 @@ export const RepeatedWords: Story = {
 
 /**
  * The marker inventory, populated. Marker names (the style-name column + the "show preceding
- * marker" option) come from the seed the webview would load from the project.
+ * marker" option) come from the seed the webview would load from the project. Markers have no
+ * statuses, as in Paratext 9, so there is nothing to approve.
  */
 export const Markers: Story = {
-  decorators: [
-    createDecorator({
-      kind: 'marker',
-      items: markerSeed,
-      initialApproved: ['xt'],
-      initialUnapproved: ['f'],
-    }),
-  ],
+  decorators: [createDecorator({ kind: 'marker', items: markerSeed })],
 };
 
 const zoomedStyle: Record<string, string> = { '--platform-content-zoom-main': '2' };

@@ -207,43 +207,28 @@ jobs:
       - name: Verify third-party notices describe what this build ships
         run: npm run verify:third-party-notices:shipping-set
 
+      # The Windows and macOS installers are built UNSIGNED, and this workflow holds no code-signing
+      # or notarization secrets. This job runs every dependency's install scripts (`npm ci`) and then
+      # electron-builder from that same `node_modules`, so any secret given to a later step is within
+      # reach of any package in the tree. Nothing consumes signed builds of this repository: Paratext
+      # 10 is signed in `paranext/paratext-10-studio`. See `adr-core-release-builds-unsigned` before
+      # adding a signing secret back here.
       - name: Prepare release - Windows
         if: ${{ runner.os == 'Windows' }}
         timeout-minutes: 90
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --win
           mkdir release\\staged
           move release\\build\\*Setup*.exe release\\staged
 
-      - name: Code signing - Windows
-        if: ${{ runner.os == 'Windows' }}
-        timeout-minutes: 90
-        # See https://github.com/cognitedata/code-sign-action/blob/main/README.md for descriptions
-        env:
-          CERTIFICATE_HOST: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST }}
-          CERTIFICATE_HOST_API_KEY: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST_API_KEY }}
-          CERTIFICATE_SHA1_HASH: ${{ secrets.WIN_CERTIFICATE_SHA1_HASH }}
-          CLIENT_CERTIFICATE: ${{ secrets.WIN_CODE_SIGNING_CLIENT_CERT }}
-          CLIENT_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CODE_SIGNING_CLIENT_CERT_PASSWORD }}
-          KEYPAIR_ALIAS: ${{ secrets.WIN_CODE_SIGNING_KEYPAIR_ALIAS }}
-        uses: cognitedata/code-sign-action/@v3
-        with:
-          path-to-binary: 'release\\staged'
-
       - name: Prepare release - macOS
         if: ${{ runner.os == 'macOS' }}
         timeout-minutes: 90
         env:
-          # The APPLE_* values are used for auto updates signing
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          # This is used for uploading release assets to github
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without this, electron-builder signs with any Developer ID identity it finds in the
+          # runner's keychain. `.erb/scripts/notarize.js` skips signing and notarizing on its own
+          # without `CSC_LINK` and the `APPLE_*` variables, which this workflow does not set.
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: |
           npx electron-builder --publish never --mac
           mkdir release/staged
@@ -263,8 +248,6 @@ jobs:
         env:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
-          # This is used by electron-builder to prepare the release
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --linux
           # In the same block rather than a following step: a broken snap should fail the release
@@ -328,23 +311,36 @@ jobs:
           # only update if the release is still a draft
           updateOnlyUnreleased: true
 
+      # Uploads the installers unsigned; see the comment on "Prepare release - Windows".
       - name: Upload release assets to S3
-        id: upload_s3
         if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
         timeout-minutes: 90
-        uses: shallwefootball/upload-s3-action@v1.3.3
-        with:
-          aws_key_id: ${{ secrets.AWS_S3_RELEASE_ACCESS_KEY_ID }}
-          aws_secret_access_key: ${{ secrets.AWS_S3_RELEASE_SECRET_ACCESS_KEY}}
-          aws_bucket: ${{ vars.AWS_S3_RELEASE_BUCKET_NAME }}
-          source_dir: release/staged
-          # runner.os is Windows or macOS
-          destination_dir: ${{ vars.AWS_S3_RELEASE_DIRECTORY }}/${{ inputs.version}}/${{ runner.os }}
-
-      - name: Print S3 upload result
-        if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
+        # The S3 keys go to the preinstalled AWS CLI rather than to a third-party action. That does
+        # not isolate them from the rest of the job, which still runs actions referenced by tag
+        # (zoexx/github-action-json-file-properties, volta-cli/action, mxschmitt/action-tmate).
+        # TODO(PT-5030): pin those by SHA.
+        #
+        # Objects are uploaded public-read, but `adr-core-does-not-distribute-a-binary` and
+        # LICENSING.md describe this bucket as access-controlled. Confirm with the bucket's owner
+        # which is intended before changing either.
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_S3_RELEASE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_S3_RELEASE_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ vars.AWS_S3_RELEASE_BUCKET_NAME }}
+          S3_DIRECTORY: ${{ vars.AWS_S3_RELEASE_DIRECTORY }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          # On Windows this runs under Git Bash, which rewrites any environment value that looks
+          # like a POSIX path before starting aws.exe. A secret key can start with `/`.
+          MSYS2_ENV_CONV_EXCL: AWS_
+        # RUNNER_OS is Windows or macOS
         run: |
-          echo "S3 upload object_key: ${{ steps.upload_s3.outputs.object_key }}; object_locations: ${{ steps.upload_s3.outputs.object_locations }}"
+          set -euo pipefail
+          # Whitespace saved with a secret would break request signing.
+          AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID//[[:space:]]/}"
+          AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY//[[:space:]]/}"
+          aws s3 cp release/staged "s3://$S3_BUCKET/$S3_DIRECTORY/$RELEASE_VERSION/$RUNNER_OS/" \
+            --recursive --acl public-read --no-progress
 
       - name: Checkout bump ref
         if: ${{ runner.os == 'Linux' && inputs.newVersionAfterPublishing != '' && inputs.bumpRef != '' && inputs.bumpRef != (github.head_ref || github.ref_name) }}
