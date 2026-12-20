@@ -6,6 +6,7 @@ import { useInterfaceMode } from '@renderer/hooks/use-interface-mode.hook';
 import { sendCommand } from '@shared/services/command.service';
 import { menuDataService } from '@shared/services/menu-data.service';
 import { logger } from '@shared/services/logger.service';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { __resetTabMenuCacheForTesting, PlatformTabTitle } from './platform-tab-title.component';
 
 // #region mocks
@@ -267,6 +268,12 @@ function renderedItemLabels(): string[] {
     .map((button) => button.textContent ?? '')
     .filter((text) => text !== 'open' && text !== 'close');
 }
+
+beforeEach(stubNoopResizeObserver);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('PlatformTabTitle zoom group in the tab menu', () => {
   afterEach(() => {

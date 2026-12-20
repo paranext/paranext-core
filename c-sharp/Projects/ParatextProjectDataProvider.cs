@@ -11,6 +11,7 @@ using Paranext.DataProvider.Projects.DigitalBibleLibrary;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
 using Paratext.Data;
+using Paratext.Data.Languages;
 using Paratext.Data.ProjectComments;
 using Paratext.Data.ProjectSettingsAccess;
 using Paratext.Data.Users;
@@ -2056,6 +2057,25 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         if (settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE)
             return CopyrightNotice.FromScrText(scrText);
 
+        // The project type and base project are parts of the one TranslationInfo setting
+        if (settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE)
+        {
+            // ParatextData reports a published Standard project as Resource. platform.isPublished
+            // already says whether a project is published, and "Resource" means too many things
+            // to put on the API, so the type reads Standard there.
+            Enum<ProjectType> type = scrText.Settings.TranslationInfo.Type;
+            return (type == ProjectType.Resource ? ProjectType.Standard : type).InternalValue;
+        }
+        if (settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID)
+        {
+            // Only a derived type has a base, as in ParatextData's own IsValidDerivedTranslation;
+            // a Standard project's TranslationInfo can still carry a GUID.
+            TranslationInformation translationInfo = scrText.Settings.TranslationInfo;
+            if (!translationInfo.Type.IsDerivedType())
+                return "";
+            return translationInfo.BaseProjectGuid?.ToString().ToUpperInvariant() ?? "";
+        }
+
         // Text direction comes from the project's ldml file, not from Settings.xml
         if (paratextSettingName == ProjectSettingsNames.PT_TEXT_DIRECTION)
             return scrText.RightToLeft ? "rtl" : "ltr";
@@ -2102,6 +2122,17 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 ),
             };
         }
+
+        // The letters are read from the language's character lines, split as Paratext's
+        // LanguageCharacters splits them, not from the CharacterCategorizer, which keeps no pairs
+        // of multigraphs
+        if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
+            return scrText
+                .Language.CharacterLines.SelectMany(line =>
+                    line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                )
+                .Select(entry => entry.Split(ScrLanguage.defaultSeparator))
+                .ToList();
 
         if (
             paratextSettingName == ProjectSettingsNames.PT_MODEL_TEXTS
@@ -2179,6 +2210,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE
             || settingName == ProjectSettingsNames.PB_IS_REGISTERED
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
+            || settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE
+            || settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID
+            || settingName == ProjectSettingsNames.PB_LETTER_PAIRS
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");
 

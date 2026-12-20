@@ -31,6 +31,7 @@ vi.mock('@papi/frontend', () => ({
 }));
 
 vi.mock('@papi/frontend/react', () => ({
+  useLocalizedProjectTitle: vi.fn(() => undefined),
   useLocalizedStrings: vi.fn(() => [{}]),
   useProjectData: vi.fn(() => ({
     CommentThreads: () => [mocks.commentThreads, vi.fn(), false],

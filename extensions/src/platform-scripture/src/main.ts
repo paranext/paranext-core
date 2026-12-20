@@ -96,12 +96,7 @@ const repeatableWordsValidator: ProjectSettingValidator<
   'platformScripture.repeatableWords' | 'platformScripture.nonRepeatableWords'
 > = async (newValue) => typeof newValue === 'string';
 
-// A marker can be any string value
-const markersValidator: ProjectSettingValidator<
-  'platformScripture.validMarkers' | 'platformScripture.invalidMarkers'
-> = async (newValue) => typeof newValue === 'string';
-
-// A marker can be any string value
+// A punctuation mark can be any string value
 const punctuationValidator: ProjectSettingValidator<
   'platformScripture.validPunctuation' | 'platformScripture.invalidPunctuation'
 > = async (newValue) => typeof newValue === 'string';
@@ -659,19 +654,13 @@ export async function activate(context: ExecutionActivationContext) {
     );
 
   const characterInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_characterInventory_title%',
     characterInventoryWebViewType,
   );
   const repeatedWordsInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_repeatedWordsInventory_title%',
     repeatedWordsInventoryWebViewType,
   );
-  const markersInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_markersInventory_title%',
-    markersInventoryWebViewType,
-  );
+  const markersInventoryWebViewProvider = new InventoryWebViewProvider(markersInventoryWebViewType);
   const punctuationInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_punctuationInventory_title%',
     punctuationInventoryWebViewType,
   );
   const checksSidePanelWebViewProvider = new ChecksSidePanelWebViewProvider();
@@ -763,14 +752,6 @@ export async function activate(context: ExecutionActivationContext) {
       repeatedWordsInventoryWebViewType,
       repeatedWordsInventoryWebViewProvider,
     );
-  const validMarkersPromise = papi.projectSettings.registerValidator(
-    'platformScripture.validMarkers',
-    markersValidator,
-  );
-  const invalidMarkersPromise = papi.projectSettings.registerValidator(
-    'platformScripture.invalidMarkers',
-    markersValidator,
-  );
   const openMarkersInventoryPromise = papi.commands.registerCommand(
     'platformScripture.openMarkersInventory',
     openPlatformMarkersInventory,
@@ -1128,8 +1109,6 @@ export async function activate(context: ExecutionActivationContext) {
     await nonRepeatableWordsPromise,
     await openRepeatedWordsInventoryPromise,
     await repeatableWordsInventoryWebViewProviderPromise,
-    await validMarkersPromise,
-    await invalidMarkersPromise,
     await openMarkersInventoryPromise,
     await markersInventoryWebViewProviderPromise,
     await validPunctuationPromise,

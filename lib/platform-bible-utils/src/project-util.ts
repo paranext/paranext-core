@@ -211,3 +211,39 @@ export function formatProjectTitle(
     projectName: getProjectDisplayName(projectId, projectName),
   });
 }
+
+/**
+ * The title a WebView provider falls back to when it cannot read the project's name: the title the
+ * WebView was saved with, if it was saved for this same project and is not blank. A WebView
+ * restored before its project's data provider is up then keeps the title it showed last session,
+ * which is usually the project's name, rather than the id.
+ *
+ * Call this only when the name lookup failed, not when the name is blank: a blank name is the
+ * project's own answer, and the title shows the id for it. Use it only for a WebView that sets its
+ * own title (as the `useLocalizedProjectTitle` hook lets it), since the saved title can be out of
+ * date and is saved again with the layout.
+ *
+ * `papi.localization.getLocalizedProjectTitle` applies this rule for its `savedWebView` option; a
+ * provider that formats its title some other way calls it directly.
+ *
+ * @example
+ *
+ * ```ts
+ * getSavedProjectTitle({ projectId: 'abc123', title: 'Character Inventory: WEB' }, 'abc123');
+ * // 'Character Inventory: WEB'
+ * getSavedProjectTitle({ projectId: 'other', title: 'Character Inventory: WEB' }, 'abc123');
+ * // undefined
+ * ```
+ *
+ * @param savedWebView The saved WebView the provider is titling, or `undefined` if it has none.
+ * @param projectId The project the title is for.
+ * @returns The saved title, or `undefined` when it was saved for another project or none, or is
+ *   missing or blank.
+ */
+export function getSavedProjectTitle(
+  savedWebView: { projectId?: string; title?: string } | undefined,
+  projectId: string,
+): string | undefined {
+  if (savedWebView?.projectId !== projectId || !savedWebView.title?.trim()) return undefined;
+  return savedWebView.title;
+}

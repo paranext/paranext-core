@@ -60,6 +60,26 @@ public sealed class ProjectSettingsNames
     /// </summary>
     public const string PB_COPYRIGHT_NOTICE = "platformScripture.copyrightNotice";
 
+    /// <summary>
+    /// The project's Paratext project type: the internal value of <c>TranslationInfo.Type</c>
+    /// (e.g. "Standard", "BackTranslation", "Daughter"), except that "Resource", which
+    /// ParatextData reports for a published Standard project, reads as "Standard". A computed,
+    /// read-only setting: Settings.xml stores the type and the base project together in one
+    /// <c>TranslationInfo</c> value, so no Paratext setting name maps to the type alone.
+    /// </summary>
+    public const string PB_PARATEXT_PROJECT_TYPE = "platformScripture.paratextProjectType";
+
+    /// <summary>
+    /// The id of the project this one is based on (<c>TranslationInfo.BaseProjectGuid</c>), in the
+    /// uppercase form of PAPI project ids. An empty string when the project's type is not a derived
+    /// type or <c>TranslationInfo</c> names the base only by its short name (no GUID). A computed,
+    /// read-only setting, like <see cref="PB_PARATEXT_PROJECT_TYPE"/>. The GUID alone: unlike
+    /// <c>TranslationInformation.IsDerivedFrom</c>, it does not check the stored short name against
+    /// the base project's, and it is not the id a base installed as a published resource gets,
+    /// which adds a resource suffix to the GUID.
+    /// </summary>
+    public const string PB_PARATEXT_BASE_PROJECT_ID = "platformScripture.paratextBaseProjectId";
+
     public const string PB_TEXT_DIRECTION = "platform.textDirection";
     public const string PT_TEXT_DIRECTION = "TextDirection";
 
@@ -116,6 +136,15 @@ public sealed class ProjectSettingsNames
     /// </summary>
     public const string PB_WORD_BREAK_REGEX = "platformScripture.wordBreakRegex";
     public const string PT_WORD_BREAK_REGEX = "WordBreakRegex";
+
+    /// <summary>
+    /// The letters of the project's language as Paratext pairs them: each entry of the character
+    /// lines in its language settings (<c>ScrLanguage.CharacterLines</c>), split on
+    /// <c>ScrLanguage.defaultSeparator</c>. This is a computed, read-only setting — the character
+    /// lines are in the project's LDML file, not Settings.xml. Empty when the language defines its
+    /// sort order with ICU rules, which have no character lines.
+    /// </summary>
+    public const string PB_LETTER_PAIRS = "platformScripture.letterPairs";
 
     /// <summary>
     /// Whether the project allows invisible characters (e.g. NBSP) to appear literally in USFM.

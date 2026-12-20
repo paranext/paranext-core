@@ -2963,7 +2963,7 @@ span.read img {
 
 /* Hide non-verse marker spans and milestone attribute spans (|sid=, |eid= text).
    In markerMode 'visible', the adaptor creates:
-     - class 'marker' nodes for \zmsc-s and \* text
+     - class 'marker' nodes for a milestone's marker (e.g. \qt-s) and \* text
      - class 'attribute' nodes for |sid='...' and |eid='...' text
    Both are invisible here; the paragraph's own marker goes in the gutter.
    :not(.chapter) exempts ImmutableChapterNode which also gets class 'marker' when

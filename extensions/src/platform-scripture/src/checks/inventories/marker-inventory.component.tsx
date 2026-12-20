@@ -6,7 +6,6 @@ import {
   Inventory,
   inventoryCountColumn,
   InventorySummaryItem,
-  inventoryStatusColumn,
   InventoryTableData,
   Scope,
 } from 'platform-bible-react';
@@ -23,7 +22,6 @@ export const MARKER_INVENTORY_STRING_KEYS: LocalizeKey[] = [
   '%webView_inventory_table_header_preceding_marker%',
   '%webView_inventory_table_header_style_name%',
   '%webView_inventory_table_header_count%',
-  '%webView_inventory_table_header_status%',
   '%webView_inventory_show_preceding_marker%',
   '%webView_inventory_unknown_marker%',
 ];
@@ -35,18 +33,14 @@ function getDescription(markerDescriptions: string[], marker: string): string | 
 }
 
 /**
- * Function that constructs the column for the inventory component
+ * Function that constructs the column for the inventory component. Markers have no status column:
+ * as in Paratext 9, a marker is judged only against the stylesheet, so it cannot be approved.
  *
  * @param itemLabel Localized label for the item column (e.g. 'Character', 'Repeated Word', etc.)
  * @param styleNameLabel Localized label for the style name column
  * @param markerNames Full marker name, as defined in the USFM stylesheet for the project
- * @param unicodeValueLabel Localized label for the Unicode Value column
+ * @param unknownMarkerLabel Localized label for the style name of a marker the stylesheet lacks
  * @param countLabel Localized label for the count column
- * @param statusLabel Localized label for the status column
- * @param approvedItems Array of approved items, typically as defined in `Settings.xml`
- * @param onApprovedItemsChange Callback function that stores the updated list of approved items
- * @param unapprovedItems Array of unapproved items, typically as defined in `Settings.xml`
- * @param onUnapprovedItemsChange Callback function that stores the updated list of unapproved items
  * @returns An array of columns that can be passed into the inventory component
  */
 const createColumns = (
@@ -55,11 +49,6 @@ const createColumns = (
   markerNames: string[],
   unknownMarkerLabel: string,
   countLabel: string,
-  statusLabel: string,
-  approvedItems: string[],
-  onApprovedItemsChange: (items: string[]) => void,
-  unapprovedItems: string[],
-  onUnapprovedItemsChange: (items: string[]) => void,
 ): ColumnDef<InventoryTableData>[] => [
   zoomableInventoryItemColumn(itemLabel),
   inventoryCountColumn(countLabel),
@@ -72,13 +61,6 @@ const createColumns = (
       return getDescription(markerNames, marker) || unknownMarkerLabel;
     },
   },
-  inventoryStatusColumn(
-    statusLabel,
-    approvedItems,
-    onApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange,
-  ),
 ];
 
 type MarkerInventoryProps = {
@@ -96,10 +78,6 @@ type MarkerInventoryProps = {
    * because reading them depends on the project and book reference.
    */
   markerNames: string[];
-  approvedItems: string[];
-  onApprovedItemsChange: (items: string[]) => void;
-  unapprovedItems: string[];
-  onUnapprovedItemsChange: (items: string[]) => void;
   scope: Scope;
   onScopeChange: (scope: Scope) => void;
   areInventoryItemsLoading: boolean;
@@ -112,10 +90,6 @@ export function MarkerInventory({
   localizedStrings,
   markerInventoryStrings,
   markerNames,
-  approvedItems,
-  onApprovedItemsChange,
-  unapprovedItems,
-  onUnapprovedItemsChange,
   scope,
   onScopeChange,
   areInventoryItemsLoading,
@@ -137,10 +111,6 @@ export function MarkerInventory({
     () => markerInventoryStrings['%webView_inventory_table_header_count%'],
     [markerInventoryStrings],
   );
-  const statusLabel = useMemo(
-    () => markerInventoryStrings['%webView_inventory_table_header_status%'],
-    [markerInventoryStrings],
-  );
   const showPrecedingMarkerLabel = useMemo(
     () => markerInventoryStrings['%webView_inventory_show_preceding_marker%'],
     [markerInventoryStrings],
@@ -159,31 +129,8 @@ export function MarkerInventory({
   }, [inventoryItems]);
 
   const columns = useMemo(
-    () =>
-      createColumns(
-        itemLabel,
-        styleNameLabel,
-        markerNames,
-        unknownMarkerLabel,
-        countLabel,
-        statusLabel,
-        approvedItems,
-        onApprovedItemsChange,
-        unapprovedItems,
-        onUnapprovedItemsChange,
-      ),
-    [
-      itemLabel,
-      styleNameLabel,
-      markerNames,
-      unknownMarkerLabel,
-      countLabel,
-      statusLabel,
-      approvedItems,
-      onApprovedItemsChange,
-      unapprovedItems,
-      onUnapprovedItemsChange,
-    ],
+    () => createColumns(itemLabel, styleNameLabel, markerNames, unknownMarkerLabel, countLabel),
+    [itemLabel, styleNameLabel, markerNames, unknownMarkerLabel, countLabel],
   );
 
   // Opts the shared occurrence table into content zoom: its snippet text zooms with the pane.
@@ -193,8 +140,7 @@ export function MarkerInventory({
         inventoryItems={newInventoryItems}
         setVerseRef={setVerseRef}
         localizedStrings={localizedStrings}
-        approvedItems={approvedItems}
-        unapprovedItems={unapprovedItems}
+        hasStatus={false}
         scope={scope}
         onScopeChange={onScopeChange}
         columns={columns}

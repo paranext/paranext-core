@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { sendCommand } from '@shared/services/command.service';
 import { menuDataService } from '@shared/services/menu-data.service';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { __resetTabMenuCacheForTesting, PlatformTabTitle } from './platform-tab-title.component';
 
 // #region mocks
@@ -240,6 +241,12 @@ const renderTab = async () => {
   render(<PlatformTabTitle id="tab-1" text="Tab" webViewId="wv-1" webViewType="test.webView" />);
   await act(async () => {});
 };
+
+beforeEach(stubNoopResizeObserver);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('PlatformTabTitle tab menu follows context keys', () => {
   beforeEach(() => {

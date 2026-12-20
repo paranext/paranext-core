@@ -4,6 +4,7 @@ import {
   formatProjectName,
   formatProjectTitle,
   getProjectDisplayName,
+  getSavedProjectTitle,
   hasDistinctFullName,
   normalizeFullName,
   normalizeProjectId,
@@ -215,5 +216,29 @@ describe('formatProjectTitle', () => {
 
   it('leaves a format with no placeholder unchanged', () => {
     expect(formatProjectTitle('Interlinearizer', 'abc123', 'WEB')).toBe('Interlinearizer');
+  });
+});
+
+describe('getSavedProjectTitle', () => {
+  it('returns the title saved for the same project', () => {
+    expect(
+      getSavedProjectTitle({ projectId: 'abc123', title: 'Character Inventory: WEB' }, 'abc123'),
+    ).toBe('Character Inventory: WEB');
+  });
+
+  it('ignores a title saved for another project or none', () => {
+    expect(
+      getSavedProjectTitle({ projectId: 'other', title: 'Character Inventory: WEB' }, 'abc123'),
+    ).toBeUndefined();
+    expect(getSavedProjectTitle({ title: 'Character Inventory: WEB' }, 'abc123')).toBeUndefined();
+  });
+
+  it('ignores a missing or blank title', () => {
+    expect(getSavedProjectTitle({ projectId: 'abc123' }, 'abc123')).toBeUndefined();
+    expect(getSavedProjectTitle({ projectId: 'abc123', title: '  ' }, 'abc123')).toBeUndefined();
+  });
+
+  it('returns nothing without a saved WebView', () => {
+    expect(getSavedProjectTitle(undefined, 'abc123')).toBeUndefined();
   });
 });
