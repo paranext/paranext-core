@@ -1,6 +1,10 @@
 import { WebViewProps } from '@papi/core';
 import { logger } from '@papi/frontend';
-import { useProjectData, useProjectDataProvider } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useProjectData,
+  useProjectDataProvider,
+} from '@papi/frontend/react';
 import { useCallback, useEffect, useMemo } from 'react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import { ProjectSettingsEditor } from './project-settings-editor.component';
@@ -18,7 +22,14 @@ const testExtensionDataScope = {
 globalThis.webViewComponent = function HelloRock3ProjectWebView({
   projectId,
   useWebViewState,
+  updateWebViewDefinition,
 }: WebViewProps) {
+  useLocalizedProjectTitle({
+    localizeKey: '%helloRock3_project_titleWithProject%',
+    projectId,
+    updateWebViewDefinition,
+  });
+
   const [focusedName, setFocusedName] = useWebViewState('focusedName', '');
 
   useEffect(() => {

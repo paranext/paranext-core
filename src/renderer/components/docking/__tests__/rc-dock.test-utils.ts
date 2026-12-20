@@ -105,3 +105,15 @@ export function endRealDrag(state?: DragState): void {
 export function resetDragStateStore(): void {
   createDragState(undefined, undefined);
 }
+
+/**
+ * Stubs `ResizeObserver`, which jsdom lacks, with one that observes nothing. A Power-mode tab title
+ * watches its title text with one to tell when the header has cut the title short. Call it from a
+ * `beforeEach`, and undo it with `vi.unstubAllGlobals()`.
+ */
+export function stubNoopResizeObserver(): void {
+  vi.stubGlobal(
+    'ResizeObserver',
+    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
+  );
+}

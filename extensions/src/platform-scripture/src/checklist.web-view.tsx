@@ -236,13 +236,11 @@ global.webViewComponent = function ChecklistWebView({
 }: WebViewProps) {
   // The provider titles the tab only when it opens; the project picker retargets the tab without
   // reopening it. Same localize key as `checklist.web-view-provider.ts`, so the title keeps its shape.
-  const tabTitle = useLocalizedProjectTitle({
+  useLocalizedProjectTitle({
     localizeKey: '%markersChecklist_windowTitle%',
     projectId,
+    updateWebViewDefinition,
   });
-  useEffect(() => {
-    if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
-  }, [tabTitle, updateWebViewDefinition]);
 
   // ─── UI-PKG-004: persisted state slots ────────────────────────────────────
 

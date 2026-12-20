@@ -320,6 +320,7 @@ describe('comment list tab title', () => {
       localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
       projectId: 'P1',
       replacements: { commentListTitle: 'Comments' },
+      savedWebView: { webViewType: 'legacyCommentManager.commentList', id: 'wv-1' },
     });
   });
 

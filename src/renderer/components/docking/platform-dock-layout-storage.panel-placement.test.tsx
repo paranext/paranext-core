@@ -12,6 +12,7 @@ import type {
 } from '@shared/models/docking-framework.model';
 import { TAB_TYPE_BUTTONS } from '@renderer/testing/test-buttons-panel.component';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { isPanel, isTab } from './docking-framework-internal.model';
 import { HEADLESS_GROUP, TAB_GROUP_RESOURCES } from './dock-tab-group.util';
 import { SIMPLE_COLUMN_MIN_WIDTH_PX } from './simple-layout.data';
@@ -283,6 +284,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   globalThis.wasWindowCreatedWithoutActivation = previousWasWindowCreatedWithoutActivation;
+});
+
+beforeEach(stubNoopResizeObserver);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('opening a tab as a panel beside a tab group that is not docked', () => {

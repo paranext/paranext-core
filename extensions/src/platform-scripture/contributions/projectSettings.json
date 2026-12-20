@@ -44,20 +44,6 @@
         "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
-      "platformScripture.validMarkers": {
-        "label": "%project_settings_platformScripture_validMarkers_label%",
-        "description": "%project_settings_platformScripture_validMarkers_description%",
-        "default": "",
-        "isReadOnly": true,
-        "includeProjectInterfaces": ["Paratext", "Scripture"]
-      },
-      "platformScripture.invalidMarkers": {
-        "label": "%project_settings_platformScripture_invalidMarkers_label%",
-        "description": "%project_settings_platformScripture_invalidMarkers_description%",
-        "default": "",
-        "isReadOnly": true,
-        "includeProjectInterfaces": ["Paratext", "Scripture"]
-      },
       "platformScripture.validPunctuation": {
         "label": "%project_settings_platformScripture_validPunctuation_label%",
         "description": "%project_settings_platformScripture_validPunctuation_description%",
@@ -100,6 +86,14 @@
         "label": "%project_settings_platformScripture_wordBreakRegex_label%",
         "isHidden": true,
         "default": "\\s+",
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.letterPairs": {
+        "label": "%project_settings_platformScripture_letterPairs_label%",
+        "description": "%project_settings_platformScripture_letterPairs_description%",
+        "default": [],
+        "isHidden": true,
+        "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
       "platformScripture.modelTexts": {
@@ -175,6 +169,22 @@
         "description": "%project_settings_platformScripture_copyrightNotice_description%",
         "default": { "kind": "none" },
         "isHidden": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.paratextProjectType": {
+        "label": "%project_settings_platformScripture_paratextProjectType_label%",
+        "description": "%project_settings_platformScripture_paratextProjectType_description%",
+        "default": "Standard",
+        "isHidden": true,
+        "isReadOnly": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.paratextBaseProjectId": {
+        "label": "%project_settings_platformScripture_paratextBaseProjectId_label%",
+        "description": "%project_settings_platformScripture_paratextBaseProjectId_description%",
+        "default": "",
+        "isHidden": true,
+        "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       }
     }

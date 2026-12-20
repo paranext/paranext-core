@@ -12147,6 +12147,7 @@ declare module 'shared/services/localization.service-model' {
     DataProviderDataType,
     DataProviderUpdateInstructions,
   } from 'shared/models/data-provider.model';
+  import type { SavedWebViewDefinition } from 'shared/models/web-view.model';
   import { LanguageInfo } from 'platform-bible-react';
   import {
     LanguageStrings,
@@ -12277,8 +12278,11 @@ declare module 'shared/services/localization.service-model' {
        *
        * Never rejects, so a failed lookup cannot keep a WebView from opening:
        *
-       * - If the short name cannot be read, or is blank, the project id is shown in its place.
-       * - If the format lookup fails, the title is just the project's name (or id).
+       * - If the short name cannot be read, the title is the `savedWebView` title when there is one for
+       *   this project, and otherwise the project id is shown in the name's place.
+       * - If the short name is blank, the project id is shown in its place.
+       * - If the format lookup fails, the title is just the project's name (or id). A matching
+       *   `savedWebView` title still comes first when the name cannot be read either.
        *
        * Both failures are logged as warnings. A key with no localization is not a failure: as with
        * `getLocalizedString`, the title is the key itself, so the missing string is noticed.
@@ -12290,6 +12294,7 @@ declare module 'shared/services/localization.service-model' {
        * const title = await papi.localization.getLocalizedProjectTitle({
        *   localizeKey: '%myExtension_tabTitle%',
        *   projectId,
+       *   savedWebView,
        * });
        * // 'My Tool: WEB'
        * ```
@@ -12320,6 +12325,20 @@ declare module 'shared/services/localization.service-model' {
      * interface languages.
      */
     locales?: string[];
+    /**
+     * The saved WebView a provider's `getWebView` is titling, as it received it. If the project's
+     * name cannot be read, the saved `title` is used in place of the id-based one, provided it was
+     * saved for this same `projectId` (see `getSavedProjectTitle` in `platform-bible-utils`). A
+     * WebView restored before its project's data provider is up then keeps the title it showed last
+     * session, which is usually the project's name, rather than the id.
+     *
+     * The saved title is used as is, so it can be out of date (an old name, an earlier language)
+     * until the WebView sets its own title, as `useLocalizedProjectTitle` lets it. A WebView that
+     * never sets its own title keeps the saved one until a later `getWebView` can read the name, and
+     * the saved title is saved again with the layout, so pass this only for a WebView that sets its
+     * own title.
+     */
+    savedWebView?: Pick<SavedWebViewDefinition, 'projectId' | 'title'>;
   };
 }
 declare module 'shared/services/localization.service' {
@@ -12948,6 +12967,7 @@ declare module 'renderer/hooks/papi-hooks/use-localized-strings-hook' {
   export default useLocalizedStrings;
 }
 declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
+  import type { UpdateWebViewDefinition } from 'shared/models/web-view.model';
   import type { LocalizedProjectTitleOptions } from 'shared/services/localization.service-model';
   /**
    * Builds a localized title for something scoped to one project, such as a WebView's tab, and keeps
@@ -12955,9 +12975,18 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
    * changes. `{projectName}` in the localized format is replaced with the project's short name, or
    * with the project id when the name cannot be read or is blank.
    *
+   * Pass the WebView's `updateWebViewDefinition` to have the hook set the tab's title whenever it
+   * changes. Leave it out to set the title yourself, for example to add to it or to update other
+   * properties in the same call.
+   *
+   * If the first lookup of the project's data provider fails, the title shows the project id, even on
+   * a tab that was restored with a saved title. The lookup is not retried until the WebView reloads
+   * or its project changes (PT-4515).
+   *
    * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
    * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
-   * title follows the interface languages) and a `projectId` that may be `undefined`. When their
+   * title follows the interface languages), `savedWebView` (a WebView reads its project's name live,
+   * so it has no use for a saved title), and a `projectId` that may be `undefined`. When their
    * lookups succeed, both produce the same title, so the tab does not change when the WebView takes
    * over.
    *
@@ -12965,18 +12994,16 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
    *
    * ```tsx
    * // With `"%myExtension_tabTitle%": "My Tool: {projectName}"` contributed
-   * const tabTitle = useLocalizedProjectTitle({
+   * useLocalizedProjectTitle({
    *   localizeKey: '%myExtension_tabTitle%',
    *   projectId,
+   *   updateWebViewDefinition,
    * });
-   * useEffect(() => {
-   *   if (tabTitle === undefined) return;
-   *   updateWebViewDefinition({ title: hasUnsavedChanges ? `${tabTitle} ●` : tabTitle });
-   * }, [tabTitle, hasUnsavedChanges, updateWebViewDefinition]);
    * ```
    *
    * @param options What to title; see `LocalizedProjectTitleOptions`. With no `projectId` there is no
-   *   title. The options need not be stable: changing `replacements` triggers no lookups.
+   *   title, so leave it `undefined` while a replacement is still loading. The options need not be
+   *   stable: changing `replacements` triggers no lookups.
    * @returns The formatted title, or `undefined` while loading or with no `projectId`; keep the
    *   current title until it is defined.
    */
@@ -12984,8 +13011,11 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
     localizeKey,
     projectId,
     replacements,
-  }: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales'> & {
+    updateWebViewDefinition,
+  }: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales' | 'savedWebView'> & {
     projectId: string | undefined;
+    /** The WebView's `updateWebViewDefinition`, to set its tab's title to this one */
+    updateWebViewDefinition?: UpdateWebViewDefinition;
   }): string | undefined;
   export default useLocalizedProjectTitle;
 }
@@ -14929,6 +14959,7 @@ declare module '@papi/core' {
     GetWebViewOptions,
     OpenWebViewOptions,
     SavedWebViewDefinition,
+    UpdateWebViewDefinition,
     UseWebViewStateHook,
     UseWebViewScrollGroupScrRefHook,
     WebViewContentType,

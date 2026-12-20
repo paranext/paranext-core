@@ -9,6 +9,7 @@ import { menuDataService } from '@shared/services/menu-data.service';
 import { logger } from '@shared/services/logger.service';
 import { notificationService } from '@shared/services/notification.service';
 import { describeWebViewMoveFailure } from '@shared/models/web-view-move.model';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { __resetTabMenuCacheForTesting, PlatformTabTitle } from './platform-tab-title.component';
 
 // #region mocks
@@ -203,6 +204,12 @@ afterEach(() => {
 const flushMenuRead = async () => {
   await act(async () => {});
 };
+
+beforeEach(stubNoopResizeObserver);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('PlatformTabTitle reading its contributed menu', () => {
   afterEach(() => {
