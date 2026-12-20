@@ -166,6 +166,60 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
     }
 
     [Test]
+    public void RunHg_GivesAFileOutsideTheProjectByItsShortName()
+    {
+        IgnoreWithoutShortNames();
+        string repository = Path.Combine(_root, "P");
+        Directory.CreateDirectory(repository);
+        string file = Path.Combine(_root, "José", "Notes_é.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "");
+        string prompt = Environment.GetEnvironmentVariable("ComSpec")!;
+        using var runner = new UnicodeFolderHgRunner(prompt, repository, prompt);
+        runner.Initialize();
+
+        runner.RunHg($"/d /c echo \"{file}\"");
+
+        string shortFile = UnicodeFolderHgRunner.GetShortPath(file);
+        Assert.That(Ascii.IsValid(shortFile), shortFile);
+        Assert.That(runner.StandardOutput, Does.Contain($"\"{shortFile}\""));
+    }
+
+    [Test]
+    public void RunHg_WithAFileOutsideTheProjectWithoutAShortName_FailsBeforeAnythingRuns()
+    {
+        string repository = Path.Combine(_root, "P");
+        Directory.CreateDirectory(repository);
+        // A hard link has no short name (see above)
+        string target = Path.Combine(_root, "target.txt");
+        string file = Path.Combine(_root, "Notes_é.txt");
+        File.WriteAllText(target, "");
+        string prompt = Environment.GetEnvironmentVariable("ComSpec")!;
+        using (
+            Process mklink = Process.Start(
+                new ProcessStartInfo(prompt)
+                {
+                    ArgumentList = { "/c", "mklink", "/H", file, target },
+                    CreateNoWindow = true,
+                }
+            )!
+        )
+            mklink.WaitForExit();
+        Assert.That(File.Exists(file), "the hard link could not be made");
+        string marker = Path.Combine(_root, "ran.txt");
+        using var runner = new UnicodeFolderHgRunner(prompt, repository, prompt);
+        runner.Initialize();
+
+        var exception = Assert.Throws<HgCommandException>(
+            () => runner.RunHg($"/d /c echo ran> \"{marker}\" & type \"{file}\"")
+        );
+
+        Assert.That(exception.StdErr, Does.Contain(file));
+        Assert.That(exception.StdErr, Does.Contain("no short name"));
+        Assert.That(File.Exists(marker), Is.False, "the program must not run");
+    }
+
+    [Test]
     public void RunHg_InAMissingFolder_SaysSo()
     {
         string prompt = Environment.GetEnvironmentVariable("ComSpec")!;

@@ -71,6 +71,8 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
 
         if (!Ascii.IsValid(_repository))
         {
+            // Fails before the unfinished history goes when Windows has no short name
+            ShortenPath(_repository);
             lock (s_initLock)
             {
                 if (RemoveUnfinishedHistory(_repository))
@@ -141,12 +143,13 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
         );
 
     /// <summary>
-    /// The path with its folder's short name, such as <c>C:\Users\JOS~1</c>. File names stay as they
-    /// are, and so does everything inside the repository: those names are in the history.
+    /// The path with its folder's short name, such as <c>C:\Users\JOS~1</c>. Everything inside the
+    /// repository stays as it is: those names are in the history. A file outside it with letters
+    /// outside ASCII in its name gets its own short name too.
     /// </summary>
     /// <exception cref="HgCommandException">
-    /// The path would still have a folder with letters outside ASCII. Mercurial must not run then:
-    /// it drops letters it can't read, and can so work in another folder.
+    /// The path would still have letters outside ASCII where Mercurial reads them. It must not run
+    /// then: it drops letters it can't read, and can so work in another folder or file.
     /// </exception>
     private string ShortenPath(string path)
     {
@@ -164,11 +167,15 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
                 folder = parent;
 
         string rest = path[folder.Length..];
+        // A file outside the repository: Mercurial would drop letters of its name too
+        bool isOutsideFile = !isInRepository && !Ascii.IsValid(rest);
         bool isMissing = isInRepository
             ? !Path.Exists(folder)
-            : !Ascii.IsValid(rest) && !File.Exists(path);
+            : isOutsideFile && !File.Exists(path);
         if (isMissing)
             throw CannotRun(path, "it does not exist");
+        if (isOutsideFile)
+            (folder, rest) = (path, "");
         string shortFolder = Ascii.IsValid(folder) ? folder : GetShortPath(folder);
         if (!Ascii.IsValid(shortFolder))
             throw CannotRun(path, $"Windows has no short name for '{folder}'");
