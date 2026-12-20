@@ -395,6 +395,10 @@ const UNDO_FAILED_NOTIFICATION = {
   message: '%webView_find_replace_undoFailedMessage%',
   severity: 'error',
 };
+const UNDO_PARTLY_FAILED_NOTIFICATION = {
+  message: '%webView_find_replace_undoPartlyFailedMessage%',
+  severity: 'error',
+};
 const REPLACE_ONE_FAILED_NOTIFICATION = {
   message: '%webView_find_replaceOne_failedMessage%',
   severity: 'error',
@@ -792,6 +796,11 @@ describe('Find web view — Replace on a match that includes markers', () => {
       start: { verseRef, offset: 40 },
       end: { verseRef, offset: 47 },
     };
+    const EXODUS_RESULT = {
+      ...PLAIN_RESULT,
+      start: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 0 },
+      end: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 7 },
+    };
 
     beforeEach(() => {
       mockReplaceAll.isEnabled = true;
@@ -922,15 +931,10 @@ describe('Find web view — Replace on a match that includes markers', () => {
     });
 
     it('keeps the general failure when a book was already changed before a later book was refused for sync', async () => {
-      const otherBookResult = {
-        ...PLAIN_RESULT,
-        start: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 0 },
-        end: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 7 },
-      };
       replacePdp.replace
         .mockResolvedValueOnce({ changedIndexes: [] })
         .mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
-      await replaceAll([PLAIN_RESULT, otherBookResult], 'X');
+      await replaceAll([PLAIN_RESULT, EXODUS_RESULT], 'X');
 
       await waitFor(() =>
         expect(papi.notifications.send).toHaveBeenCalledWith(FAILED_NOTIFICATION),
@@ -939,14 +943,9 @@ describe('Find web view — Replace on a match that includes markers', () => {
     });
 
     it('shows the editing-paused notice once when undoing a replace of several books is refused for sync', async () => {
-      const otherBookResult = {
-        ...PLAIN_RESULT,
-        start: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 0 },
-        end: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 7 },
-      };
       usfmBookPdp.setBookUSFM.mockRejectedValue(new Error(BLOCKED_ERROR_MESSAGE));
       try {
-        await replaceAll([PLAIN_RESULT, otherBookResult], 'X');
+        await replaceAll([PLAIN_RESULT, EXODUS_RESULT], 'X');
         await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(2));
         const user = userEvent.setup({ pointerEventsCheck: 0 });
         await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
@@ -981,6 +980,56 @@ describe('Find web view — Replace on a match that includes markers', () => {
         expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
       );
       expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+    });
+
+    it('says the undo failed only partly when one book is undone and another is refused for sync', async () => {
+      usfmBookPdp.setBookUSFM
+        .mockResolvedValueOnce(true)
+        .mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
+      await replaceAll([PLAIN_RESULT, EXODUS_RESULT], 'X');
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(2));
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_PARTLY_FAILED_NOTIFICATION),
+      );
+      expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(2);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION);
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+    });
+
+    it('says the undo failed when one book is refused for sync and another fails for any other reason', async () => {
+      usfmBookPdp.setBookUSFM
+        .mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE))
+        .mockRejectedValueOnce(new Error('disk full'));
+      await replaceAll([PLAIN_RESULT, EXODUS_RESULT], 'X');
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(2));
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
+      );
+      expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(2);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(UNDO_PARTLY_FAILED_NOTIFICATION);
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+    });
+
+    it('says the undo failed, and writes nothing back, when no book could be snapshotted', async () => {
+      usfmBookPdp.getBookUSFM.mockResolvedValueOnce(undefined);
+      await replaceAll([PLAIN_RESULT], 'X');
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
+      );
+      expect(usfmBookPdp.setBookUSFM).not.toHaveBeenCalled();
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 
@@ -1048,6 +1097,7 @@ describe('Find web view — Replace on a match that includes markers', () => {
       await waitFor(() =>
         expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
       );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(REPLACE_ONE_FAILED_NOTIFICATION);
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacedOneOccurrence%');
     });
 
@@ -1081,6 +1131,18 @@ describe('Find web view — Replace on a match that includes markers', () => {
         expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
       );
       expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+    });
+
+    it('says the undo failed, and writes nothing back, when the book could not be snapshotted', async () => {
+      usfmBookPdp.getBookUSFM.mockResolvedValueOnce(undefined);
+      const user = await clickCardReplace(PLAIN_RESULT);
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
+      );
+      expect(usfmBookPdp.setBookUSFM).not.toHaveBeenCalled();
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 

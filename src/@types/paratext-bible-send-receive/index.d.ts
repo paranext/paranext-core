@@ -860,8 +860,8 @@ declare module 'papi-shared-types' {
      * @param comment Specified comment describing the change/revisions
      * @param forceCommit Whether to force a commit even if there are no changes
      * @returns Whether or not changes were committed
-     * @throws An error whose message ends with `(SR_EDIT_BLOCKED)` if the application refuses the
-     *   commit because writes to the project are blocked
+     * @throws An error whose message ends with `(SR_EDIT_BLOCKED)` if the commit is refused. It may
+     *   be refused while writes to the project are blocked.
      */
     'paratextBibleSendReceive.commitChanges': (
       projectId: string,
@@ -877,8 +877,8 @@ declare module 'papi-shared-types' {
      * `(SR_EDIT_BLOCKED)`.
      *
      * @param projectId Id of the project
-     * @throws An error whose message ends with `(SR_EDIT_BLOCKED)` if the application refuses the
-     *   commit because writes to the project are blocked
+     * @throws An error whose message ends with `(SR_EDIT_BLOCKED)` if the commit is refused. It may
+     *   be refused while writes to the project are blocked.
      */
     'paratextBibleSendReceive.commitDaily': (projectId: string) => Promise<void>;
 

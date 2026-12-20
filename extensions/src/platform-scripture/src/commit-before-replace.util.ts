@@ -58,16 +58,30 @@ export async function commitBeforeReplace(
 }
 
 /**
+ * Shows a Find replace error. Self-catching, so fire-and-forget callers never surface an unhandled
+ * promise rejection from the notification service.
+ *
+ * @param message Localized message to show
+ */
+export async function notifyFindReplaceError(message: string): Promise<void> {
+  try {
+    await papi.notifications.send({ message, severity: 'error' });
+  } catch (e) {
+    logger.warn(`Failed to send a Find replace error notification: ${getErrorMessage(e)}`);
+  }
+}
+
+/**
  * Tells the user that a replace did not start because no version was saved first. Nothing was
  * replaced yet, so the paused-editing notice's "your change was not saved" is true.
  *
  * @param result How saving the version ended, other than `committed`
  * @param failureMessage Localized message for a failure that is not a refusal during a sync
  */
-export function notifyCommitBeforeReplaceFailed(
+export async function notifyCommitBeforeReplaceFailed(
   result: Exclude<CommitBeforeReplaceResult, 'committed'>,
   failureMessage: string,
-): void {
-  if (result === 'refusedForSync') notifySyncEditBlocked();
-  else papi.notifications.send({ message: failureMessage, severity: 'error' });
+): Promise<void> {
+  if (result === 'refusedForSync') await notifySyncEditBlocked();
+  else await notifyFindReplaceError(failureMessage);
 }

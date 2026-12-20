@@ -104,6 +104,7 @@ import {
   commitBeforeReplace,
   isUnimplementedError,
   notifyCommitBeforeReplaceFailed,
+  notifyFindReplaceError,
 } from './commit-before-replace.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import {
@@ -137,6 +138,7 @@ const WEB_VIEW_LOCALIZED_STRINGS: LocalizeKey[] = [
   '%webView_find_replacementReverted%',
   '%webView_find_replaceOne_failedMessage%',
   '%webView_find_replace_undoFailedMessage%',
+  '%webView_find_replace_undoPartlyFailedMessage%',
   '%webView_find_replace_oneEndedMarkerError%',
   '%webView_find_replace_textChangedAllResults%',
   '%webView_find_replace_textChangedError%',
@@ -193,53 +195,59 @@ function cancellableDelay(
   });
 }
 
+/** The part of the `platformScripture.USFM_Book` data provider that writes a book's snapshot back */
+type BookUsfmWriter = {
+  setBookUSFM: (verseRef: SerializedVerseRef, usfm: string) => Promise<unknown>;
+};
+
+/** How many books writing their snapshots back reverted, and how many it did not, by reason */
+type RevertOutcome = { revertedCount: number; refusedForSyncCount: number; failedCount: number };
+
+/** Localized messages {@link undoReplace} shows when the undo does not revert every book */
+type UndoFailedMessages = { undoFailed: string; undoPartlyFailed: string };
+
 /**
- * Undoes a replace by writing the books' snapshots back. A refusal for sync shows the
- * paused-editing notice; any other failure shows an error, so the user knows the replacement
- * stayed.
+ * Undoes a replace by writing the books' snapshots back, and tells the user if any book kept the
+ * replacement: a partial undo says so; a refusal for sync of every book shows the paused-editing
+ * notice; anything else shows the undo-failed error.
+ *
+ * @returns Whether every book was reverted
  */
 async function undoReplace(
   snapshots: Map<string, string>,
-  pdp:
-    | { setBookUSFM: (verseRef: SerializedVerseRef, usfm: string) => Promise<unknown> }
-    | undefined,
-  undoFailedMessage: string,
+  pdp: BookUsfmWriter | undefined,
+  messages: UndoFailedMessages,
 ): Promise<boolean> {
-  let wasRefusedForSync = false;
-  const isReverted =
+  const { revertedCount, refusedForSyncCount, failedCount } =
     snapshots.size > 0 && pdp
-      ? await revertBookSnapshots(snapshots, pdp, () => {
-          wasRefusedForSync = true;
-          // The undo was refused, so the text keeps the replacement and "not saved" is true.
-          notifySyncEditBlocked();
-        })
-      : false;
-  if (!isReverted && !wasRefusedForSync)
-    papi.notifications.send({ message: undoFailedMessage, severity: 'error' });
-  return isReverted;
+      ? await revertBookSnapshots(snapshots, pdp)
+      : { revertedCount: 0, refusedForSyncCount: 0, failedCount: 0 };
+  if (snapshots.size > 0 && revertedCount === snapshots.size) return true;
+  if (revertedCount > 0) notifyFindReplaceError(messages.undoPartlyFailed);
+  // Every book was refused and keeps the replacement, so the notice's "not saved" is true.
+  else if (refusedForSyncCount > 0 && failedCount === 0) notifySyncEditBlocked();
+  else notifyFindReplaceError(messages.undoFailed);
+  return false;
 }
 
 async function revertBookSnapshots(
   snapshots: Map<string, string>,
-  pdp: { setBookUSFM: (verseRef: SerializedVerseRef, usfm: string) => Promise<unknown> },
-  onRefusedForSync?: () => void,
-): Promise<boolean> {
-  let allRevertedSuccessfully = true;
-  let wasRefusedForSync = false;
+  pdp: BookUsfmWriter,
+): Promise<RevertOutcome> {
+  const outcome: RevertOutcome = { revertedCount: 0, refusedForSyncCount: 0, failedCount: 0 };
   await Promise.all(
     [...snapshots].map(async ([bookId, snapshot]) => {
       try {
         await pdp.setBookUSFM({ book: bookId, chapterNum: 1, verseNum: 0 }, snapshot);
+        outcome.revertedCount += 1;
       } catch (revertError) {
-        allRevertedSuccessfully = false;
-        if (isSyncEditBlockedError(revertError)) wasRefusedForSync = true;
+        if (isSyncEditBlockedError(revertError)) outcome.refusedForSyncCount += 1;
+        else outcome.failedCount += 1;
         logger.error(`Error reverting replace for book ${bookId}: ${getErrorMessage(revertError)}`);
       }
     }),
   );
-  // Once for the whole undo, however many books were refused
-  if (wasRefusedForSync) onRefusedForSync?.();
-  return allRevertedSuccessfully;
+  return outcome;
 }
 
 global.webViewComponent = function FindWebView({
@@ -2175,7 +2183,11 @@ global.webViewComponent = function FindWebView({
             revertSucceeded = await undoReplace(
               bookSnapshot === undefined ? new Map() : new Map([[bookVerseRef.book, bookSnapshot]]),
               usfmBookPdp,
-              localizedStrings['%webView_find_replace_undoFailedMessage%'],
+              {
+                undoFailed: localizedStrings['%webView_find_replace_undoFailedMessage%'],
+                undoPartlyFailed:
+                  localizedStrings['%webView_find_replace_undoPartlyFailedMessage%'],
+              },
             );
             sonner.dismiss(replacedToastId);
             if (revertSucceeded) {
@@ -2209,11 +2221,7 @@ global.webViewComponent = function FindWebView({
         } else {
           // `replace()` writes nothing when refused, so the notice's "not saved" is true.
           if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
-          else
-            papi.notifications.send({
-              message: localizedStrings['%webView_find_replaceOne_failedMessage%'],
-              severity: 'error',
-            });
+          else notifyFindReplaceError(localizedStrings['%webView_find_replaceOne_failedMessage%']);
           logger.error(`Error replacing result: ${message}`);
         }
       } finally {
@@ -2462,7 +2470,11 @@ global.webViewComponent = function FindWebView({
         }
         if (
           writtenBookSnapshots.size > 0 &&
-          !(usfmBookPdp && (await revertBookSnapshots(writtenBookSnapshots, usfmBookPdp)))
+          !(
+            usfmBookPdp &&
+            (await revertBookSnapshots(writtenBookSnapshots, usfmBookPdp)).revertedCount ===
+              writtenBookSnapshots.size
+          )
         ) {
           didLeaveBooksModified = true;
           logger.error('Replace all partially failed and the rollback did not succeed');
@@ -2548,11 +2560,10 @@ global.webViewComponent = function FindWebView({
         );
         if (writtenBookSnapshots.size === 0)
           logger.error('Error reverting replace all: book snapshots unavailable');
-        revertSucceeded = await undoReplace(
-          writtenBookSnapshots,
-          usfmBookPdp,
-          localizedStrings['%webView_find_replace_undoFailedMessage%'],
-        );
+        revertSucceeded = await undoReplace(writtenBookSnapshots, usfmBookPdp, {
+          undoFailed: localizedStrings['%webView_find_replace_undoFailedMessage%'],
+          undoPartlyFailed: localizedStrings['%webView_find_replace_undoPartlyFailedMessage%'],
+        });
         sonner.dismiss(replacedAllToastId);
         if (revertSucceeded) {
           sonner(localizedStrings['%webView_find_replacementReverted%']);
@@ -2583,18 +2594,11 @@ global.webViewComponent = function FindWebView({
         logger.error(`Error replacing all results: ${message}`);
         if (!didLeaveBooksModified) {
           if (!didWriteAnyBook && isSyncEditBlockedError(error)) notifySyncEditBlocked();
-          else
-            papi.notifications.send({
-              message: localizedStrings['%webView_find_replace_failedMessage%'],
-              severity: 'error',
-            });
+          else notifyFindReplaceError(localizedStrings['%webView_find_replace_failedMessage%']);
         }
       }
       if (didLeaveBooksModified) {
-        papi.notifications.send({
-          message: localizedStrings['%webView_find_replace_rollbackFailedMessage%'],
-          severity: 'error',
-        });
+        notifyFindReplaceError(localizedStrings['%webView_find_replace_rollbackFailedMessage%']);
         // Those books still hold their replacements, so every offset in the result list points at
         // text that has moved. Re-search so the list describes the project as it now stands.
         await reSearchAfterReplace();
