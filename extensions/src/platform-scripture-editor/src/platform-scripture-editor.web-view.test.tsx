@@ -1094,11 +1094,12 @@ describe('Scripture editor resource wiring', () => {
   });
 });
 
+const EDITS_REPLACED_KEY = '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%';
+/** Longer than the editor's save debounce, so a pending save has fired after it. */
+const LONGER_THAN_SAVE_DEBOUNCE_MS = 800;
+
 describe('Scripture editor when its latest edits cannot be saved', () => {
   const EDITS_LOST_KEY = '%webView_platformScriptureEditor_error_editsLost_format%';
-  const EDITS_REPLACED_KEY = '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%';
-  /** Longer than the editor's save debounce, so a pending save has fired after it. */
-  const LONGER_THAN_SAVE_DEBOUNCE_MS = 800;
 
   // The save debounce and the ownership window are timer and clock driven; faking them runs a
   // debounce out without waiting for it. Promises and microtasks stay real.
@@ -1929,7 +1930,6 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
 
 describe('Scripture editor when editing is paused while the user types in a footnotes-pane row', () => {
   const SYNC_BLOCKED_KEY = '%webView_platformScriptureEditor_error_syncEditBlocked_2%';
-  const EDITS_REPLACED_KEY = '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%';
   const STORED_NOTE = 'A note';
 
   beforeEach(() => {
@@ -2059,7 +2059,7 @@ describe('Scripture editor when editing is paused while the user types in a foot
       /** An edit the row editor puts into the chapter itself, once typing has paused. */
       putRowEditIntoChapter: (text: string) => replaceEmbedUpdate(noteKey(), [noteOpWith(text)]),
       wait,
-      waitForSaveDebounce: () => wait(800),
+      waitForSaveDebounce: () => wait(LONGER_THAN_SAVE_DEBOUNCE_MS),
     };
   }
 

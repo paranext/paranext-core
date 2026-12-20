@@ -5753,7 +5753,7 @@ function PlatformScriptureEditor({
               // Kept until a footnotes-pane row session has ended: its close runs just after the
               // editor turns read-only (an automatic Send/Receive pausing editing, say) and puts what
               // the row still holds into the chapter, which would otherwise be neither saved nor
-              // reported.
+              // reported. Relies on the editor applying that update at once, before re-rendering.
               onUsjChange={
                 isReadOnlyEffective && paneEditingIndex === undefined
                   ? undefined
