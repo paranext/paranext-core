@@ -71,17 +71,32 @@ const UNREADABLE_VERSE_OCCURRENCES = [
 ];
 
 describe('OccurrencesTable at an ordinary verse number', () => {
-  it('shows the verse and goes to it when clicked', () => {
+  it('shows the verse and goes to its reference, verse text included, when clicked', () => {
+    const reference = { book: 'GEN', chapterNum: 1, verseNum: 1, verse: '1-2' };
     const setScriptureReference = vi.fn();
     render(
       <OccurrencesTable
-        occurrenceData={OCCURRENCES}
+        occurrenceData={[{ reference, text: 'In the \\\\beginning\\\\ God' }]}
         setScriptureReference={setScriptureReference}
         localizedStrings={STRINGS}
       />,
     );
     fireEvent.click(screen.getByRole('cell', { name: 'Genesis 1:1' }));
-    expect(setScriptureReference).toHaveBeenCalledWith({ book: 'GEN', chapterNum: 1, verseNum: 1 });
+    expect(setScriptureReference).toHaveBeenCalledWith(reference);
+  });
+
+  it('shows verse 0 and goes to it when clicked', () => {
+    const reference = { book: 'GEN', chapterNum: 1, verseNum: 0 };
+    const setScriptureReference = vi.fn();
+    render(
+      <OccurrencesTable
+        occurrenceData={[{ reference, text: 'In the \\\\beginning\\\\ God' }]}
+        setScriptureReference={setScriptureReference}
+        localizedStrings={STRINGS}
+      />,
+    );
+    fireEvent.click(screen.getByRole('cell', { name: 'Genesis 1:0' }));
+    expect(setScriptureReference).toHaveBeenCalledWith(reference);
   });
 });
 
