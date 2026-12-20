@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  EncyclopediaArticle,
   EncyclopediaArticleKey,
   EncyclopediaContentsItem,
   EncyclopediaGroups,
@@ -47,6 +48,7 @@ import {
 } from './library-domains.component';
 import type { LibraryHighlight } from './library-meaning.component';
 import { EncyclopediaContents, EncyclopediaPassage } from './encyclopedia-tab.component';
+import { EncyclopediaArticleView } from './encyclopedia-article.component';
 import {
   canGoBack,
   canGoForward,
@@ -61,6 +63,12 @@ import {
 import { libraryString, LibraryStringName } from '../../utils/library-ui.utils';
 
 const LIST_PAGE_SIZE = 100;
+
+/** What the Encyclopedia tab shows; its own Back and Forward move between these */
+export type EncyclopediaView =
+  | { kind: 'contents' }
+  | { kind: 'passage' }
+  | { kind: 'article'; key: EncyclopediaArticleKey };
 
 /** What the Dictionary tab shows; Back and Forward move between these */
 export type LibraryView =
@@ -119,8 +127,7 @@ export type LibraryProps = {
   encyclopediaInfo: EncyclopediaInfo | undefined;
   getEncyclopediaGroups: (selector: EncyclopediaGroupsSelector) => Promise<EncyclopediaGroups>;
   getEncyclopediaContents: (handbook: string) => Promise<EncyclopediaContentsItem[]>;
-  /** Opens a Handbook article in the Encyclopedia's floating window */
-  onSelectArticle: (key: EncyclopediaArticleKey) => void;
+  getEncyclopediaArticle: (key: EncyclopediaArticleKey) => Promise<EncyclopediaArticle | undefined>;
   /**
    * Goes to a verse. For a verse in an entry's occurrence list, also names the occurrence, so its
    * words can be pointed out
@@ -151,11 +158,11 @@ function toTargetView(target: LibraryWordTarget): LibraryView {
 
 /**
  * The Library: a tab per kind of resource, of which the Dictionary and the Encyclopedia work so
- * far. The Encyclopedia lists the Handbook articles linked to the word and the passage, or a
- * Handbook's contents, and opens an article in its floating window. The Dictionary shows one entry
- * at a time, the entries of the current verse, or all entries alphabetically, and Back and Forward
- * move between what it has shown. The dictionary is read in the Source text's versification
- * (`sourceTextScrRef`); the reference is shown as the user numbers it (`scrRef`).
+ * far. The Encyclopedia shows a Handbook's contents, the Handbook articles linked to the word and
+ * the passage, or an article in full (Details), with its own Back and Forward. The Dictionary shows
+ * one entry at a time, the entries of the current verse, or all entries alphabetically, and Back
+ * and Forward move between what it has shown. The dictionary is read in the Source text's
+ * versification (`sourceTextScrRef`); the reference is shown as the user numbers it (`scrRef`).
  */
 export function Library({
   localizedStrings,
@@ -174,7 +181,7 @@ export function Library({
   encyclopediaInfo,
   getEncyclopediaGroups,
   getEncyclopediaContents,
-  onSelectArticle,
+  getEncyclopediaArticle,
   onSelectOccurrence,
 }: LibraryProps) {
   const [activeTab, setActiveTab] = useState<'dictionary' | 'encyclopedia'>('dictionary');
@@ -450,8 +457,60 @@ export function Library({
     ? encyclopediaGroups.word.length + encyclopediaGroups.verse.length
     : 0;
 
+  // --- What the Encyclopedia tab shows, with its own history. Details shows the article opened
+  // last, so it can be returned to from the lists.
+  const [encyclopediaHistory, setEncyclopediaHistory] = useState<LibraryHistory<EncyclopediaView>>(
+    () => createHistory<EncyclopediaView>({ kind: 'passage' }),
+  );
+  const encyclopediaView = currentView(encyclopediaHistory);
+  const showEncyclopedia = useCallback((next: EncyclopediaView) => {
+    setEncyclopediaHistory((previous) => pushView(previous, next));
+  }, []);
+  const [lastArticleKey, setLastArticleKey] = useState<EncyclopediaArticleKey | undefined>(
+    undefined,
+  );
+  const openArticle = useCallback(
+    (key: EncyclopediaArticleKey) => showEncyclopedia({ kind: 'article', key }),
+    [showEncyclopedia],
+  );
+
+  // --- The article shown in Details
+  const [article, setArticle] = useState<EncyclopediaArticle | undefined | 'notFound'>(undefined);
+  // React sets an element ref to null, not undefined
+  // eslint-disable-next-line no-null/no-null
+  const encyclopediaScrollRef = useRef<HTMLDivElement>(null);
+  const shownArticleHandbook =
+    encyclopediaView.kind === 'article' ? encyclopediaView.key.handbook : undefined;
+  const shownArticleKey =
+    encyclopediaView.kind === 'article' ? encyclopediaView.key.articleKey : undefined;
+  useEffect(() => {
+    if (!shownArticleHandbook || !shownArticleKey) return undefined;
+    const key = { handbook: shownArticleHandbook, articleKey: shownArticleKey };
+    setLastArticleKey(key);
+    let isCurrent = true;
+    setArticle(undefined);
+    const load = async () => {
+      let loaded: EncyclopediaArticle | undefined;
+      try {
+        loaded = await getEncyclopediaArticle(key);
+      } catch {
+        // Logged by the reader; Details says the article was not found
+      }
+      if (!isCurrent) return;
+      setArticle(loaded ?? 'notFound');
+      encyclopediaScrollRef.current?.scrollTo({ top: 0 });
+    };
+    load();
+    return () => {
+      isCurrent = false;
+    };
+  }, [shownArticleHandbook, shownArticleKey, getEncyclopediaArticle]);
+  const onSelectArticleVerse = useCallback(
+    (verseRef: SerializedVerseRef) => onSelectOccurrence(verseRef),
+    [onSelectOccurrence],
+  );
+
   // --- The Encyclopedia's contents: one Handbook at a time, each read once
-  const [encyclopediaView, setEncyclopediaView] = useState<'passage' | 'contents'>('passage');
   const [contentsHandbook, setContentsHandbook] = useState<string | undefined>(undefined);
   const shownHandbook = contentsHandbook ?? encyclopediaInfo?.handbooks[0]?.handbook;
   const [contentsByHandbook, setContentsByHandbook] = useState<{
@@ -461,7 +520,9 @@ export function Library({
     {},
   );
   const needsContents =
-    encyclopediaView === 'contents' && !!shownHandbook && !(shownHandbook in contentsByHandbook);
+    encyclopediaView.kind === 'contents' &&
+    !!shownHandbook &&
+    !(shownHandbook in contentsByHandbook);
   useEffect(() => {
     if (!needsContents || !shownHandbook) return undefined;
     let isCurrent = true;
@@ -623,7 +684,22 @@ export function Library({
   const renderEncyclopedia = () => {
     if (!isEncyclopediaAvailable)
       return <p className="tw:p-3 tw:text-muted-foreground">{text('encyclopedia_noPackage')}</p>;
-    if (encyclopediaView === 'contents' && shownHandbook)
+    if (encyclopediaView.kind === 'article') {
+      if (article === 'notFound')
+        return (
+          <p className="tw:p-3 tw:text-muted-foreground">{text('encyclopedia_articleNotFound')}</p>
+        );
+      if (!article) return <Skeleton className="tw:m-3 tw:h-48" />;
+      return (
+        <EncyclopediaArticleView
+          article={article}
+          localizedStrings={localizedStrings}
+          onSelectVerse={onSelectArticleVerse}
+          onSelectArticle={openArticle}
+        />
+      );
+    }
+    if (encyclopediaView.kind === 'contents' && shownHandbook)
       return (
         <EncyclopediaContents
           localizedStrings={localizedStrings}
@@ -635,7 +711,7 @@ export function Library({
           onChangeOpenKeys={(openKeys) =>
             setOpenKeysByHandbook((current) => ({ ...current, [shownHandbook]: openKeys }))
           }
-          onSelectArticle={onSelectArticle}
+          onSelectArticle={openArticle}
         />
       );
     return (
@@ -644,7 +720,7 @@ export function Library({
         handbooks={encyclopediaInfo?.handbooks ?? []}
         groups={encyclopediaGroups}
         reference={reference}
-        onSelectArticle={onSelectArticle}
+        onSelectArticle={openArticle}
       />
     );
   };
@@ -748,23 +824,66 @@ export function Library({
       <TabsContent value="encyclopedia" className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
         <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2 tw:py-1">
           <Button
-            variant={encyclopediaView === 'passage' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={encyclopediaView === 'passage'}
-            onClick={() => setEncyclopediaView('passage')}
+            variant="ghost"
+            size="icon"
+            aria-label={text('back')}
+            title={text('back')}
+            disabled={!canGoBack(encyclopediaHistory)}
+            onClick={() => setEncyclopediaHistory(goBack)}
           >
-            {text('encyclopedia_passage')}
+            <ArrowLeft className="tw:size-4 tw:rtl:rotate-180" />
           </Button>
           <Button
-            variant={encyclopediaView === 'contents' ? 'secondary' : 'ghost'}
+            variant="ghost"
+            size="icon"
+            aria-label={text('forward')}
+            title={text('forward')}
+            disabled={!canGoForward(encyclopediaHistory)}
+            onClick={() => setEncyclopediaHistory(goForward)}
+          >
+            <ArrowRight className="tw:size-4 tw:rtl:rotate-180" />
+          </Button>
+          <Button
+            variant={encyclopediaView.kind === 'contents' ? 'secondary' : 'ghost'}
             size="sm"
-            aria-pressed={encyclopediaView === 'contents'}
-            onClick={() => setEncyclopediaView('contents')}
+            aria-pressed={encyclopediaView.kind === 'contents'}
+            onClick={() => {
+              if (encyclopediaView.kind !== 'contents') showEncyclopedia({ kind: 'contents' });
+            }}
           >
             {text('encyclopedia_contents')}
           </Button>
+          <Button
+            variant={encyclopediaView.kind === 'passage' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={encyclopediaView.kind === 'passage'}
+            onClick={() => {
+              if (encyclopediaView.kind !== 'passage') showEncyclopedia({ kind: 'passage' });
+            }}
+          >
+            {text('encyclopedia_passage')}
+          </Button>
+          <DisabledActionTooltip
+            disabled={!lastArticleKey}
+            tooltipText={text('encyclopedia_pickArticle')}
+          >
+            <Button
+              variant={encyclopediaView.kind === 'article' ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={encyclopediaView.kind === 'article'}
+              disabled={!lastArticleKey}
+              onClick={() => {
+                if (lastArticleKey && encyclopediaView.kind !== 'article')
+                  openArticle(lastArticleKey);
+              }}
+            >
+              {text('encyclopedia_details')}
+            </Button>
+          </DisabledActionTooltip>
         </div>
-        <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">{renderEncyclopedia()}</div>
+        <div ref={encyclopediaScrollRef} className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">
+          {renderEncyclopedia()}
+        </div>
       </TabsContent>
     </Tabs>
   );

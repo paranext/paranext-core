@@ -61,6 +61,22 @@ const DICTIONARY_PACKAGE = {
 };
 
 /**
+ * The Library's Encyclopedia package (the three UBS Handbooks in English), built by the Alignment
+ * tool's `clause-view/export_encyclopedia.py`. It is fetched like the Dictionary package and
+ * extracted to `assets/encyclopedia-package/`, where `main.ts` opens it. It carries no pictures: it
+ * names each image by its MARBLE image id, and the pictures come with the MARBLE image set. A
+ * development install (`npm run install-encyclopedia-package`) also copies scaled pictures into
+ * `images/` beside it, which this download leaves alone.
+ */
+const ENCYCLOPEDIA_PACKAGE = {
+  filename: 'MARBLE-en.encyclopedia.sqlite.xz',
+  checksumFilename: 'MARBLE-en.encyclopedia.sqlite.xz.sha256',
+  localDir: path.join(__dirname, '..', 'assets', 'encyclopedia-package'),
+  dependenciesBranch: 'library-encyclopedia-package',
+  dependenciesSubdir: 'encyclopedia-package',
+};
+
+/**
  * How many HTTP redirects a single fetch will follow before giving up.
  *
  * GitHub raw and LFS redirect at least once on every real download, so following them is required
@@ -791,6 +807,21 @@ async function main(): Promise<void> {
         noticeFilenames: NOTICE_FILENAMES,
         dependenciesSubdir: DICTIONARY_PACKAGE.dependenciesSubdir,
         dependenciesBranch: DICTIONARY_PACKAGE.dependenciesBranch,
+        // TODO: require it once the package is published to paranext/dependencies
+        isMissingAllowed: true,
+      },
+      deps,
+    );
+    await runDownload(
+      {
+        detection: detectGitHubOrg(),
+        localDbDir: ENCYCLOPEDIA_PACKAGE.localDir,
+        localDbPath: path.join(ENCYCLOPEDIA_PACKAGE.localDir, ENCYCLOPEDIA_PACKAGE.filename),
+        dbFilename: ENCYCLOPEDIA_PACKAGE.filename,
+        checksumFilename: ENCYCLOPEDIA_PACKAGE.checksumFilename,
+        noticeFilenames: NOTICE_FILENAMES,
+        dependenciesSubdir: ENCYCLOPEDIA_PACKAGE.dependenciesSubdir,
+        dependenciesBranch: ENCYCLOPEDIA_PACKAGE.dependenciesBranch,
         // TODO: require it once the package is published to paranext/dependencies
         isMissingAllowed: true,
       },

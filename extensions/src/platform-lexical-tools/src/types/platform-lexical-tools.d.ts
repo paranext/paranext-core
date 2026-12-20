@@ -1029,13 +1029,6 @@ declare module 'platform-lexical-tools' {
     title: string;
   };
 
-  /** The article most recently asked for with `platformLexicalTools.showEncyclopediaArticle` */
-  export type EncyclopediaArticleRequest = {
-    /** Counts up with each request, so asking for the same article again shows it again */
-    requestNumber: number;
-    article: EncyclopediaArticleKey;
-  };
-
   /** Data types of the `platformLexicalTools.library` data provider. Everything is read-only. */
   export type LibraryDataTypes = {
     /** What the Encyclopedia package offers */
@@ -1053,8 +1046,6 @@ declare module 'platform-lexical-tools' {
       EncyclopediaContentsItem[],
       never
     >;
-    /** The article most recently asked for, which the article window shows */
-    ArticleRequest: DataProviderDataType<undefined, EncyclopediaArticleRequest | undefined, never>;
     PackageInfo: DataProviderDataType<undefined, LibraryPackageInfo, never>;
     Entry: DataProviderDataType<LibraryEntryKey, LibraryEntry | undefined, never>;
     /** The entry with this lemma, matched exactly or else without accents or vowel points */
@@ -1126,21 +1117,9 @@ declare module 'papi-shared-types' {
 }
 
 declare module 'papi-shared-types' {
-  import type { EncyclopediaArticleKey, LibraryWordOccurrence } from 'platform-lexical-tools';
+  import type { LibraryWordOccurrence } from 'platform-lexical-tools';
 
   export interface CommandHandlers {
-    /**
-     * Shows a Handbook article in the Encyclopedia's floating article window, opening the window if
-     * it is not open. A new window follows the scroll group of the web view it was opened from.
-     *
-     * @param webViewId - The id of the web view the article was picked in
-     * @param article - The article to show
-     * @returns WebView id of the article window, or `undefined` if it couldn't be shown
-     */
-    'platformLexicalTools.showEncyclopediaArticle': (
-      webViewId: string | undefined,
-      article: EncyclopediaArticleKey,
-    ) => Promise<string | undefined>;
     /**
      * Shows a Source text word in the Library: its entry, with the meaning used in this occurrence
      * outlined. In Simple mode, brings the pinned Library tab to the front; in Power mode, reuses

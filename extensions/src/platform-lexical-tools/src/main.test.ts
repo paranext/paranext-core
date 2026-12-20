@@ -5,9 +5,6 @@ import { LUCIDE_ICON_NAMES } from 'platform-bible-react/experimental';
 // only resolve under webpack, not vitest — stub them to plain strings so `main.ts` can load for
 // real without dragging the React web view (and its browser-only dependencies) into this test.
 vi.mock('./web-views/dictionary.web-view?inline', () => ({ default: 'mock-dictionary-web-view' }));
-vi.mock('./web-views/encyclopedia-article.web-view?inline', () => ({
-  default: 'mock-encyclopedia-article-web-view',
-}));
 vi.mock('./tailwind.css?inline', () => ({ default: 'mock-tailwind-css' }));
 
 // vi.mock factories are hoisted above imports, so anything they close over must be created via
@@ -26,9 +23,7 @@ const mocks = vi.hoisted(() => {
     registeredCommands.set(name, handler);
     return async () => true;
   }
-  async function registerWebViewProviderImpl(type: string, provider: unknown) {
-    // The tests below exercise the Library's (Dictionary) provider, not the article window's
-    if (type !== 'platformLexicalTools.dictionary') return async () => true;
+  async function registerWebViewProviderImpl(_type: string, provider: unknown) {
     // `provider` is whatever main.ts registers; narrowing it to the one method these tests call.
     // eslint-disable-next-line no-type-assertion/no-type-assertion
     capturedWebViewProvider = provider as { getWebView: (...args: unknown[]) => unknown };

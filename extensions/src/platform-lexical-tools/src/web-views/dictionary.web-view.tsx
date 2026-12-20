@@ -41,7 +41,6 @@ const NO_ENCYCLOPEDIA: EncyclopediaInfo = { isAvailable: false, handbooks: [] };
  * replaces). It wires the `platformLexicalTools.library` data provider to the `Library` component.
  */
 globalThis.webViewComponent = function LibraryWebView({
-  id: webViewId,
   updateWebViewDefinition,
   useWebViewScrollGroupScrRef,
 }: WebViewProps) {
@@ -142,13 +141,10 @@ globalThis.webViewComponent = function LibraryWebView({
       readLibrary((dp) => dp.getEncyclopediaContents({ handbook }), "a Handbook's contents"),
     [],
   );
-  const onSelectArticle = useCallback(
-    (key: EncyclopediaArticleKey) => {
-      papi.commands
-        .sendCommand('platformLexicalTools.showEncyclopediaArticle', webViewId, key)
-        .catch((e) => logger.warn(`Library: could not show the article: ${getErrorMessage(e)}`));
-    },
-    [webViewId],
+  const getEncyclopediaArticle = useCallback(
+    (key: EncyclopediaArticleKey) =>
+      readLibrary((dp) => dp.getEncyclopediaArticle(key), 'an encyclopedia article'),
+    [],
   );
   const onSelectOccurrence = useCallback(
     (sourceTextVerseRef: SerializedVerseRef, occurrence?: LibraryOccurrenceSelector) => {
@@ -209,7 +205,7 @@ globalThis.webViewComponent = function LibraryWebView({
         encyclopediaInfo={encyclopediaInfo}
         getEncyclopediaGroups={getEncyclopediaGroups}
         getEncyclopediaContents={getEncyclopediaContents}
-        onSelectArticle={onSelectArticle}
+        getEncyclopediaArticle={getEncyclopediaArticle}
         onSelectOccurrence={onSelectOccurrence}
       />
     </div>

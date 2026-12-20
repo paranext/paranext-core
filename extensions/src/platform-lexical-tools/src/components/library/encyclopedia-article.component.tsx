@@ -49,17 +49,41 @@ function lemmaLanguage(language: string): 'hbo' | 'grc' {
   return language.toLowerCase() === 'greek' ? 'grc' : 'hbo';
 }
 
-function ArticleImage({ image }: { image: EncyclopediaImage }) {
+/**
+ * An article's image, or, when its picture cannot be loaded, a box of the same proportions saying
+ * so. The published package carries no pictures (they come with the MARBLE image set), so until the
+ * Library reaches that set only a development install shows them.
+ */
+function ArticleImage({
+  image,
+  unavailableText,
+}: {
+  image: EncyclopediaImage;
+  unavailableText: string;
+}) {
+  const [hasFailed, setHasFailed] = useState(false);
   return (
     <figure className="tw:my-2 tw:flex tw:flex-col tw:items-center tw:gap-1">
-      <img
-        src={image.url}
-        alt={image.caption || image.description}
-        width={image.width}
-        height={image.height}
-        loading="lazy"
-        className="tw:h-auto tw:max-h-96 tw:max-w-full tw:rounded-sm tw:object-contain"
-      />
+      {hasFailed ? (
+        <div
+          role="img"
+          aria-label={image.caption || image.description}
+          style={{ aspectRatio: `${image.width || 4} / ${image.height || 3}` }}
+          className="tw:flex tw:max-h-48 tw:w-48 tw:max-w-full tw:items-center tw:justify-center tw:rounded-sm tw:bg-muted tw:p-2 tw:text-center tw:text-xs tw:text-muted-foreground"
+        >
+          {unavailableText}
+        </div>
+      ) : (
+        <img
+          src={image.url}
+          alt={image.caption || image.description}
+          width={image.width}
+          height={image.height}
+          loading="lazy"
+          onError={() => setHasFailed(true)}
+          className="tw:h-auto tw:max-h-96 tw:max-w-full tw:rounded-sm tw:object-contain"
+        />
+      )}
       {(image.caption || image.copyright) && (
         <figcaption className="tw:text-center tw:text-xs tw:text-muted-foreground">
           {image.caption}
@@ -126,10 +150,12 @@ function renderNodes(
 function ArticleParagraph({
   paragraph,
   images,
+  imageUnavailableText,
   ...props
 }: Pick<EncyclopediaArticleViewProps, 'onSelectVerse' | 'onSelectArticle'> & {
   paragraph: string;
   images: EncyclopediaArticle['images'];
+  imageUnavailableText: string;
 }) {
   const nodes = parseArticleMarkup(paragraph);
   const shownImages = nodes.flatMap((node) =>
@@ -140,7 +166,7 @@ function ArticleParagraph({
   return (
     <>
       {shownImages.map((image) => (
-        <ArticleImage key={image.imageId} image={image} />
+        <ArticleImage key={image.imageId} image={image} unavailableText={imageUnavailableText} />
       ))}
       {hasText && <p className="tw:my-1.5">{renderNodes(textNodes, props)}</p>}
     </>
@@ -212,7 +238,7 @@ function LemmaReferences({
 }
 
 /**
- * A Handbook article in full, as the Encyclopedia's floating window shows it: where it sits in its
+ * A Handbook article in full, as the Encyclopedia's Details view shows it: where it sits in its
  * Handbook, its sections with their words, verses and images, the topics below it, and the
  * Handbook's attribution at the foot. Verses and links to other articles are clickable.
  */
@@ -281,6 +307,10 @@ export function EncyclopediaArticleView({
               key={paragraphIndex}
               paragraph={paragraph}
               images={article.images}
+              imageUnavailableText={libraryString(
+                localizedStrings,
+                'encyclopedia_imageUnavailable',
+              )}
               {...linkProps}
             />
           ))}

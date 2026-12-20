@@ -35,39 +35,41 @@ function ArticleSummary({
   handbookName: string;
   onSelect: (key: EncyclopediaArticleKey) => void;
 }) {
+  // A thumbnail that cannot be loaded (the published package carries no pictures) shows as the
+  // plain tile an article without images gets
+  const [hasThumbnailFailed, setHasThumbnailFailed] = useState(false);
   return (
-    <li>
+    <li className="tw:min-w-0">
       <button
         type="button"
-        className="tw:flex tw:w-full tw:cursor-pointer tw:items-start tw:gap-2 tw:rounded-md tw:p-1.5 tw:text-start tw:hover:bg-accent"
+        className="tw:flex tw:w-full tw:cursor-pointer tw:flex-col tw:gap-1 tw:rounded-md tw:p-1.5 tw:text-start tw:hover:bg-accent"
         onClick={() => onSelect({ handbook: summary.handbook, articleKey: summary.articleKey })}
       >
-        {summary.thumbnailUrl ? (
+        {summary.thumbnailUrl && !hasThumbnailFailed ? (
           <img
             src={summary.thumbnailUrl}
             alt=""
             loading="lazy"
-            className="tw:size-12 tw:shrink-0 tw:rounded-sm tw:object-cover"
+            onError={() => setHasThumbnailFailed(true)}
+            className="tw:aspect-[4/3] tw:w-full tw:rounded-sm tw:object-cover"
           />
         ) : (
-          <span className="tw:size-12 tw:shrink-0 tw:rounded-sm tw:bg-muted" />
+          <span className="tw:aspect-[4/3] tw:w-full tw:rounded-sm tw:bg-muted" />
         )}
-        <span className="tw:flex tw:min-w-0 tw:flex-col">
-          <span className="tw:font-medium tw:text-primary">{summary.title}</span>
-          <span className="tw:truncate tw:text-xs tw:text-muted-foreground">
-            {[handbookName, ...summary.path].join(' › ')}
-          </span>
-          {summary.lemmas.length > 0 && (
-            <span className="tw:text-sm">
-              {summary.lemmas.map((lemma, index) => (
-                <span key={lemma}>
-                  {index > 0 && ', '}
-                  <span lang={lemmaLanguage(lemma)}>{lemma}</span>
-                </span>
-              ))}
-            </span>
-          )}
+        <span className="tw:font-medium tw:leading-tight tw:text-primary">{summary.title}</span>
+        <span className="tw:truncate tw:text-xs tw:text-muted-foreground">
+          {[handbookName, ...summary.path].join(' › ')}
         </span>
+        {summary.lemmas.length > 0 && (
+          <span className="tw:text-sm tw:leading-tight">
+            {summary.lemmas.map((lemma, index) => (
+              <span key={lemma}>
+                {index > 0 && ', '}
+                <span lang={lemmaLanguage(lemma)}>{lemma}</span>
+              </span>
+            ))}
+          </span>
+        )}
       </button>
     </li>
   );
@@ -85,8 +87,9 @@ export type EncyclopediaPassageProps = {
 
 /**
  * The articles linked to the word and the passage, grouped as This word, This verse, This chapter
- * and This book. Each group shows its first few, with a link to show the rest; an empty group is
- * left out.
+ * and This book, each group a grid of small pictures with the article's title, place and words
+ * below them. Each group shows its first few, with a link to show the rest; an empty group is left
+ * out.
  */
 export function EncyclopediaPassage({
   localizedStrings,
@@ -119,7 +122,7 @@ export function EncyclopediaPassage({
                 {summaries.length}
               </span>
             </h2>
-            <ul>
+            <ul className="tw:grid tw:grid-cols-[repeat(auto-fill,minmax(8rem,10rem))] tw:gap-1">
               {shown.map((summary) => (
                 <ArticleSummary
                   key={`${summary.handbook}:${summary.articleKey}`}

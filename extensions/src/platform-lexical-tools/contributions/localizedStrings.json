@@ -114,7 +114,6 @@
       "%platformLexicalTools_library_showAllContextualMeanings%": "Show all {count} meanings in context",
       "%platformLexicalTools_library_showAllContextualMeanings_one%": "Show {count} meaning in context",
       "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Show only those in {reference}",
-      "%platformLexicalTools_encyclopediaArticle_title%": "Encyclopedia",
       "%platformLexicalTools_library_encyclopedia_passage%": "This passage",
       "%platformLexicalTools_library_encyclopedia_contents%": "Contents",
       "%platformLexicalTools_library_encyclopedia_thisWord%": "This word",
@@ -127,8 +126,10 @@
       "%platformLexicalTools_library_encyclopedia_showTopics%": "Show the topics under {title}",
       "%platformLexicalTools_library_encyclopedia_hideTopics%": "Hide the topics under {title}",
       "%platformLexicalTools_library_encyclopedia_topics%": "Topics",
-      "%platformLexicalTools_library_encyclopedia_pickArticle%": "Pick an article in the Library's Encyclopedia tab.",
-      "%platformLexicalTools_library_encyclopedia_articleNotFound%": "This article could not be found."
+      "%platformLexicalTools_library_encyclopedia_details%": "Details",
+      "%platformLexicalTools_library_encyclopedia_pickArticle%": "Open an article to see it here.",
+      "%platformLexicalTools_library_encyclopedia_articleNotFound%": "This article could not be found.",
+      "%platformLexicalTools_library_encyclopedia_imageUnavailable%": "This image is not available yet."
     },
     "es": {
       "%platformLexicalTools_dictionary_allOccurrencesLabel%": "Ocurrencias",
@@ -224,7 +225,6 @@
       "%platformLexicalTools_library_showAllContextualMeanings%": "Mostrar los {count} significados en contexto",
       "%platformLexicalTools_library_showAllContextualMeanings_one%": "Mostrar {count} significado en contexto",
       "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Mostrar solo los de {reference}",
-      "%platformLexicalTools_encyclopediaArticle_title%": "Enciclopedia",
       "%platformLexicalTools_library_encyclopedia_passage%": "Este pasaje",
       "%platformLexicalTools_library_encyclopedia_contents%": "Contenido",
       "%platformLexicalTools_library_encyclopedia_thisWord%": "Esta palabra",
@@ -237,8 +237,10 @@
       "%platformLexicalTools_library_encyclopedia_showTopics%": "Mostrar los temas de {title}",
       "%platformLexicalTools_library_encyclopedia_hideTopics%": "Ocultar los temas de {title}",
       "%platformLexicalTools_library_encyclopedia_topics%": "Temas",
-      "%platformLexicalTools_library_encyclopedia_pickArticle%": "Elija un artículo en la pestaña Enciclopedia de la Biblioteca.",
-      "%platformLexicalTools_library_encyclopedia_articleNotFound%": "No se encontró este artículo."
+      "%platformLexicalTools_library_encyclopedia_details%": "Detalles",
+      "%platformLexicalTools_library_encyclopedia_pickArticle%": "Abra un artículo para verlo aquí.",
+      "%platformLexicalTools_library_encyclopedia_articleNotFound%": "No se encontró este artículo.",
+      "%platformLexicalTools_library_encyclopedia_imageUnavailable%": "Esta imagen aún no está disponible."
     }
   }
 }

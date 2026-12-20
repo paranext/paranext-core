@@ -78,8 +78,10 @@ const LIBRARY_STRING_NAMES = [
   'encyclopedia_showTopics',
   'encyclopedia_hideTopics',
   'encyclopedia_topics',
+  'encyclopedia_details',
   'encyclopedia_pickArticle',
   'encyclopedia_articleNotFound',
+  'encyclopedia_imageUnavailable',
 ] as const;
 
 export type LibraryStringName = (typeof LIBRARY_STRING_NAMES)[number];
@@ -90,10 +92,6 @@ function toKey(name: LibraryStringName): LocalizeKey {
 
 export const SDBH_COPYRIGHT_KEY: LocalizeKey = '%platformLexicalTools_dictionary_sdbhCopyright%';
 export const SDBG_COPYRIGHT_KEY: LocalizeKey = '%platformLexicalTools_dictionary_sdbgCopyright%';
-
-/** The title of the Encyclopedia's floating article window */
-export const ENCYCLOPEDIA_ARTICLE_TITLE_KEY: LocalizeKey =
-  '%platformLexicalTools_encyclopediaArticle_title%';
 
 export const LIBRARY_LOCALIZED_STRING_KEYS: LocalizeKey[] = [
   DICTIONARY_TITLE_KEY,

@@ -50,24 +50,4 @@ describe('LibraryService', () => {
 
     expect((await service.getFocusedWords())?.requestNumber).toBe(2);
   });
-
-  it('has no article request until an article is asked for', async () => {
-    const { service } = createService([]);
-
-    expect(await service.getArticleRequest()).toBeUndefined();
-  });
-
-  it('numbers each article request, so asking for the same article again counts', async () => {
-    const { service } = createService([]);
-    const notifyUpdate = vi.spyOn(service, 'notifyUpdate').mockImplementation(() => {});
-
-    service.requestArticle({ handbook: 'FAUNA', articleKey: '2.2' });
-    service.requestArticle({ handbook: 'FAUNA', articleKey: '2.2' });
-
-    expect(await service.getArticleRequest()).toEqual({
-      requestNumber: 2,
-      article: { handbook: 'FAUNA', articleKey: '2.2' },
-    });
-    expect(notifyUpdate).toHaveBeenCalledWith('ArticleRequest');
-  });
 });

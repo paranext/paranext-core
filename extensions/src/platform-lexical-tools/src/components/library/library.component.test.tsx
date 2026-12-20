@@ -2,6 +2,8 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
+  EncyclopediaArticle,
+  EncyclopediaArticleKey,
   EncyclopediaArticleSummary,
   EncyclopediaGroups,
   EncyclopediaHandbook,
@@ -33,6 +35,8 @@ const STRINGS = {
   '%platformLexicalTools_library_tab_notYetAvailable%': 'Not available yet',
   '%platformLexicalTools_library_encyclopedia_passage%': 'This passage',
   '%platformLexicalTools_library_encyclopedia_contents%': 'Contents',
+  '%platformLexicalTools_library_encyclopedia_details%': 'Details',
+  '%platformLexicalTools_library_encyclopedia_articleNotFound%': 'This article could not be found.',
   '%platformLexicalTools_library_encyclopedia_thisWord%': 'This word',
   '%platformLexicalTools_library_encyclopedia_thisVerse%': 'This verse',
   '%platformLexicalTools_library_encyclopedia_thisChapter%': 'This chapter',
@@ -202,6 +206,29 @@ function request(requestNumber: number, lemma: string, marbleWordId?: string): L
 
 const NO_ARTICLES: EncyclopediaGroups = { word: [], verse: [], chapter: [], book: [] };
 
+/** An article titled after its key, with a verse link (Genesis 3:1) and a link to Realia 4 */
+function fakeArticle({ handbook, articleKey }: EncyclopediaArticleKey): EncyclopediaArticle {
+  return {
+    handbook,
+    articleKey,
+    title: `Article ${handbook} ${articleKey}`,
+    handbookTitle: handbook,
+    attribution: '',
+    path: [],
+    children: [],
+    sections: [
+      {
+        kind: 'discussion',
+        heading: '',
+        subheading: '',
+        paragraphs: ['See <s>00100300100002</s> and <l target="REALIA:4">the altar</l>.'],
+        lemmas: [],
+      },
+    ],
+    images: {},
+  };
+}
+
 const HANDBOOKS: EncyclopediaHandbook[] = [
   { handbook: 'FAUNA', title: 'Animals in the Bible', shortTitle: 'Fauna', attribution: '© UBS' },
   { handbook: 'REALIA', title: 'Human-made Things', shortTitle: 'Realia', attribution: '© UBS' },
@@ -279,7 +306,7 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
     encyclopediaInfo: { isAvailable: false, handbooks: [] },
     getEncyclopediaGroups: vi.fn(async () => NO_ARTICLES),
     getEncyclopediaContents: vi.fn(async () => []),
-    onSelectArticle: vi.fn(),
+    getEncyclopediaArticle: vi.fn(async (key: EncyclopediaArticleKey) => fakeArticle(key)),
     onSelectOccurrence: vi.fn(),
     ...props,
   };
@@ -968,11 +995,68 @@ describe('Library', () => {
       fireEvent.click(within(book).getByRole('button', { name: 'Show all 7' }));
       expect(within(book).getAllByRole('listitem')).toHaveLength(7);
 
+      // Details is greyed out until an article has been opened
+      expect(screen.getByRole('button', { name: 'Details' })).toBeDisabled();
       fireEvent.click(within(word).getByRole('button', { name: /Baboon/ }));
-      expect(props.onSelectArticle).toHaveBeenCalledWith({
+      expect(
+        await screen.findByRole('heading', { name: 'Article FAUNA 2.3.1' }),
+      ).toBeInTheDocument();
+      expect(props.getEncyclopediaArticle).toHaveBeenCalledWith({
         handbook: 'FAUNA',
         articleKey: '2.3.1',
       });
+      expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      // Back returns to the list, and Details to the article opened last
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByRole('region', { name: 'This word' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+      expect(
+        await screen.findByRole('heading', { name: 'Article FAUNA 2.3.1' }),
+      ).toBeInTheDocument();
+    });
+
+    it("follows an article's verse and article links in Details", async () => {
+      const groups: EncyclopediaGroups = {
+        ...NO_ARTICLES,
+        verse: [articleSummary('FAUNA', '2.2', 'Deer')],
+      };
+      const { props } = renderLibrary({
+        encyclopediaInfo: { isAvailable: true, language: 'en', handbooks: HANDBOOKS },
+        getEncyclopediaGroups: vi.fn(async () => groups),
+      });
+      openEncyclopediaTab();
+      fireEvent.click(await screen.findByRole('button', { name: /Deer/ }));
+      await screen.findByRole('heading', { name: 'Article FAUNA 2.2' });
+
+      fireEvent.click(screen.getByRole('button', { name: /3:1/ }));
+      expect(props.onSelectOccurrence).toHaveBeenCalledWith({
+        book: 'GEN',
+        chapterNum: 3,
+        verseNum: 1,
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'the altar' }));
+      expect(await screen.findByRole('heading', { name: 'Article REALIA 4' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByRole('heading', { name: 'Article FAUNA 2.2' })).toBeInTheDocument();
+    });
+
+    it('says when an article cannot be found', async () => {
+      renderLibrary({
+        encyclopediaInfo: { isAvailable: true, language: 'en', handbooks: HANDBOOKS },
+        getEncyclopediaGroups: vi.fn(async () => ({
+          ...NO_ARTICLES,
+          verse: [articleSummary('FAUNA', '9', 'Gone')],
+        })),
+        getEncyclopediaArticle: vi.fn(async () => undefined),
+      });
+      openEncyclopediaTab();
+      fireEvent.click(await screen.findByRole('button', { name: /Gone/ }));
+      expect(await screen.findByText('This article could not be found.')).toBeInTheDocument();
     });
 
     it('says when nothing is linked to the passage', async () => {
@@ -1006,12 +1090,13 @@ describe('Library', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show the topics under Mammals' }));
       fireEvent.click(screen.getByRole('button', { name: 'Show the topics under Apes' }));
       fireEvent.click(screen.getByText('Baboon'));
-      expect(props.onSelectArticle).toHaveBeenCalledWith({
-        handbook: 'FAUNA',
-        articleKey: '2.3.1',
-      });
+      expect(
+        await screen.findByRole('heading', { name: 'Article FAUNA 2.3.1' }),
+      ).toBeInTheDocument();
 
-      // Closing a level hides everything under it
+      // Back returns to the tree as it was left; closing a level hides everything under it
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByText('Baboon')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Hide the topics under Mammals' }));
       expect(screen.queryByText('Baboon')).not.toBeInTheDocument();
 
