@@ -388,12 +388,20 @@ describe('buildUndoPartlyFailedMessage', () => {
   const STRINGS = {
     '%webView_find_replace_undoPartlyFailedMessage%':
       "Couldn't undo the replacement in {books}. Those books still have the new text.",
+    '%webView_find_replace_undoPartlyFailedOneBookMessage%':
+      "Couldn't undo the replacement in {book}. That book still has the new text.",
   };
   const BOOKS = new Map([
     ['MRK', { localizedId: 'MRK', localizedName: 'Mark' }],
     ['RUT', { localizedId: 'RUT', localizedName: 'Ruth' }],
     ['JON', { localizedId: 'JON', localizedName: 'Jonah' }],
   ]);
+
+  it('names one book in the singular message', () => {
+    expect(buildUndoPartlyFailedMessage(['RUT'], STRINGS, BOOKS, ['en'])).toBe(
+      "Couldn't undo the replacement in Ruth. That book still has the new text.",
+    );
+  });
 
   it('names two books joined as a list in the interface language', () => {
     expect(buildUndoPartlyFailedMessage(['MRK', 'RUT'], STRINGS, BOOKS, ['en'])).toBe(

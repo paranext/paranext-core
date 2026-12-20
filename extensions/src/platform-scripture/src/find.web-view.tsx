@@ -140,6 +140,7 @@ const WEB_VIEW_LOCALIZED_STRINGS: LocalizeKey[] = [
   '%webView_find_replaceOne_failedMessage%',
   '%webView_find_replace_undoFailedMessage%',
   '%webView_find_replace_undoPartlyFailedMessage%',
+  '%webView_find_replace_undoPartlyFailedOneBookMessage%',
   '%webView_find_replace_oneEndedMarkerError%',
   '%webView_find_replace_textChangedAllResults%',
   '%webView_find_replace_textChangedError%',

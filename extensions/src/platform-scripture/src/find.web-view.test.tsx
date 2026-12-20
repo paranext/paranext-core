@@ -49,6 +49,11 @@ const { mockReplaceAll } = vi.hoisted(() => ({
   mockReplaceAll: { isEnabled: false },
 }));
 
+const MOCK_PARTIAL_UNDO_TEMPLATES: Record<string, string> = vi.hoisted(() => ({
+  '%webView_find_replace_undoPartlyFailedMessage%': 'Undo failed in {books}.',
+  '%webView_find_replace_undoPartlyFailedOneBookMessage%': 'Undo failed in the one book {book}.',
+}));
+
 vi.mock('./replace-all-enabled.const', () => ({
   get IS_REPLACE_ALL_ENABLED() {
     return mockReplaceAll.isEnabled;
@@ -124,13 +129,8 @@ vi.mock('@papi/frontend/react', async () => {
       Object.fromEntries(
         keys
           .filter((key) => !/^%(LocalizedId|Book)\./.test(key))
-          // The partial-undo message is checked with its placeholder filled in.
-          .map((key) => [
-            key,
-            key === '%webView_find_replace_undoPartlyFailedMessage%'
-              ? 'Undo failed in {books}.'
-              : key,
-          ]),
+          // The partial-undo messages are checked with their placeholders filled in.
+          .map((key) => [key, MOCK_PARTIAL_UNDO_TEMPLATES[key] ?? key]),
       ),
       false,
     ],
@@ -998,7 +998,7 @@ describe('Find web view — Replace on a match that includes markers', () => {
 
       await waitFor(() =>
         expect(papi.notifications.send).toHaveBeenCalledWith({
-          message: 'Undo failed in EXO.',
+          message: 'Undo failed in the one book EXO.',
           severity: 'error',
         }),
       );

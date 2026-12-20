@@ -230,7 +230,8 @@ export function getResultBookName(
  * that kept the replacement as result cards do, joined as a list in the interface language.
  *
  * @param bookIds Books whose undo did not happen
- * @param localizedStrings Strings holding `%webView_find_replace_undoPartlyFailedMessage%`
+ * @param localizedStrings Strings holding `%webView_find_replace_undoPartlyFailedMessage%` and, for
+ *   one book, `%webView_find_replace_undoPartlyFailedOneBookMessage%`
  * @param localizedBookData Localized names of the books
  * @param interfaceLanguages Interface language tags, most preferred first
  */
@@ -246,6 +247,11 @@ export function buildUndoPartlyFailedMessage(
       localizedBookData,
     ),
   );
+  if (bookNames.length === 1)
+    return formatReplacementString(
+      localizedStrings['%webView_find_replace_undoPartlyFailedOneBookMessage%'],
+      { book: bookNames[0] },
+    );
   let listFormat: Intl.ListFormat;
   try {
     listFormat = new Intl.ListFormat(interfaceLanguages, { type: 'conjunction' });

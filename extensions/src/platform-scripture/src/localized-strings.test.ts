@@ -110,6 +110,8 @@ const FIND_REPLACE_FAILURE_STRINGS = {
     "Couldn't undo the replacement. The new text is still in the project.",
   '%webView_find_replace_undoPartlyFailedMessage%':
     "Couldn't undo the replacement in {books}. Those books still have the new text.",
+  '%webView_find_replace_undoPartlyFailedOneBookMessage%':
+    "Couldn't undo the replacement in {book}. That book still has the new text.",
 };
 
 describe.each(Object.entries(FIND_REPLACE_FAILURE_STRINGS))(
