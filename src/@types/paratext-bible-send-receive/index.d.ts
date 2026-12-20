@@ -26,6 +26,8 @@
 //   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `restoreBooks` and
 //     `replaceBookText`, the types only they use, and `RevisionInfo.parentRevisionIds` — ahead of an
 //     application that implements them.
+// `getRevisions`, `getUSFMForRevision` and `getUSFMForBaseVersion` match upstream, plus the
+// `@throws` and `@experimental` of the stub that core registers for each.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -1001,6 +1003,7 @@ declare module 'papi-shared-types' {
     RestoreBooksOptions,
     RestoreBooksResult,
     ResultsData,
+    RevisionInfo,
     SyncActivitySnapshot,
     SyncProgressDetail,
     SyncProgressEvent,
@@ -1012,6 +1015,7 @@ declare module 'papi-shared-types' {
     UnsyncedChangesSnapshot,
   } from 'paratext-bible-send-receive';
   import type { SharedProjectsInfo } from 'platform-scripture';
+  import type { SerializedVerseRef } from '@sillsdev/scripture';
 
   export interface SettingTypes {
     /** Selected project ids in the send receive dialog */
@@ -1495,6 +1499,53 @@ declare module 'papi-shared-types' {
       books: BookTextReplacement[],
       options?: ReplaceBookTextOptions,
     ) => Promise<ReplaceBookTextResult>;
+
+    /**
+     * Accepts a project id, and returns a RevisionInfo[] of all revisions for the given project.
+     *
+     * @param projectId Id of project to retrieve revisions from
+     * @returns RevisionInfo[] of all revisions for project
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.getRevisions': (projectId: string) => Promise<RevisionInfo[]>;
+
+    /**
+     * Accepts a project id, revision id, and verse reference, and returns the string USFM for the
+     * given revision at that verse reference.
+     *
+     * @param projectId Id of project to retrieve text from
+     * @param revisionId Specific revision to retrieve text from
+     * @param verseRef The reference to retrieve text for
+     * @returns USFM for the given revision at the verseRef
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.getUSFMForRevision': (
+      projectId: string,
+      revisionId: string,
+      verseRef: SerializedVerseRef,
+    ) => Promise<string>;
+
+    /**
+     * Accepts a project id and the id of the other currently selected revision and returns the
+     * string USFM for the baseline version.
+     *
+     * @param projectId Id of project to retrieve text from
+     * @param otherRevisionId Id of the other selected revision to get baseline of
+     * @param verseRef The reference to retrieve text for
+     * @returns USFM for the baseline at the verseRef
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.getUSFMForBaseVersion': (
+      projectId: string,
+      otherRevisionId: string,
+      verseRef: SerializedVerseRef,
+    ) => Promise<string>;
 
     /**
      * Syncs projects: sends/receives the given projects, then handles connected resources and

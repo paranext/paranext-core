@@ -25,6 +25,19 @@ namespace TestParanextDataProvider.Projects.SendReceive
             "command:paratextBibleSendReceive.getBookChapterChanges";
         private const string RestoreWireName = "command:paratextBibleSendReceive.restoreBooks";
         private const string ReplaceWireName = "command:paratextBibleSendReceive.replaceBookText";
+        private const string GetRevisionsWireName = "command:paratextBibleSendReceive.getRevisions";
+        private const string GetUsfmForRevisionWireName =
+            "command:paratextBibleSendReceive.getUSFMForRevision";
+        private const string GetUsfmForBaseVersionWireName =
+            "command:paratextBibleSendReceive.getUSFMForBaseVersion";
+
+        // As TS SerializedVerseRef
+        private static readonly object s_verseRef = new
+        {
+            book = "GEN",
+            chapterNum = 1,
+            verseNum = 1,
+        };
 
         [SetUp]
         public async Task RegisterCommands() => await CreateSendReceiveService().InitializeAsync();
@@ -64,9 +77,39 @@ namespace TestParanextDataProvider.Projects.SendReceive
             );
         }
 
+        // The commands that the Version history extension calls besides the five above
+        [TestCase(GetRevisionsWireName, "projectId")]
+        [TestCase(GetUsfmForRevisionWireName, "projectId", "revisionId", "verseRef")]
+        [TestCase(GetUsfmForBaseVersionWireName, "projectId", "otherRevisionId", "verseRef")]
+        public void CommandWithoutOptions_IsExperimental_AndDocumentsItsParameters(
+            string wireName,
+            params string[] requiredParams
+        )
+        {
+            (string, bool)[] expectedParams = [.. requiredParams.Select(name => (name, true))];
+
+            var docs = Client.GetDocumentationFor(wireName);
+
+            Assert.That(docs, Is.Not.Null, "registered with OpenRPC documentation");
+            Assert.That(docs!.Method.Experimental, Is.True, "marked experimental");
+            Assert.That(
+                docs.Method.Params.Select(p => (p.Name, p.Required)),
+                Is.EqualTo(expectedParams),
+                "documented parameters"
+            );
+            Assert.That(
+                Client
+                    .GetRequestHandler(wireName)
+                    .Method.GetParameters()
+                    .Select(p => (p.Name, !p.IsOptional)),
+                Is.EqualTo(expectedParams),
+                "parameters of the handler"
+            );
+        }
+
         // Every request here is one that each build refuses at once, so the real handlers can be
-        // called: the stub refuses all, and an implementation refuses book 0, no revision and no
-        // books. A call that did not bind fails in another way.
+        // called: the stub refuses all, and an implementation refuses book 0, no revision, no
+        // books and no project. A call that did not bind fails in another way.
         private static readonly (string WireName, object[] Arguments)[] s_acceptedCalls =
         [
             (GetBookWireName, ["", "", 0]),
@@ -96,6 +139,9 @@ namespace TestParanextDataProvider.Projects.SendReceive
             (ReplaceWireName, ["", Array.Empty<object>()]),
             (ReplaceWireName, ["", Array.Empty<object>(), new { }]),
             (ReplaceWireName, ["", Array.Empty<object>(), new { comment = "Undid" }]),
+            (GetRevisionsWireName, [""]),
+            (GetUsfmForRevisionWireName, ["", "", s_verseRef]),
+            (GetUsfmForBaseVersionWireName, ["", "", s_verseRef]),
         ];
 
         [TestCaseSource(nameof(s_acceptedCalls))]

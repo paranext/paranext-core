@@ -4,6 +4,7 @@ using Paranext.DataProvider.Users;
 using Paratext.Data;
 using Paratext.Data.Repository;
 using Paratext.Data.Users;
+using SIL.Scripture;
 using static Paranext.DataProvider.NetworkObjects.Documentation.ExperimentalMethodDocumentation;
 
 namespace Paranext.DataProvider.Projects.SendReceive;
@@ -317,6 +318,48 @@ internal class ParatextProjectSendReceiveService(
                         "`status`, which is `replaced`, `partlyReplaced` or why no book was "
                             + "replaced; `bookNums`, the books the status is about; and `warnings`"
                     )
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.getRevisions",
+                GetRevisions,
+                s_sendReceiveTimeout,
+                documentation: Create(
+                    "Lists all the revisions of the project's version history. Throws "
+                        + "PlatformUnimplementedException in an application that does not "
+                        + "implement it.",
+                    [Param("projectId", "Id of the project", "string")],
+                    ResultOf("array", "The project's revisions")
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.getUSFMForRevision",
+                GetUSFMForRevision,
+                documentation: Create(
+                    "Gets the USFM at a verse reference as it was at a revision of the project's "
+                        + "version history. Throws PlatformUnimplementedException in an "
+                        + "application that does not implement it.",
+                    [
+                        Param("projectId", "Id of the project", "string"),
+                        Param("revisionId", "Id of the revision", "string"),
+                        Param("verseRef", "The reference to get the text for", "object"),
+                    ],
+                    ResultOf("string", "USFM at the reference")
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.getUSFMForBaseVersion",
+                GetUSFMForBaseVersion,
+                documentation: Create(
+                    "Gets the USFM at a verse reference of the baseline version for another "
+                        + "selected revision. Throws PlatformUnimplementedException in an "
+                        + "application that does not implement it.",
+                    [
+                        Param("projectId", "Id of the project", "string"),
+                        Param("otherRevisionId", "Id of the other selected revision", "string"),
+                        Param("verseRef", "The reference to get the text for", "object"),
+                    ],
+                    ResultOf("string", "USFM of the baseline at the reference")
                 )
             ),
             PapiClient.RegisterRequestHandlerAsync(
@@ -669,6 +712,59 @@ internal class ParatextProjectSendReceiveService(
             new PlatformUnimplementedException(
                 $"Command '{nameof(ReplaceBookText)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
             )
+        );
+    }
+
+    /// <summary>
+    /// Lists all the revisions of the project's version history.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <returns>The project's revisions, as TS <c>RevisionInfo[]</c>. The C# type is the
+    /// implementing application's.</returns>
+    protected Task<object[]> GetRevisions(string projectId)
+    {
+        return Task.FromException<object[]>(
+            new PlatformUnimplementedException(
+                $"Command '{nameof(GetRevisions)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
+            )
+        );
+    }
+
+    /// <summary>
+    /// Gets the USFM at a verse reference as it was at a revision.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <param name="revisionId">Id of the revision</param>
+    /// <param name="verseRef">The reference to get the text for</param>
+    /// <returns>USFM at the reference</returns>
+    protected string GetUSFMForRevision(string projectId, string revisionId, VerseRef verseRef)
+    {
+        throw new PlatformUnimplementedException(
+            $"Command '{nameof(GetUSFMForRevision)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
+        );
+    }
+
+    /// <summary>
+    /// Gets the USFM at a verse reference of the baseline version for another selected revision.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <param name="otherRevisionId">Id of the other selected revision</param>
+    /// <param name="verseRef">The reference to get the text for</param>
+    /// <returns>USFM of the baseline at the reference</returns>
+    protected string GetUSFMForBaseVersion(
+        string projectId,
+        string otherRevisionId,
+        VerseRef verseRef
+    )
+    {
+        throw new PlatformUnimplementedException(
+            $"Command '{nameof(GetUSFMForBaseVersion)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
         );
     }
 
