@@ -13,6 +13,20 @@ import { Check, Settings, X } from 'lucide-react';
 import { useMemo } from 'react';
 import { CheckRunResult } from 'platform-scripture';
 import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
+import { getUnicodeValue } from '../inventories/inventory-utils';
+
+/** Whitespace, invisible characters and control characters, which show as nothing on a card */
+const INVISIBLE_ITEM_REGEX = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}]+$/u;
+
+/**
+ * A check result's item as a card shows it. An item made only of whitespace or invisible characters
+ * shows as its code points (`U+2009`), as the check's description does, so the card doesn't show a
+ * blank. Any other item shows as it is.
+ */
+function getItemDisplayText(itemText: string): string {
+  if (!INVISIBLE_ITEM_REGEX.test(itemText)) return itemText;
+  return [...itemText].map((char) => `U+${getUnicodeValue(char)}`).join(' ');
+}
 
 /**
  * Object containing all keys used for localization in this component. Pass these keys into the
@@ -188,15 +202,21 @@ export function CheckCard({
     [checkName],
   );
 
+  const itemDisplayText = getItemDisplayText(checkResult.itemText);
+
   const cardContent = (
     <div className={cn('tw:flex tw:flex-col tw:gap-2', className)}>
       <div className="tw:flex tw:items-center tw:gap-2 tw:overflow-hidden">
         <span className="tw:shrink-0 tw:text-nowrap tw:text-xs tw:font-medium">
           {formatScrRef(checkResult.verseRef)}{' '}
           {/* Only the checked project text zooms; the reference beside it keeps interface size. */}
-          <ContentZoomRoot as="span" className="scripture-font">
-            {checkResult.itemText}
-          </ContentZoomRoot>
+          {itemDisplayText === checkResult.itemText ? (
+            <ContentZoomRoot as="span" className="scripture-font">
+              {checkResult.itemText}
+            </ContentZoomRoot>
+          ) : (
+            itemDisplayText
+          )}
         </span>
         {showBadge &&
           (checkState === CheckStates.Fixed ||
