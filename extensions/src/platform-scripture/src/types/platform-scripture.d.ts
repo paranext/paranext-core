@@ -2100,7 +2100,9 @@ declare module 'platform-scripture' {
     verseText: string;
     /**
      * The specific item (i.e. marker, word, punctuation character et cetera) that the result
-     * applies to. Is also used present in `messageFormatString` to form a localizable message.
+     * applies to, exactly as the check flagged it: untrimmed, with any whitespace or vertical bars
+     * it contains. Use it as it is to allow, deny or approve the item. It is also present in
+     * `messageFormatString` to form a localizable message.
      */
     itemText: string;
     /**

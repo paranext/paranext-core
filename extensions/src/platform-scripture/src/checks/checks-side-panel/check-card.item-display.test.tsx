@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
+import { CONTENT_ZOOM_ROOT_ATTRIBUTE } from 'platform-bible-react';
 import { CheckRunResult } from 'platform-scripture';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CheckCard, CheckStates } from './check-card.component';
@@ -45,29 +46,36 @@ function renderCardForItem(itemText: string) {
   );
 }
 
-/** The text beside the verse reference, which is the reference and then the item */
-function shownBesideReference(container: HTMLElement) {
-  return container.querySelector('.tw\\:text-nowrap')?.textContent;
+/** The project text the card shows, which is the only text in content zoom */
+function getProjectText(container: HTMLElement) {
+  return container.querySelectorAll(`[${CONTENT_ZOOM_ROOT_ATTRIBUTE}]`);
 }
 
 describe('CheckCard item display', () => {
-  it('shows a whitespace character as its code point', () => {
-    const { container } = renderCardForItem('\u2009');
-    expect(shownBesideReference(container)).toBe('GEN 1:3 U+2009');
+  it.each([
+    ['a thin space', '\u2009', 'U+2009'],
+    ['a zero-width space', '\u200B', 'U+200B'],
+    ['a space', ' ', 'U+0020'],
+    ['a tab', '\t', 'U+0009'],
+    ['a byte order mark', '\uFEFF', 'U+FEFF'],
+    ['a no-break space and a zero-width joiner', '\u00A0\u200D', 'U+00A0 U+200D'],
+  ])('shows %s as its code points, beside the reference', (_, itemText, shown) => {
+    const { container, getByText } = renderCardForItem(itemText);
+    expect(getByText(`GEN 1:3 ${shown}`)).toBeInTheDocument();
+    expect(getProjectText(container)).toHaveLength(0);
   });
 
-  it('shows an invisible character as its code point', () => {
-    const { container } = renderCardForItem('\u200B');
-    expect(shownBesideReference(container)).toBe('GEN 1:3 U+200B');
-  });
-
-  it('shows each code point of an item made only of whitespace and invisible characters', () => {
-    const { container } = renderCardForItem('\u00A0\u200D');
-    expect(shownBesideReference(container)).toBe('GEN 1:3 U+00A0 U+200D');
-  });
-
-  it('shows any other item as it is, spaces included', () => {
-    const { container } = renderCardForItem('\u2009.');
-    expect(shownBesideReference(container)).toBe('GEN 1:3 \u2009.');
+  it.each([
+    ['an empty item', ''],
+    ['a letter', 'a'],
+    ['a lone combining mark', '\u0301'],
+    ['a private use character', '\uE000'],
+    ['an item that starts with a thin space', '\u2009.'],
+    ['a word with a space in it', 'light light'],
+  ])('shows %s as it is, as project text', (_, itemText) => {
+    const { container } = renderCardForItem(itemText);
+    const projectText = getProjectText(container);
+    expect(projectText).toHaveLength(1);
+    expect(projectText[0].textContent).toBe(itemText);
   });
 });
