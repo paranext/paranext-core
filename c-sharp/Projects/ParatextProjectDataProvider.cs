@@ -2962,8 +2962,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
     /// <summary>
     /// Send an event on the PAPI announcing that all the Scripture data has changed, so clients
-    /// reload the Scripture, settings, etc. Currently emitted only by book management operations;
-    /// Send/Receive does not yet emit it.
+    /// reload the Scripture, settings, etc. Emitted by book management operations and, in an
+    /// application that implements Send/Receive, when a sync brings in changes.
     /// </summary>
     public void SendFullProjectUpdateEvent()
     {
