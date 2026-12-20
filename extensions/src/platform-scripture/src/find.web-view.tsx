@@ -203,13 +203,12 @@ type BookUsfmWriter = {
 };
 
 /**
- * How many books writing their snapshots back reverted, and how many it did not, by reason, with
- * the books it did not revert
+ * How many books writing their snapshots back reverted, how many were refused for sync, and which
+ * were not reverted (in the order the writes finished)
  */
 type RevertOutcome = {
   revertedCount: number;
   refusedForSyncCount: number;
-  failedCount: number;
   notRevertedBookIds: string[];
 };
 
@@ -221,24 +220,34 @@ type UndoFailedMessages = {
 
 /**
  * Undoes a replace by writing the books' snapshots back, and tells the user if any book kept the
- * replacement: a partial undo says so; a refusal for sync of every book shows the paused-editing
- * notice; anything else shows the undo-failed error.
+ * replacement: a partial undo names those books; a refusal for sync of every book shows the
+ * paused-editing notice; anything else shows the undo-failed error. A written book with no snapshot
+ * cannot be undone, so it counts as failed.
  *
- * @returns Whether every book was reverted
+ * @param writtenBookIds Every book the replace wrote, in the order of the results
+ * @param snapshots Snapshots of the written books that have one
+ * @returns Whether every written book was reverted
  */
 async function undoReplace(
+  writtenBookIds: string[],
   snapshots: Map<string, string>,
   pdp: BookUsfmWriter | undefined,
   messages: UndoFailedMessages,
 ): Promise<boolean> {
-  const { revertedCount, refusedForSyncCount, failedCount, notRevertedBookIds } =
-    snapshots.size > 0 && pdp
-      ? await revertBookSnapshots(snapshots, pdp)
-      : { revertedCount: 0, refusedForSyncCount: 0, failedCount: 0, notRevertedBookIds: [] };
-  if (snapshots.size > 0 && revertedCount === snapshots.size) return true;
+  const revertOutcome =
+    pdp && snapshots.size > 0 ? await revertBookSnapshots(snapshots, pdp) : undefined;
+  const notReverted = new Set(revertOutcome?.notRevertedBookIds ?? snapshots.keys());
+  writtenBookIds.forEach((bookId) => {
+    if (!snapshots.has(bookId)) notReverted.add(bookId);
+  });
+  const notRevertedBookIds = writtenBookIds.filter((bookId) => notReverted.has(bookId));
+  const revertedCount = revertOutcome?.revertedCount ?? 0;
+  const refusedForSyncCount = revertOutcome?.refusedForSyncCount ?? 0;
+  if (writtenBookIds.length > 0 && notRevertedBookIds.length === 0) return true;
   if (revertedCount > 0) notifyFindReplaceError(messages.undoPartlyFailed(notRevertedBookIds));
   // Every book was refused and keeps the replacement, so the notice's "not saved" is true.
-  else if (refusedForSyncCount > 0 && failedCount === 0) notifySyncEditBlocked();
+  else if (refusedForSyncCount > 0 && refusedForSyncCount === notRevertedBookIds.length)
+    notifySyncEditBlocked();
   else notifyFindReplaceError(messages.undoFailed);
   return false;
 }
@@ -250,7 +259,6 @@ async function revertBookSnapshots(
   const outcome: RevertOutcome = {
     revertedCount: 0,
     refusedForSyncCount: 0,
-    failedCount: 0,
     notRevertedBookIds: [],
   };
   await Promise.all(
@@ -261,14 +269,10 @@ async function revertBookSnapshots(
       } catch (revertError) {
         outcome.notRevertedBookIds.push(bookId);
         if (isSyncEditBlockedError(revertError)) outcome.refusedForSyncCount += 1;
-        else outcome.failedCount += 1;
         logger.error(`Error reverting replace for book ${bookId}: ${getErrorMessage(revertError)}`);
       }
     }),
   );
-  // The writes finish in any order; list the books in the order of the results instead.
-  const notReverted = new Set(outcome.notRevertedBookIds);
-  outcome.notRevertedBookIds = [...snapshots.keys()].filter((bookId) => notReverted.has(bookId));
   return outcome;
 }
 
@@ -2208,6 +2212,7 @@ global.webViewComponent = function FindWebView({
             if (bookSnapshot === undefined)
               logger.error('Error reverting replace: book snapshot unavailable');
             revertSucceeded = await undoReplace(
+              [bookVerseRef.book],
               bookSnapshot === undefined ? new Map() : new Map([[bookVerseRef.book, bookSnapshot]]),
               usfmBookPdp,
               {
@@ -2585,15 +2590,21 @@ global.webViewComponent = function FindWebView({
         if (!isMountedRef.current) return; // Unmount — keep the replacement, don't revert
         // Only the books that wrote at least one range: a book whose every range was skipped as
         // changed still holds what someone else put there, which its snapshot would overwrite.
-        const { writtenBookSnapshots } = selectWrittenBookSnapshots(
+        const { writtenBookSnapshots, writtenBookIdsWithoutSnapshot } = selectWrittenBookSnapshots(
           bookSnapshots,
           [...bookGroupMap.keys()],
           replaceOutcomes,
           rangeCountsInReplaceOrder,
         );
-        if (writtenBookSnapshots.size === 0)
-          logger.error('Error reverting replace all: book snapshots unavailable');
-        revertSucceeded = await undoReplace(writtenBookSnapshots, usfmBookPdp, {
+        if (writtenBookIdsWithoutSnapshot.length > 0 || writtenBookSnapshots.size === 0)
+          logger.error(
+            `Error reverting replace all: no snapshot of ${writtenBookIdsWithoutSnapshot.join(', ') || 'any book'}`,
+          );
+        const writtenBookIds = [...bookGroupMap.keys()].filter(
+          (bookId) =>
+            writtenBookSnapshots.has(bookId) || writtenBookIdsWithoutSnapshot.includes(bookId),
+        );
+        revertSucceeded = await undoReplace(writtenBookIds, writtenBookSnapshots, usfmBookPdp, {
           undoFailed: localizedStrings['%webView_find_replace_undoFailedMessage%'],
           undoPartlyFailed: (bookIds) =>
             buildUndoPartlyFailedMessage(

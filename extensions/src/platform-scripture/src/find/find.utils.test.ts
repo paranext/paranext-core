@@ -428,9 +428,10 @@ describe('buildUndoPartlyFailedMessage', () => {
   });
 
   it('still joins the list when the interface language is not a valid locale', () => {
-    expect(
-      buildUndoPartlyFailedMessage(['MRK', 'RUT'], STRINGS, BOOKS, ['not a locale']),
-    ).toContain('Mark');
+    const message = buildUndoPartlyFailedMessage(['MRK', 'RUT'], STRINGS, BOOKS, ['not a locale']);
+    expect(message).toContain('Mark');
+    expect(message).toContain('Ruth');
+    expect(message).not.toContain('{books}');
   });
 });
 

@@ -25,10 +25,10 @@ const { localizedStrings, metadata } = readLocalizedStringsFile();
  * explanation, and the results-area placeholder.
  *
  * Nothing in the build enforces en/es parity: a key present in `en` and missing from `es` fails no
- * other check, which is how many of this extension's `%webView_find_*` keys came to be en-only.
+ * other check, which is how most of this extension's `%webView_find_*` family came to be en-only.
  * Closing that gap for the whole file means supplying the missing translations, which is its own
- * piece of work. Each `%webView_find_*` key is guarded here once it has `es` (these three, and the
- * Replace failure messages below), so the en-only set does not grow.
+ * piece of work. These three are guarded now so the set does not grow, and this file is where the
+ * rest belongs as they are translated.
  *
  * TODO(PT-4414): This whole family goes away with the exclusion it explains.
  */
@@ -99,6 +99,9 @@ describe.each(EXTRA_MATERIAL_STRING_KEYS)('extra-material explanation %s', (key)
 /**
  * The errors Find shows when a Replace, Replace All or its undo fails. Each says what state the
  * text is left in, which is the part a translation must keep.
+ *
+ * Nothing in the build checks en/es parity, so these are guarded here now that they have `es`, as
+ * other `%webView_find_*` keys should be once translated.
  */
 const FIND_REPLACE_FAILURE_STRINGS = {
   '%webView_find_replace_failedMessage%':

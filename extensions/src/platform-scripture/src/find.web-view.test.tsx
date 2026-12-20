@@ -1008,6 +1008,64 @@ describe('Find web view — Replace on a match that includes markers', () => {
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 
+    it('names the written book that had no snapshot, and does not say the replacement was reverted', async () => {
+      usfmBookPdp.getBookUSFM.mockImplementation(async (bookRef?: { book: string }) =>
+        bookRef?.book === 'EXO' ? undefined : 'snapshot',
+      );
+      try {
+        await replaceAll([PLAIN_RESULT, EXODUS_RESULT], 'X');
+        await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(2));
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
+        await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+        await waitFor(() =>
+          expect(papi.notifications.send).toHaveBeenCalledWith({
+            message: 'Undo failed in the one book EXO.',
+            severity: 'error',
+          }),
+        );
+        expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(1);
+        expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+      } finally {
+        usfmBookPdp.getBookUSFM.mockReset();
+        usfmBookPdp.getBookUSFM.mockImplementation(async () => 'snapshot');
+      }
+    });
+
+    it('lists the books that kept the replacement in the order of the results, whatever order the undo finishes in', async () => {
+      const leviticusResult = {
+        ...PLAIN_RESULT,
+        start: { verseRef: { book: 'LEV', chapterNum: 1, verseNum: 1 }, offset: 0 },
+        end: { verseRef: { book: 'LEV', chapterNum: 1, verseNum: 1 }, offset: 7 },
+      };
+      // Genesis finishes last and Leviticus first; both are refused, Exodus is undone.
+      const delays: Record<string, number> = { GEN: 30, EXO: 15, LEV: 0 };
+      usfmBookPdp.setBookUSFM.mockImplementation(async (bookRef?: { book: string }) => {
+        const book = bookRef?.book ?? '';
+        await new Promise((resolve) => {
+          setTimeout(resolve, delays[book]);
+        });
+        if (book === 'EXO') return true;
+        throw new Error(BLOCKED_ERROR_MESSAGE);
+      });
+      try {
+        await replaceAll([PLAIN_RESULT, EXODUS_RESULT, leviticusResult], 'X');
+        await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(3));
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
+        await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+        await waitFor(() =>
+          expect(papi.notifications.send).toHaveBeenCalledWith({
+            message: 'Undo failed in GEN and LEV.',
+            severity: 'error',
+          }),
+        );
+      } finally {
+        usfmBookPdp.setBookUSFM.mockReset();
+        usfmBookPdp.setBookUSFM.mockImplementation(async () => true);
+      }
+    });
+
     it('says the undo failed when one book is refused for sync and another fails for any other reason', async () => {
       usfmBookPdp.setBookUSFM
         .mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE))
