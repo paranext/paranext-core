@@ -237,6 +237,29 @@ namespace TestParanextDataProvider.ManageBooks
             AssertGenesisChanged(operation);
         }
 
+        /// <summary>
+        /// Mercurial's debuglocks exits with the number of locks held (0 to 2). Any other exit code is
+        /// a failure to ask, not a lock, so the save is tried at once.
+        /// </summary>
+        [Test]
+        public async Task ChangingBooks_AskingAboutLocksFails_SavesWithoutWaiting(
+            [Values("delete", "copy", "import")] string operation,
+            [Values(3, 255)] int exitCode
+        )
+        {
+            _service.SaveVersionTimeLimit = TimeSpan.FromSeconds(4);
+            _hg.LocksHeld = () => exitCode;
+            _hg.LocksError = "abort: could not read the locks";
+            await RegisterCommitChangesAsync(() => true);
+
+            var elapsed = Stopwatch.StartNew();
+            await ChangeGenesisAsync(operation);
+
+            Assert.That(elapsed.Elapsed, Is.LessThan(_service.SaveVersionTimeLimit / 2));
+            Assert.That(_savedVersions, Has.Count.EqualTo(1));
+            AssertGenesisChanged(operation);
+        }
+
         [Test]
         public async Task ChangingBooks_TextIsTypedDuringTheSave_SavesAnotherVersionWithIt(
             [Values("delete", "copy", "import")] string operation
@@ -904,6 +927,7 @@ namespace TestParanextDataProvider.ManageBooks
             public Func<bool> IsGenesisSaved { get; set; } = isGenesisSaved;
             public Dictionary<string, FileStatus> OtherStatuses { get; } = [];
             public Func<int> LocksHeld { get; set; } = () => 0;
+            public string LocksError { get; set; } = "";
             public Action? OnLook { get; set; }
 
             public override bool IsRepository(string repository) => true;
@@ -929,16 +953,21 @@ namespace TestParanextDataProvider.ManageBooks
         private sealed class FakeHgRunner(FakeHg hg) : HgExeRunner("", "", "")
         {
             private int _exitCode;
+            private string _error = "";
 
             public override void Initialize() { }
 
-            public override void RunHg(string args) =>
-                _exitCode = args.Contains("debuglocks") ? hg.LocksHeld() : 0;
+            public override void RunHg(string args)
+            {
+                bool asksForLocks = args.Contains("debuglocks");
+                _exitCode = asksForLocks ? hg.LocksHeld() : 0;
+                _error = asksForLocks ? hg.LocksError : "";
+            }
 
             public override int ExitCode => _exitCode;
             public override string StandardOutput => "";
             public override string StandardOutputNoTrim => "";
-            public override string StandardError => "";
+            public override string StandardError => _error;
         }
 
         /// <summary>

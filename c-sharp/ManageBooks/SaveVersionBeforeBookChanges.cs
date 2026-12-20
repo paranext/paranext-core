@@ -190,7 +190,10 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         // The save cannot be stopped. While it saves it may hold the project's write lock, which the
         // change then waits for as for any other.
         ThreadingUtils.ObserveTaskLoggingErrorsToStderr(save, CommitChangesRequest);
-        return LogNoVersion(projectId, "saving took too long");
+        return LogNoVersion(
+            projectId,
+            "saving took too long; a version saved later may already include the change"
+        );
     }
 
     // The command's own "not implemented" error. Looked for in the message only: the text of other
@@ -231,8 +234,16 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
             return false;
         try
         {
-            // The exit code is the number of locks held
-            return Hg.Default.RunCommand(scrText.Directory, "debuglocks", false).ErrorCode != 0;
+            // The exit code is the number of locks held (the store's and the working folder's). Any
+            // other code is a failure to ask, which ParatextData throws for only at 255 or below 0.
+            int exitCode = Hg.Default.RunCommand(scrText.Directory, "debuglocks", false).ErrorCode;
+            if (exitCode is 1 or 2)
+                return true;
+            if (exitCode != 0)
+                Console.Error.WriteLine(
+                    $"Could not ask whether a version history is locked: exit code {exitCode}"
+                );
+            return false;
         }
         catch (Exception ex)
         {
