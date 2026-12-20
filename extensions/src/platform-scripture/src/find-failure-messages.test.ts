@@ -2,9 +2,9 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, it, expect } from 'vitest';
 
-const localizedStrings = JSON.parse(
+const localizedStrings: { localizedStrings: { en: Record<string, string> } } = JSON.parse(
   readFileSync(join(__dirname, '../contributions/localizedStrings.json'), 'utf8'),
-) as { localizedStrings: { en: Record<string, string> } };
+);
 
 describe('Find and Replace failure messages', () => {
   it('says the text is unchanged when replacing one result fails', () => {
