@@ -87,7 +87,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
         [TestCase(GetVerseChangesWireName, "projectId", "bookNum", "options")]
         [TestCase(GetUsfmForRevisionWireName, "projectId", "revisionId", "verseRef")]
         [TestCase(GetUsfmForBaseVersionWireName, "projectId", "otherRevisionId", "verseRef")]
-        public void CommandWithoutOptions_IsExperimental_AndDocumentsItsParameters(
+        public void CommandWithRequiredParamsOnly_IsExperimental_AndDocumentsItsParameters(
             string wireName,
             params string[] requiredParams
         )
@@ -366,6 +366,88 @@ namespace TestParanextDataProvider.Projects.SendReceive
                 ),
                 Is.EqualTo(new GetBookChapterChangesOptions(3, 20, null))
             );
+        }
+
+        [Test]
+        public void VerseChangesAnswer_HasTheDeclaredWireShape()
+        {
+            var token = new VerseDiffToken(VerseDiffOp.Added, "verse", "v", null, "\\v 1");
+            var verse = new VerseChange(1, "1", VerseChangeKind.Changed, null, "\\v 1 In", [token]);
+
+            Assert.That(
+                JsonSerializer.Serialize(
+                    new BookVerseChanges(BookChangeKind.Changed, [verse]),
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo(
+                    "{\"book\":\"changed\",\"verses\":[{\"chapter\":1,\"verse\":\"1\","
+                        + "\"kind\":\"changed\",\"before\":null,\"after\":\"\\\\v 1 In\","
+                        + "\"tokens\":[{\"op\":\"added\",\"type\":\"verse\",\"marker\":\"v\","
+                        + "\"text\":null,\"usfm\":\"\\\\v 1\"}]}]}"
+                )
+            );
+            Assert.That(
+                JsonSerializer.Serialize(BookChangeKind.Absent, WireSerializerOptions()),
+                Is.EqualTo("\"absent\"")
+            );
+            Assert.That(
+                JsonSerializer.Serialize(VerseChangeKind.Removed, WireSerializerOptions()),
+                Is.EqualTo("\"removed\"")
+            );
+            Assert.That(
+                JsonSerializer.Serialize(VerseDiffOp.Unchanged, WireSerializerOptions()),
+                Is.EqualTo("\"unchanged\"")
+            );
+        }
+
+        [Test]
+        public void VerseChangesOptions_BindFromTheWire()
+        {
+            var version = Read<VersionSide>("{\"revisionId\":\"a1\",\"parent\":true}");
+            Assert.That(version, Is.EqualTo(new VersionSide("a1", true, null)));
+            Assert.That(Read<VersionSide>("{\"revisionId\":\"a1\"}").Parent, Is.False);
+            Assert.That(
+                Read<VersionSide>("{\"usfm\":\"\\\\v 1 In\"}"),
+                Is.EqualTo(new VersionSide(null, false, "\\v 1 In"))
+            );
+
+            var options = Read<GetVerseChangesOptions>(
+                "{\"from\":{\"revisionId\":\"a1\",\"parent\":true},\"to\":{\"revisionId\":\"a1\"},"
+                    + "\"chapter\":2,\"includeUnchanged\":true}"
+            );
+            Assert.That(options.From, Is.EqualTo(new VersionSide("a1", true, null)));
+            Assert.That(options.To, Is.EqualTo(new VersionSide("a1", false, null)));
+            Assert.That(options.Chapter, Is.EqualTo(2));
+            Assert.That(options.IncludeUnchanged, Is.True);
+
+            var onlyTo = Read<GetVerseChangesOptions>("{\"to\":{\"usfm\":\"x\"}}");
+            Assert.That(onlyTo.From, Is.Null);
+            Assert.That(onlyTo.Chapter, Is.Null);
+            Assert.That(onlyTo.IncludeUnchanged, Is.False);
+        }
+
+        [Test]
+        public void RevisionsPageOptions_BindFromTheWire_WithDefaults()
+        {
+            var defaults = Read<GetRevisionsPageOptions>("{}");
+            Assert.That(defaults.Filter, Is.Null);
+            Assert.That(defaults.Offset, Is.EqualTo(0));
+            Assert.That(defaults.Limit, Is.EqualTo(100));
+            Assert.That(defaults.AroundRevisionId, Is.Null);
+
+            var options = Read<GetRevisionsPageOptions>(
+                "{\"filter\":{\"users\":[\"Ana\"],\"bookNums\":[1,2],"
+                    + "\"fromTimestamp\":\"2026-01-01T00:00:00Z\",\"toTimestamp\":\"2026-02-01T00:00:00Z\","
+                    + "\"text\":\"fix\"},\"offset\":10,\"limit\":50,\"aroundRevisionId\":\"a1\"}"
+            );
+            Assert.That(options.Offset, Is.EqualTo(10));
+            Assert.That(options.Limit, Is.EqualTo(50));
+            Assert.That(options.AroundRevisionId, Is.EqualTo("a1"));
+            Assert.That(options.Filter!.Users, Is.EqualTo(new[] { "Ana" }));
+            Assert.That(options.Filter.BookNums, Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(options.Filter.FromTimestamp, Is.EqualTo("2026-01-01T00:00:00Z"));
+            Assert.That(options.Filter.ToTimestamp, Is.EqualTo("2026-02-01T00:00:00Z"));
+            Assert.That(options.Filter.Text, Is.EqualTo("fix"));
         }
 
         private static T Read<T>(string json) =>

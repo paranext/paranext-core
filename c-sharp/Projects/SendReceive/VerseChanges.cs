@@ -9,11 +9,7 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <param name="Parent">Take the version's first parent instead. A version with none has no
 /// books.</param>
 /// <param name="Usfm">The book's USFM, or some of its verses, instead of a version.</param>
-public record VersionSide(string? RevisionId = null, bool Parent = false, string? Usfm = null)
-{
-    /// <summary>A version, or a text, but not both, and <c>parent</c> only with a version.</summary>
-    public bool IsValid() => (RevisionId == null) != (Usfm == null) && !(Parent && Usfm != null);
-}
+public record VersionSide(string? RevisionId = null, bool Parent = false, string? Usfm = null);
 
 /// <summary>
 /// Options for the <c>getVerseChanges</c> command. Matches TS <c>GetVerseChangesOptions</c>.
@@ -23,8 +19,8 @@ public record VersionSide(string? RevisionId = null, bool Parent = false, string
 /// <param name="Chapter">Only the verses of this chapter.</param>
 /// <param name="IncludeUnchanged">Also list the verses that are the same on both sides.</param>
 public record GetVerseChangesOptions(
-    VersionSide? From,
-    VersionSide? To,
+    VersionSide? From = null,
+    VersionSide? To = null,
     int? Chapter = null,
     bool IncludeUnchanged = false
 );

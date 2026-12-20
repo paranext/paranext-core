@@ -24,8 +24,8 @@
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
 //   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
 //   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `getVerseChanges`,
-//     `getRevisionsPage`, `restoreBooks` and `replaceBookText`, the types only they use, and `RevisionInfo.parentRevisionIds` — ahead of an
-//     application that implements them.
+//     `getRevisionsPage`, `restoreBooks` and `replaceBookText`, the types only they use, and
+//     `RevisionInfo.parentRevisionIds` — ahead of an application that implements them.
 // `getRevisions`, `getUSFMForRevision` and `getUSFMForBaseVersion` match upstream, plus the
 // `@throws` and `@experimental` of the stub that core registers for each.
 //
@@ -786,16 +786,26 @@ declare module 'paratext-bible-send-receive' {
    */
   export type VersionSide =
     | {
-        /** Hex id of the version, as `getRevisions` reports it */
+        /**
+         * Hex id of the version, as `getRevisions` reports it
+         *
+         * @experimental This field is unstable and may change or disappear without notice
+         */
         revisionId: string;
         /**
          * Take the version's first parent instead, the version it was made from. A version with
          * none has no books. Defaults to `false`.
+         *
+         * @experimental This field is unstable and may change or disappear without notice
          */
         parent?: boolean;
       }
     | {
-        /** The book's USFM, or some of its verses (without `\c`, they are in chapter 1) */
+        /**
+         * The book's USFM, or some of its verses (without `\c`, they are in chapter 1)
+         *
+         * @experimental This field is unstable and may change or disappear without notice
+         */
         usfm: string;
       };
 
@@ -805,13 +815,29 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type GetVerseChangesOptions = {
-    /** The earlier side. Leave it out for the project's files now. */
+    /**
+     * The earlier side. Leave it out for the project's files now.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     from?: VersionSide;
-    /** The later side. Leave it out for the project's files now. One of the two must be given. */
+    /**
+     * The later side. Leave it out for the project's files now. One of the two must be given.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     to?: VersionSide;
-    /** Only the verses of this chapter (from 1). What comes before chapter 1 is in chapter 1. */
+    /**
+     * Only the verses of this chapter (from 1). What comes before chapter 1 is in chapter 1.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     chapter?: number;
-    /** Also list the verses that are the same on both sides. Defaults to `false`. */
+    /**
+     * Also list the verses that are the same on both sides. Defaults to `false`.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     includeUnchanged?: boolean;
   };
 
@@ -843,18 +869,36 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type VerseDiffToken = {
-    /** Whether it is on both sides, only on the later one or only on the earlier one */
+    /**
+     * Whether it is on both sides, only on the later one or only on the earlier one
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     op: 'unchanged' | 'added' | 'removed';
     /**
      * The USFM token type: `text`, `verse`, `paragraph`, `character`, `note`, `end`, `milestone`,
      * `milestoneEnd`, `attribute`, `book`, `chapter` or `unknown`
+     *
+     * @experimental This field is unstable and may change or disappear without notice
      */
     type: string;
-    /** The marker without its backslash (`f`, `p`, `wj`, `f*` for an `end`); null for text */
+    /**
+     * The marker without its backslash (`f`, `p`, `wj`, `f*` for an `end`); null for text
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     marker: string | null;
-    /** The words of a `text` token; for others what Paratext keeps there, such as a note's caller */
+    /**
+     * The words of a `text` token; for others what Paratext keeps there, such as a note's caller
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     text: string | null;
-    /** The token as USFM */
+    /**
+     * The token as USFM
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     usfm: string;
   };
 
@@ -864,18 +908,34 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type VerseChange = {
+    /** @experimental This field is unstable and may change or disappear without notice */
     chapter: number;
     /**
      * Its number as written, such as `4` or `4-5`; `0` for what comes before a chapter's first
      * verse
+     *
+     * @experimental This field is unstable and may change or disappear without notice
      */
     verse: string;
+    /** @experimental This field is unstable and may change or disappear without notice */
     kind: VerseChangeKind;
-    /** Its USFM on the earlier side; null when it is not there */
+    /**
+     * Its USFM on the earlier side; null when it is not there
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     before: string | null;
-    /** Its USFM on the later side; null when it is not there */
+    /**
+     * Its USFM on the later side; null when it is not there
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     after: string | null;
-    /** Its words and markers in reading order, each marked unchanged, added or removed */
+    /**
+     * Its words and markers in reading order, each marked unchanged, added or removed
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     tokens: VerseDiffToken[];
   };
 
@@ -885,10 +945,13 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type BookVerseChanges = {
+    /** @experimental This field is unstable and may change or disappear without notice */
     book: BookChangeKind;
     /**
      * The verses that changed, or all of them with `includeUnchanged`, in the later side's order. A
      * verse only the earlier side has comes after the one it followed there.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
      */
     verses: VerseChange[];
   };
@@ -899,18 +962,36 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type RevisionsFilter = {
-    /** Only versions made by one of these people (user names as in `RevisionInfo.userName`) */
+    /**
+     * Only versions made by one of these people (user names as in `RevisionInfo.userName`)
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     users?: string[];
-    /** Only versions that changed, added or deleted one of these books (book numbers, from 1) */
+    /**
+     * Only versions that changed, added or deleted one of these books (book numbers, from 1)
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     bookNums?: number[];
     /**
      * Only versions made at or after this instant (ISO 8601). The caller turns local days into
      * instants.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
      */
     fromTimestamp?: string;
-    /** Only versions made before this instant (ISO 8601) */
+    /**
+     * Only versions made before this instant (ISO 8601)
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     toTimestamp?: string;
-    /** Only versions whose comment contains this text, ignoring case */
+    /**
+     * Only versions whose comment contains this text, ignoring case
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     text?: string;
   };
 
@@ -920,15 +1001,29 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type GetRevisionsPageOptions = {
-    /** Filters; none means every listed version */
+    /**
+     * Filters; none means every listed version
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     filter?: RevisionsFilter;
-    /** First row to return, counted from the newest matching version (0). Defaults to 0. */
+    /**
+     * First row to return, counted from the newest matching version (0). Defaults to 0.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     offset?: number;
-    /** How many rows at most. Defaults to 100; at most 500. */
+    /**
+     * How many rows at most. Defaults to 100; at most 500.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     limit?: number;
     /**
      * Return the page that contains this version instead of starting at `offset`, so a window can
      * open at a chosen version. Ignored when the version doesn't match the filter.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
      */
     aroundRevisionId?: string;
   };
@@ -939,11 +1034,23 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type RevisionRow = RevisionInfo & {
-    /** Books this version added (one history query over the whole list, TJ note 6) */
+    /**
+     * Books this version added
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     addedBookNums: number[];
-    /** Books this version deleted */
+    /**
+     * Books this version deleted
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     deletedBookNums: number[];
-    /** Nearest ancestors that are in the list (merges are left out of it) */
+    /**
+     * Nearest ancestors that are in the list (merges are left out of it)
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     listedAncestorIds: string[];
   };
 
@@ -953,18 +1060,36 @@ declare module 'paratext-bible-send-receive' {
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type RevisionsPage = {
-    /** Number of listed versions in the project, before filtering */
+    /**
+     * Number of listed versions in the project, before filtering
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     total: number;
-    /** Number that match the filter */
+    /**
+     * Number that match the filter
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     matched: number;
     /**
      * Offset of the first row returned (differs from the asked offset when `aroundRevisionId` is
      * used)
+     *
+     * @experimental This field is unstable and may change or disappear without notice
      */
     offset: number;
-    /** The rows, newest first */
+    /**
+     * The rows, newest first
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     rows: RevisionRow[];
-    /** Everyone who made a listed version, for the people filter, sorted case-insensitively */
+    /**
+     * Everyone who made a listed version, for the people filter, sorted case-insensitively
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
     users: string[];
   };
 
@@ -1187,10 +1312,9 @@ declare module 'papi-shared-types' {
     BookVerseChanges,
     GetBookChapterChangesOptions,
     GetBooksChangedSinceOptions,
+    GetBookUsfmAtRevisionOptions,
     GetRevisionsPageOptions,
     GetVerseChangesOptions,
-    RevisionsPage,
-    GetBookUsfmAtRevisionOptions,
     ProjectSelectionRequestEvent,
     ReplaceBookTextOptions,
     ReplaceBookTextResult,
@@ -1198,6 +1322,7 @@ declare module 'papi-shared-types' {
     RestoreBooksResult,
     ResultsData,
     RevisionInfo,
+    RevisionsPage,
     SyncActivitySnapshot,
     SyncProgressDetail,
     SyncProgressEvent,
@@ -1592,6 +1717,7 @@ declare module 'papi-shared-types' {
      * @param bookNum Number of the book, as in GEN = 1. It need not be in the project now.
      * @param options The two sides, and which verses to list
      * @returns What happened to the book, and its verses with their tokens
+     * @throws When there is no project with this id. The error has no platform error code.
      * @throws With the platform error code `INVALID_ARGUMENT` for a number that is not a book, a
      *   chapter below 1, both sides left out, or a side that is both or neither of a version and a
      *   text
@@ -1607,12 +1733,16 @@ declare module 'papi-shared-types' {
     ) => Promise<BookVerseChanges>;
 
     /**
-     * A page of the project's version list, newest first, filtered in the application. The list is
-     * read once per project and kept while the project is open.
+     * A page of the project's version list, newest first, filtered in the application.
      *
      * @param projectId Id of the project
      * @param options Optional {@link GetRevisionsPageOptions}
      * @returns {@link RevisionsPage}
+     * @throws When there is no project with this id. The error has no platform error code.
+     * @throws With the platform error code `INVALID_ARGUMENT` when `options.offset` is negative or
+     *   `options.limit` is below 1 or above 500
+     * @throws With the platform error code `NOT_FOUND` when `options.aroundRevisionId` is not in
+     *   the history
      * @throws `PlatformUnimplementedException` if not running in an application that implements
      *   this command (e.g., Paratext 10)
      * @experimental This command is unstable and may change or disappear without notice
