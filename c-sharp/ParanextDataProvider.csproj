@@ -180,8 +180,8 @@
       information on this file and how to generate it.
 
       AutoReplace/DefaultAutoReplace.txt is the default autoreplace list ParatextData reads from
-      the application's folder. The Quotations check names whitespace characters from it, and
-      fails if it is missing.
+      the application's folder. The Quotations check names the unexpected whitespace characters
+      it reports from it. If it is missing, a run that has such a character to report fails.
     -->
     <Content Include="base-directory-assets\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

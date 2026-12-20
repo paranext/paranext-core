@@ -1,9 +1,11 @@
-# ParatextData reads this file from AutoReplace/ in the application's folder. The Quotations
-# check looks up each whitespace character it reports here to name it, and fails the whole run
-# if the file is missing.
+# ParatextData reads this file from AutoReplace/ in the application's folder. When the Quotations
+# check reports an unexpected whitespace character, it looks the character up in this file to get
+# its name. If the file is missing, the whole run fails.
 #
 # No entries: a character not listed here is named by its code point, such as
 # "U+00A0 (Other whitespace or invisible character)".
 #
-# Format: one "pattern --> replacement" entry per line; "#" starts a comment; \uXXXX gives a
-# character by its hex code.
+# Format: one entry per line, with five fields separated by "-->" and no spaces around the
+# arrows: code, name, code point (such as U+00A0), the character itself, and the replacement.
+# Write the character itself literally, not as an escape such as \u00A0. A line without these
+# five fields is skipped without an error. "#" starts a comment.
