@@ -26,6 +26,10 @@ namespace TestParanextDataProvider.Projects.SendReceive
         private const string RestoreWireName = "command:paratextBibleSendReceive.restoreBooks";
         private const string ReplaceWireName = "command:paratextBibleSendReceive.replaceBookText";
         private const string GetRevisionsWireName = "command:paratextBibleSendReceive.getRevisions";
+        private const string GetRevisionsPageWireName =
+            "command:paratextBibleSendReceive.getRevisionsPage";
+        private const string GetVerseChangesWireName =
+            "command:paratextBibleSendReceive.getVerseChanges";
         private const string GetUsfmForRevisionWireName =
             "command:paratextBibleSendReceive.getUSFMForRevision";
         private const string GetUsfmForBaseVersionWireName =
@@ -47,6 +51,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
         [TestCase(GetChaptersWireName, "projectId", "bookNum")]
         [TestCase(RestoreWireName, "projectId", "revisionId", "bookNums")]
         [TestCase(ReplaceWireName, "projectId", "books")]
+        [TestCase(GetRevisionsPageWireName, "projectId")]
         public void Command_IsExperimental_AndDocumentsItsParameters(
             string wireName,
             params string[] requiredParams
@@ -77,8 +82,9 @@ namespace TestParanextDataProvider.Projects.SendReceive
             );
         }
 
-        // The commands that the Version history extension calls besides the five above
+        // The commands that the Version history extension calls besides the six above
         [TestCase(GetRevisionsWireName, "projectId")]
+        [TestCase(GetVerseChangesWireName, "projectId", "bookNum", "options")]
         [TestCase(GetUsfmForRevisionWireName, "projectId", "revisionId", "verseRef")]
         [TestCase(GetUsfmForBaseVersionWireName, "projectId", "otherRevisionId", "verseRef")]
         public void CommandWithoutOptions_IsExperimental_AndDocumentsItsParameters(
@@ -140,6 +146,31 @@ namespace TestParanextDataProvider.Projects.SendReceive
             (ReplaceWireName, ["", Array.Empty<object>(), new { }]),
             (ReplaceWireName, ["", Array.Empty<object>(), new { comment = "Undid" }]),
             (GetRevisionsWireName, [""]),
+            (GetRevisionsPageWireName, [""]),
+            (GetRevisionsPageWireName, ["", new { }]),
+            (
+                GetRevisionsPageWireName,
+                [
+                    "",
+                    new
+                    {
+                        filter = new
+                        {
+                            users = new[] { "A" },
+                            bookNums = new[] { 1 },
+                            text = "x",
+                        },
+                        offset = 0,
+                        limit = 5,
+                        aroundRevisionId = "a1",
+                    },
+                ]
+            ),
+            (
+                GetVerseChangesWireName,
+                ["", 0, new { from = new { revisionId = "a1", parent = true } }]
+            ),
+            (GetVerseChangesWireName, ["", 0, new { to = new { usfm = "\\id GEN" }, chapter = 1 }]),
             (GetUsfmForRevisionWireName, ["", "", s_verseRef]),
             (GetUsfmForBaseVersionWireName, ["", "", s_verseRef]),
         ];

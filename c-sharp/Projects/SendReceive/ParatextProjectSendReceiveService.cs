@@ -23,10 +23,10 @@ internal class ParatextProjectSendReceiveService(
 
     /// <summary>
     /// Request timeout for the long-running Send/Receive commands, carried on the syncProjects,
-    /// breakSyncLock, getBookChapterChanges, restoreBooks and replaceBookText registrations: a
-    /// whole-project sync is a multi-minute server operation (clone/pull/push round-trips per
-    /// project), a lock break makes one potentially ~100s server call per project (N projects in
-    /// sequence), and reading or changing the version history of many books takes as long as it
+    /// breakSyncLock, getBookChapterChanges, getRevisionsPage, restoreBooks and replaceBookText
+    /// registrations: a whole-project sync is a multi-minute server operation (clone/pull/push
+    /// round-trips per project), a lock break makes one potentially ~100s server call per project
+    /// (N projects in sequence), and reading or changing the version history of many books takes as long as it
     /// takes, so each can outlive the default 30s papi request timeout — with that default the
     /// caller would give up while the operation is still running (and succeeding) on the backend.
     /// 0 = deliberately unbounded: no finite budget fits every project count/size, and the only
@@ -317,6 +317,54 @@ internal class ParatextProjectSendReceiveService(
                         "object",
                         "`status`, which is `replaced`, `partlyReplaced` or why no book was "
                             + "replaced; `bookNums`, the books the status is about; and `warnings`"
+                    )
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.getVerseChanges",
+                GetVerseChanges,
+                documentation: Create(
+                    "Compares a book's verses between two versions of the project's version "
+                        + "history, or a version and the project now, word by word as Paratext "
+                        + "compares versions. Only reads. Throws PlatformUnimplementedException "
+                        + "in an application that does not implement it.",
+                    [
+                        Param("projectId", "Id of the project", "string"),
+                        Param("bookNum", "Number of the book, as in GEN = 1", "number"),
+                        Param(
+                            "options",
+                            "`from` and `to`: the two sides, each a version or a text, or left "
+                                + "out for the project now; `chapter`; `includeUnchanged`"
+                        ),
+                    ],
+                    ResultOf(
+                        "object",
+                        "`book`: what happened to the whole book; `verses`, each with its "
+                            + "`tokens` marked unchanged, added or removed"
+                    )
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.getRevisionsPage",
+                GetRevisionsPage,
+                s_sendReceiveTimeout,
+                documentation: Create(
+                    "A page of the project's version list, newest first, filtered in the "
+                        + "application. Throws PlatformUnimplementedException in an application "
+                        + "that does not implement it.",
+                    [
+                        Param("projectId", "Id of the project", "string"),
+                        Param(
+                            "options",
+                            "`filter`; `offset` and `limit`; `aroundRevisionId`: the page that "
+                                + "holds this version",
+                            required: false
+                        ),
+                    ],
+                    ResultOf(
+                        "object",
+                        "`total`, `matched`, `offset`, `rows` (each a version with the books it "
+                            + "added and deleted and its listed ancestors) and `users`"
                     )
                 )
             ),
@@ -711,6 +759,50 @@ internal class ParatextProjectSendReceiveService(
         return Task.FromException<ReplaceBookTextResult>(
             new PlatformUnimplementedException(
                 $"Command '{nameof(ReplaceBookText)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
+            )
+        );
+    }
+
+    /// <summary>
+    /// Compares a book's verses between two versions, or a version and the project now, word by
+    /// word.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <param name="bookNum">Number of the book, which need not be in the project now</param>
+    /// <param name="options">The two sides, and which verses to list</param>
+    /// <returns>What happened to the book, and its verses</returns>
+    protected Task<BookVerseChanges> GetVerseChanges(
+        string projectId,
+        int bookNum,
+        GetVerseChangesOptions options
+    )
+    {
+        return Task.FromException<BookVerseChanges>(
+            new PlatformUnimplementedException(
+                $"Command '{nameof(GetVerseChanges)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
+            )
+        );
+    }
+
+    /// <summary>
+    /// Gets a page of the project's version list, newest first, filtered.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <param name="options">Filters, and which rows</param>
+    /// <returns>The page, as TS <c>RevisionsPage</c>. The C# type is the implementing
+    /// application's.</returns>
+    protected Task<object> GetRevisionsPage(
+        string projectId,
+        GetRevisionsPageOptions? options = null
+    )
+    {
+        return Task.FromException<object>(
+            new PlatformUnimplementedException(
+                $"Command '{nameof(GetRevisionsPage)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
             )
         );
     }
