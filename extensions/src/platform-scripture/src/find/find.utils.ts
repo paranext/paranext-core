@@ -225,6 +225,42 @@ export function getResultBookName(
   return bookData?.localizedName ?? bookData?.localizedId ?? book;
 }
 
+/**
+ * The error shown when undoing a Replace All reverts some books but not others. It names the books
+ * that kept the replacement as result cards do, joined as a list in the interface language.
+ *
+ * @param bookIds Books whose undo did not happen
+ * @param localizedStrings Strings holding `%webView_find_replace_undoPartlyFailedMessage%`
+ * @param localizedBookData Localized names of the books
+ * @param interfaceLanguages Interface language tags, most preferred first
+ */
+export function buildUndoPartlyFailedMessage(
+  bookIds: string[],
+  localizedStrings: LanguageStrings,
+  localizedBookData: Map<string, Pick<LocalizedBookData, 'localizedId' | 'localizedName'>>,
+  interfaceLanguages: string[],
+): string {
+  const bookNames = bookIds.map((book) =>
+    getResultBookName(
+      { start: { verseRef: { book, chapterNum: 1, verseNum: 0 } } },
+      localizedBookData,
+    ),
+  );
+  let listFormat: Intl.ListFormat;
+  try {
+    listFormat = new Intl.ListFormat(interfaceLanguages, { type: 'conjunction' });
+  } catch {
+    // An invalid language tag throws; fall back to the default locale.
+    listFormat = new Intl.ListFormat(undefined, { type: 'conjunction' });
+  }
+  return formatReplacementString(
+    localizedStrings['%webView_find_replace_undoPartlyFailedMessage%'],
+    {
+      books: listFormat.format(bookNames),
+    },
+  );
+}
+
 /** The message for each reason a single Replace skips a match. */
 export const SKIPPED_MATCH_MESSAGE_KEYS: Record<
   Exclude<MarkerReplaceAction, 'replace' | 'confirm'>,

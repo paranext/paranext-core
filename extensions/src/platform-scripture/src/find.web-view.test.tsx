@@ -122,7 +122,15 @@ vi.mock('@papi/frontend/react', async () => {
     // and English names the assertions can target.
     useLocalizedStrings: (keys: string[]) => [
       Object.fromEntries(
-        keys.filter((key) => !/^%(LocalizedId|Book)\./.test(key)).map((key) => [key, key]),
+        keys
+          .filter((key) => !/^%(LocalizedId|Book)\./.test(key))
+          // The partial-undo message is checked with its placeholder filled in.
+          .map((key) => [
+            key,
+            key === '%webView_find_replace_undoPartlyFailedMessage%'
+              ? 'Undo failed in {books}.'
+              : key,
+          ]),
       ),
       false,
     ],
@@ -393,10 +401,6 @@ const FAILED_NOTIFICATION = {
 };
 const UNDO_FAILED_NOTIFICATION = {
   message: '%webView_find_replace_undoFailedMessage%',
-  severity: 'error',
-};
-const UNDO_PARTLY_FAILED_NOTIFICATION = {
-  message: '%webView_find_replace_undoPartlyFailedMessage%',
   severity: 'error',
 };
 const REPLACE_ONE_FAILED_NOTIFICATION = {
@@ -983,7 +987,7 @@ describe('Find web view — Replace on a match that includes markers', () => {
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 
-    it('says the undo failed only partly when one book is undone and another is refused for sync', async () => {
+    it('names the book that kept the replacement when one book is undone and another is refused for sync', async () => {
       usfmBookPdp.setBookUSFM
         .mockResolvedValueOnce(true)
         .mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
@@ -993,7 +997,10 @@ describe('Find web view — Replace on a match that includes markers', () => {
       await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
 
       await waitFor(() =>
-        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_PARTLY_FAILED_NOTIFICATION),
+        expect(papi.notifications.send).toHaveBeenCalledWith({
+          message: 'Undo failed in EXO.',
+          severity: 'error',
+        }),
       );
       expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(2);
       expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
@@ -1015,7 +1022,9 @@ describe('Find web view — Replace on a match that includes markers', () => {
       );
       expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(2);
       expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
-      expect(papi.notifications.send).not.toHaveBeenCalledWith(UNDO_PARTLY_FAILED_NOTIFICATION);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('Undo failed in') }),
+      );
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 

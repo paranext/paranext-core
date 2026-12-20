@@ -57,6 +57,7 @@ import {
   armBoundedWait,
   buildReplacedAllMessage,
   buildSkippedMatchMessage,
+  buildUndoPartlyFailedMessage,
   callControllerSafely,
   classifyPollAttempt,
   GIVE_UP_AFTER_MS,
@@ -200,11 +201,22 @@ type BookUsfmWriter = {
   setBookUSFM: (verseRef: SerializedVerseRef, usfm: string) => Promise<unknown>;
 };
 
-/** How many books writing their snapshots back reverted, and how many it did not, by reason */
-type RevertOutcome = { revertedCount: number; refusedForSyncCount: number; failedCount: number };
+/**
+ * How many books writing their snapshots back reverted, and how many it did not, by reason, with
+ * the books it did not revert
+ */
+type RevertOutcome = {
+  revertedCount: number;
+  refusedForSyncCount: number;
+  failedCount: number;
+  notRevertedBookIds: string[];
+};
 
 /** Localized messages {@link undoReplace} shows when the undo does not revert every book */
-type UndoFailedMessages = { undoFailed: string; undoPartlyFailed: string };
+type UndoFailedMessages = {
+  undoFailed: string;
+  undoPartlyFailed: (notRevertedBookIds: string[]) => string;
+};
 
 /**
  * Undoes a replace by writing the books' snapshots back, and tells the user if any book kept the
@@ -218,12 +230,12 @@ async function undoReplace(
   pdp: BookUsfmWriter | undefined,
   messages: UndoFailedMessages,
 ): Promise<boolean> {
-  const { revertedCount, refusedForSyncCount, failedCount } =
+  const { revertedCount, refusedForSyncCount, failedCount, notRevertedBookIds } =
     snapshots.size > 0 && pdp
       ? await revertBookSnapshots(snapshots, pdp)
-      : { revertedCount: 0, refusedForSyncCount: 0, failedCount: 0 };
+      : { revertedCount: 0, refusedForSyncCount: 0, failedCount: 0, notRevertedBookIds: [] };
   if (snapshots.size > 0 && revertedCount === snapshots.size) return true;
-  if (revertedCount > 0) notifyFindReplaceError(messages.undoPartlyFailed);
+  if (revertedCount > 0) notifyFindReplaceError(messages.undoPartlyFailed(notRevertedBookIds));
   // Every book was refused and keeps the replacement, so the notice's "not saved" is true.
   else if (refusedForSyncCount > 0 && failedCount === 0) notifySyncEditBlocked();
   else notifyFindReplaceError(messages.undoFailed);
@@ -234,19 +246,28 @@ async function revertBookSnapshots(
   snapshots: Map<string, string>,
   pdp: BookUsfmWriter,
 ): Promise<RevertOutcome> {
-  const outcome: RevertOutcome = { revertedCount: 0, refusedForSyncCount: 0, failedCount: 0 };
+  const outcome: RevertOutcome = {
+    revertedCount: 0,
+    refusedForSyncCount: 0,
+    failedCount: 0,
+    notRevertedBookIds: [],
+  };
   await Promise.all(
     [...snapshots].map(async ([bookId, snapshot]) => {
       try {
         await pdp.setBookUSFM({ book: bookId, chapterNum: 1, verseNum: 0 }, snapshot);
         outcome.revertedCount += 1;
       } catch (revertError) {
+        outcome.notRevertedBookIds.push(bookId);
         if (isSyncEditBlockedError(revertError)) outcome.refusedForSyncCount += 1;
         else outcome.failedCount += 1;
         logger.error(`Error reverting replace for book ${bookId}: ${getErrorMessage(revertError)}`);
       }
     }),
   );
+  // The writes finish in any order; list the books in the order of the results instead.
+  const notReverted = new Set(outcome.notRevertedBookIds);
+  outcome.notRevertedBookIds = [...snapshots.keys()].filter((bookId) => notReverted.has(bookId));
   return outcome;
 }
 
@@ -370,6 +391,11 @@ global.webViewComponent = function FindWebView({
   // toggle and keep the panel in find mode. Defaults to 'simple' while the setting loads, so the
   // toggle stays hidden until we know the mode is 'power' (fail-safe — see isSimpleInterfaceMode).
   const [interfaceModePossiblyError] = useSetting('platform.interfaceMode', 'simple');
+  const [interfaceLanguagesPossiblyError] = useSetting('platform.interfaceLanguage', ['en']);
+  const interfaceLanguages = useMemo(
+    () => (isPlatformError(interfaceLanguagesPossiblyError) ? [] : interfaceLanguagesPossiblyError),
+    [interfaceLanguagesPossiblyError],
+  );
   const isSimpleMode = useMemo(
     () => isSimpleInterfaceMode(interfaceModePossiblyError),
     [interfaceModePossiblyError],
@@ -2185,8 +2211,13 @@ global.webViewComponent = function FindWebView({
               usfmBookPdp,
               {
                 undoFailed: localizedStrings['%webView_find_replace_undoFailedMessage%'],
-                undoPartlyFailed:
-                  localizedStrings['%webView_find_replace_undoPartlyFailedMessage%'],
+                undoPartlyFailed: (bookIds) =>
+                  buildUndoPartlyFailedMessage(
+                    bookIds,
+                    localizedStrings,
+                    localizedBookData,
+                    interfaceLanguages,
+                  ),
               },
             );
             sonner.dismiss(replacedToastId);
@@ -2229,6 +2260,7 @@ global.webViewComponent = function FindWebView({
       }
     },
     [
+      interfaceLanguages,
       localizedBookData,
       localizedStrings,
       reSearchAfterReplace,
@@ -2562,7 +2594,13 @@ global.webViewComponent = function FindWebView({
           logger.error('Error reverting replace all: book snapshots unavailable');
         revertSucceeded = await undoReplace(writtenBookSnapshots, usfmBookPdp, {
           undoFailed: localizedStrings['%webView_find_replace_undoFailedMessage%'],
-          undoPartlyFailed: localizedStrings['%webView_find_replace_undoPartlyFailedMessage%'],
+          undoPartlyFailed: (bookIds) =>
+            buildUndoPartlyFailedMessage(
+              bookIds,
+              localizedStrings,
+              localizedBookData,
+              interfaceLanguages,
+            ),
         });
         sonner.dismiss(replacedAllToastId);
         if (revertSucceeded) {
@@ -2608,8 +2646,10 @@ global.webViewComponent = function FindWebView({
     }
   }, [
     boundProjectUnsupportedReason,
+    interfaceLanguages,
     isReplacing,
     isStructureProtected,
+    localizedBookData,
     localizedStrings,
     preserveCase,
     reSearchAfterReplace,

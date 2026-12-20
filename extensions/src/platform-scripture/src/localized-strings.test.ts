@@ -109,7 +109,7 @@ const FIND_REPLACE_FAILURE_STRINGS = {
   '%webView_find_replace_undoFailedMessage%':
     "Couldn't undo the replacement. The new text is still in the project.",
   '%webView_find_replace_undoPartlyFailedMessage%':
-    "Couldn't undo the replacement in every book. Some books still have the new text.",
+    "Couldn't undo the replacement in {books}. Those books still have the new text.",
 };
 
 describe.each(Object.entries(FIND_REPLACE_FAILURE_STRINGS))(
@@ -125,6 +125,13 @@ describe.each(Object.entries(FIND_REPLACE_FAILURE_STRINGS))(
 
     it('Spanish string differs from English', () => {
       expect(localizedStrings.es[key]).not.toBe(localizedStrings.en[key]);
+    });
+
+    it('keeps every placeholder in Spanish', () => {
+      const placeholders = english.match(/\{\w+\}/g) ?? [];
+      placeholders.forEach((placeholder) =>
+        expect(localizedStrings.es[key]).toContain(placeholder),
+      );
     });
   },
 );
