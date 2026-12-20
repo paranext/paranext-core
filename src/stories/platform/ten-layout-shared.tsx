@@ -60,6 +60,7 @@ import { Editorial } from '@eten-tech-foundation/platform-editor';
 import { Usj, USJ_TYPE, USJ_VERSION } from '@eten-tech-foundation/scripture-utilities';
 import 'rc-dock/dist/rc-dock.css';
 import '../../renderer/components/docking/dock-layout-wrapper.component.scss';
+import { PowerTabNavList } from '../../renderer/components/docking/power-tab-nav-list.component';
 // Bring in the same USJ node styling used by the editorial stories in platform-bible-react. We skip
 // `editor.css` and `editor-overrides.css` because they previously referenced toolbar icon SVGs via
 // absolute URLs (e.g. `/assets/images/icons/…`) that paranext-core's webpack css-loader
@@ -153,6 +154,7 @@ export const POWER_GROUPS: { [key: string]: TabGroup } = {
   [TAB_GROUP]: {
     ...draggableGroupOptions,
     panelExtra: () => <PlusButton />,
+    tabNavList: PowerTabNavList,
   },
 };
 
@@ -510,36 +512,33 @@ function DictionaryPanel() {
 
 function MarkersInventoryPanel() {
   const rows = [
-    { m: 'id', c: '1', name: 'File Identification', status: 'OK' },
-    { m: 'h', c: '1', name: 'Running Header', status: 'OK' },
-    { m: 'mt1', c: '1', name: 'Main Title 1', status: 'OK' },
-    { m: 'c', c: '50', name: 'Chapter Number', status: 'OK' },
-    { m: 'v', c: '1213', name: 'Verse Number', status: 'OK' },
+    { m: 'id', c: '1', name: 'File Identification' },
+    { m: 'h', c: '1', name: 'Running Header' },
+    { m: 'mt1', c: '1', name: 'Main Title 1' },
+    { m: 'c', c: '50', name: 'Chapter Number' },
+    { m: 'v', c: '1213', name: 'Verse Number' },
   ];
   return (
     <div className="tw:flex tw:h-full tw:flex-col">
       <ChapterAndScopeRow />
       <div className="tw:flex tw:items-center tw:gap-2 tw:px-1 tw:pb-2">
-        <MockSelect label="All…" width="tw:w-24" />
         <MockSelect label="Curre…" width="tw:w-24" />
         <Input placeholder="Filter text…" className="tw:h-8 tw:flex-1" />
       </div>
       <div className="tw:flex tw:flex-1 tw:flex-col tw:overflow-auto tw:rounded-md tw:bg-background">
-        <div className="tw:grid tw:grid-cols-[3rem_3rem_1fr_5rem] tw:gap-2 tw:border-b tw:border-border tw:px-3 tw:py-2 tw:text-xs tw:font-medium tw:text-muted-foreground">
+        <div className="tw:grid tw:grid-cols-[3rem_3rem_1fr] tw:gap-2 tw:border-b tw:border-border tw:px-3 tw:py-2 tw:text-xs tw:font-medium tw:text-muted-foreground">
           <span>M…</span>
           <span>C…</span>
           <span>Style Name</span>
-          <span>Status</span>
         </div>
         {rows.map((row) => (
           <div
             key={`${row.m}-${row.c}`}
-            className="last:tw:border-b-0 tw:grid tw:grid-cols-[3rem_3rem_1fr_5rem] tw:gap-2 tw:border-b tw:border-border tw:px-3 tw:py-2 tw:text-sm"
+            className="last:tw:border-b-0 tw:grid tw:grid-cols-[3rem_3rem_1fr] tw:gap-2 tw:border-b tw:border-border tw:px-3 tw:py-2 tw:text-sm"
           >
             <span>{row.m}</span>
             <span>{row.c}</span>
             <span>{row.name}</span>
-            <span className="tw:text-muted-foreground">{row.status}</span>
           </div>
         ))}
       </div>

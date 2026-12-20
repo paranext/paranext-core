@@ -1,13 +1,13 @@
 /**
  * Closing a tab with a middle click on its header, end to end in a real Electron window.
  *
- * The renderer installs two document listeners
- * (`platform-dock-layout-middle-click-handlers.util.ts`): a capture-phase `mousedown` listener that
- * cancels a middle press on a tab bar so rc-dock arms no drag, and an `auxclick` listener that
- * closes the clicked closable tab, ignoring one repeat click that lands on the same spot shortly
- * after a close. Whether the browser still fires `auxclick` after the press was cancelled, whether
- * rc-dock really starts no drag, and whether the neighbour that slides under a stationary pointer
- * survives a quick second click are real-browser behaviour that jsdom cannot show.
+ * The renderer installs document listeners (`platform-dock-layout-tab-bar-press-handlers.util.ts`):
+ * a capture-phase `mousedown` listener that cancels a middle press on a tab bar so rc-dock arms no
+ * drag, and an `auxclick` listener that closes the clicked closable tab, ignoring one repeat click
+ * that lands on the same spot shortly after a close. Whether the browser still fires `auxclick`
+ * after the press was cancelled, whether rc-dock really starts no drag, and whether the neighbour
+ * that slides under a stationary pointer survives a quick second click are real-browser behaviour
+ * that jsdom cannot show.
  *
  * Three tests, each launching its own Electron instance:
  *

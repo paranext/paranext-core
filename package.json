@@ -100,6 +100,7 @@
     "reset-fresh-install:p10": "tsx ./.erb/scripts/reset-fresh-install.ts p10",
     "stage-dev-packages": "node .erb/scripts/stage-dev-packages.ts",
     "verify:dev-packages": "node .erb/scripts/postinstall.ts --check",
+    "verify:patches": "node .erb/scripts/check-patches-applied.ts",
     "verify:library-dist": "node .erb/scripts/library-dist/verify-library-dist.ts",
     "verify:library-dist-load": "node .erb/scripts/library-dist/smoke-load-library-dist.ts",
     "start": "node ./.erb/scripts/check-port-in-use.mjs && npm run start:renderer",

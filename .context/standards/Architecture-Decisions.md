@@ -2153,6 +2153,71 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   generated from the patched clone - see adr-notices-overlay-for-downstream-products.
 - **Source:** the multi-agent review of #2654, finding 1.
 
+## adr-core-release-builds-unsigned: `paranext-core`'s Publish workflow builds its installers unsigned and holds no signing secrets
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `publish.yml` gave its Windows leg the code-signing certificate, its password and the
+  signing service's API key, and its macOS leg the Developer ID certificate (`CSC_LINK`), its
+  password and the Apple ID app-specific password used for notarization. The same job first runs
+  `npm ci` with install scripts enabled and `npm run build`, and the macOS leg signs from inside
+  `npx electron-builder`, whose `afterSign` hook (`.erb/scripts/notarize.js`) imports
+  `@electron/notarize` from that same `node_modules`. A compromised package anywhere in the tree
+  could therefore read the secrets from a later step's environment or from the runner, or change
+  the files that step signs, and sign malware as SIL. Confining each secret to one step does not
+  prevent any of that, because every step shares the runner and the workspace. Meanwhile nothing
+  consumed the signed output: `adr-core-does-not-distribute-a-binary` already attaches no binaries
+  to core's releases, the S3 upload behind `uploadReleaseAssets` was skipped on every Publish run
+  GitHub still held as of 2026-12-03 (nine runs, 2026-09-08 to 2026-11-05), and
+  `paratext-10-studio` builds Paratext 10 from core's *source* and signs its own installers.
+- **Decision:** Core does not sign. `publish.yml` keeps building the Windows, macOS and Linux
+  installers on every release, so the packaging path is still exercised from the release ref, but
+  unsigned: it passes no code-signing or notarization secret to any step, and the macOS leg sets
+  `CSC_IDENTITY_AUTO_DISCOVERY=false` so electron-builder cannot pick up an identity from the
+  runner's keychain. The optional S3 upload stays and uploads those unsigned installers.
+  **Invariant:** a job that holds a signing or release-publishing secret runs no npm/pnpm install
+  scripts and no code from a tree those scripts could have changed. Core meets only the signing
+  half today: it holds no signing secret, but its Publish job still runs `npm ci` while holding a
+  `contents: write` `GITHUB_TOKEN` ("Checkout git repo" persists it in `.git/config`, and "Publish
+  draft release" creates the release tag with it) and, for the S3 upload, the AWS release keys. See
+  **Open** under Consequences.
+- **Alternatives:**
+  - *Split build and signing into two jobs* — build and package unsigned in a job with no secrets,
+    hand the output over as an artifact, and sign in a job that installs nothing with scripts.
+    Rejected for core: it is the right shape for a repository that distributes, but here it would
+    keep the keys in this repository for output nobody uses, and macOS makes it expensive.
+    electron-builder signs and notarizes while it packages, `notarize.js` re-signs the bundled
+    Python and Mercurial binaries before notarizing, and the `.dmg` is built after signing, so a
+    separate signing job would have to move the `.app` intact (as an archive, since artifact upload
+    drops symlinks and permissions), repeat that `codesign` sequence, run `notarytool` and `stapler`,
+    and rebuild the `.dmg` itself. Running `electron-builder --prepackaged` there instead would still
+    run npm code in the job holding the secrets.
+  - *Keep signing in the same job, with secrets confined to single steps* — the previous state;
+    rejected for the reason in Context.
+- **Consequences:** The repository secrets `WIN_CODE_SIGNING_CERT_HOST`,
+  `WIN_CODE_SIGNING_CERT_HOST_API_KEY`, `WIN_CODE_SIGNING_CLIENT_CERT`,
+  `WIN_CODE_SIGNING_CLIENT_CERT_PASSWORD`, `WIN_CODE_SIGNING_KEYPAIR_ALIAS`,
+  `WIN_CERTIFICATE_SHA1_HASH`, `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
+  `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` are unused by this repository and can be deleted
+  from it. They are copies: `paratext-10-studio` holds its own, so deleting core's revokes nothing.
+  `.erb/scripts/notarize.js` and electron-builder's signing configuration stay, because
+  `paratext-10-studio` packages this repository's `electron-builder.json5` and signs through them.
+  Installers uploaded to S3 are unsigned, so Windows shows a SmartScreen warning and macOS
+  Gatekeeper blocks the `.dmg` (`.erb/scripts/run-unsigned-build.macos.sh` installs one locally).
+  `paratext-10-studio` does distribute, so it cannot drop signing; the split described under
+  Alternatives is its target, and the invariant above applies to it too. As of 2026-12-17 it does
+  not meet it yet: the `build` job in its `publish.yml` runs `npm install` in "Install", then signs
+  macOS through electron-builder and core's `notarize.js` in "Prepare releases - macOS" and
+  Windows with `code-sign-action` in "Code signing - Windows". **Open:** core's Publish job still
+  holds two release-publishing secrets while it runs `npm ci`. The checkout step persists the
+  job's `contents: write` `GITHUB_TOKEN` in `.git/config`, and the S3 upload gets the AWS release
+  keys; as of 2026-12-03 core's `AWS_S3_RELEASE_BUCKET_NAME` names the same bucket
+  `paratext-10-studio` uploads Paratext 10 to. The candidate follow-up is to set
+  `persist-credentials: false` on the build checkout and move release creation, the version bump
+  and the S3 upload into a job that runs no npm code - or, since nothing was found that uses core's
+  uploads, to remove the upload (or scope core's key to its own prefix).
+  **Revisit** if this repository ever needs to distribute a signed build.
+
 ## adr-create-element-guard-trusts-call-sites: The renderer's `createElement` guard identifies the caller by V8 call-site file name, built only from references captured before any web view runs
 
 - **Date:** 2026-11-16
@@ -6212,6 +6277,64 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`adr-sample-project-dev-runs-only`), so "Disable access…" during onboarding would now leave a
   new user with no project at all. That strengthens the reason not to offer the list in the wizard.
 
+## adr-language-letters-and-always-valid-items: The language's letters are a computed project setting; an inventory's always-valid items are read from the inventory data provider
+
+- **Date:** 2026-12-17
+- **Status:** Proposed — both are `@experimental`. The first consumer is the Checking Assistant's
+  Basic checks settings review.
+- **Context:** Paratext's inventories count some items as valid whatever the team's lists say
+  (`ScriptureInventoryBase.AlwaysValidItems`). For Characters, these are space, carriage return,
+  line feed, the language's letters and its word-medial punctuation; for Punctuation, the
+  word-medial punctuation; every other inventory has none. `getInventoryItemStatus` reports them as
+  valid, the same as items the team approved, and saving a status through `setInventoryItemStatus`
+  also writes them into the stored valid list, so neither tells them apart. A consumer that pairs
+  small and capital letters as Paratext does also needs the alphabet's letters with their pairs.
+  The computed character-class settings (`baseCharacterClassRegex` and the others) give classes,
+  not letters, and `CharacterCategorizer.Letters` is a flat list whose case pairs leave out
+  multigraphs.
+- **Decision:**
+  - The inventory data provider has a get-only data type, `InventoryAlwaysValidItems`, which
+    returns `AlwaysValidItems` from the inventory initialized with the project's
+    `ChecksDataSource`, exactly as `InventoryItemStatus` initializes it. The characters check reads
+    its categorizer from the data source when it is initialized, so the list belongs with the
+    inventory.
+  - The Paratext project data provider computes a hidden, read-only project setting,
+    `platformScripture.letterPairs`, from `ScrLanguage.CharacterLines`: each entry split on
+    `ScrLanguage.defaultSeparator`, as `LanguageCharacters` splits it, in the order written. It is
+    language data, so it sits with the computed character-class settings, and a reader finds what
+    the language settings say in one place.
+  - `getInventoryAlwaysValidItems` is marked `x-experimental` on the wire; the rest of the
+    inventory data provider stays stable.
+- **Alternatives:**
+  - The letters on the inventory data provider: they are language data, not inventory data.
+  - The letters from `CharacterCategorizer` (`Letters`, `IsUpper`, `IsLower`): it keeps case pairs
+    only for single characters, so multigraph pairs would be lost.
+  - The always-valid items built from the categorizer without initializing the inventory: nothing
+    would be saved on first use, but Paratext's rule would be copied and could drift from it.
+- **Consequences:**
+  - Reading always-valid items applies Paratext's first-use defaults, as getting item status does.
+    The first use of a project's characters inventory saves `ValidCharacters`, with every
+    always-valid item plus zero width non-joiner and zero width joiner, and creates
+    `ValidCharacters_NonText` with the always-valid items, unless the user is an Observer. So from
+    the first read on, the stored list mixes the letters with the team's approvals; only this read
+    tells them apart. The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`,
+    `PoeticStyles` and `IntroductionOutlineStyles` defaults in memory, and the project's next
+    settings save writes them. The punctuation followed by lowercase inventory puts `._ !_ ?_` into
+    an empty `ValidPunctuation`, the punctuation inventory's own valid list, in memory for the next
+    save, so a caller that reads every inventory can add three items the team never approved.
+    Paratext 9 writes the same default when that inventory or the capitalization check starts, so
+    not writing it would be a change from Paratext 9, left to the team. The paragraph-final
+    punctuation inventory sets its default valid list in memory when the project uses the advanced
+    sentence-final view with no valid items.
+  - Because it can write, the read takes the Send/Receive write gate, so it is refused while an
+    automatic Send/Receive of the project runs; callers handle the sync-blocked error.
+  - Paratext pairs an entry's two parts only when both are single letters or both are multigraphs,
+    so a mixed entry such as `ch/C` pairs nothing; the setting returns it as written.
+  - A language whose sort order is written as ICU rules has no character lines, so no letters.
+  - Saving letters to the alphabet (the LDML file, with its own change notice) is left for later.
+    Since the stored valid list keeps every letter, a letter taken out of the alphabet later stays
+    approved there.
+
 ## adr-launch-token-withdrawn: A launch token is required to deliver launch parameters to an already-open web view — WITHDRAWN
 
 - **Formerly:** ADR-0018
@@ -9701,6 +9824,68 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and a new view-dependent behavior must be added to one of the two helpers (or a sibling) rather
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
+
+## adr-power-tab-bar-never-scrolls: Power mode's tab bar is our own tab list, supplied to rc-dock through a small patch, not a patched rc-tabs
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** rc-tabs (11.16.1, under rc-dock 3.3.2) builds its tab list around scrolling: it
+  positions the list with a transform, scrolls on the mouse wheel and touch, scrolls the active tab
+  into view, and fills its overflow list from a scroll position (`useVisibleRange`). In a crowded
+  Power-mode group a tab could therefore be half visible and in the overflow list at once, the
+  wheel brought listed tabs back into view, and picking a tab from the list shifted the strip and cut
+  tabs off at the start. Hiding the tabs outside rc-tabs' visible range with CSS was tried and
+  rejected on a Windows hand test: the strip still shifted and the wheel still scrolled. What was
+  wanted: the bar never scrolls, shows as many whole tabs as fit, always with the active tab, filling
+  the bar from its start, and every other tab only in the overflow list.
+- **Decision:** Power-mode tab groups render our own tab list, `PowerTabNavList`
+  (`src/renderer/components/docking/power-tab-nav-list.component.tsx`). rc-dock already hands the
+  tab-list component it gets from rc-tabs on to its `DockTabBar`; a small patch hunk in
+  `DockTabs.renderTabBar` (both builds, plus the `TabGroup` type) lets a group supply its own
+  (`TabGroup.tabNavList`), and only the Power branch of `getGroups` sets it. The shown run is a pure
+  function (`computeTabRun`, `tab-run.util.ts`) of each tab's floor, the active tab, the room and
+  the last run's first tab: it slides only as far as needed and fills leftover room to the right,
+  then to the left. Floors come from a hidden measuring row rather than from drawn widths, so tabs
+  that are not drawn are counted at their own floor and the result cannot flip-flop. The list keeps
+  rc-tabs' DOM shape (`.dock-nav > .dock-nav-wrap > .dock-nav-list > .dock-tab > .dock-tab-btn`),
+  draws each rc-dock header once, and renders the overflow list's rows as `<li>` so rc-dock's
+  patched `TabCache` ignores their refs. Simple mode keeps rc-tabs' tab list unchanged. A
+  press on a tab's close "x" never starts a drag or moves focus; that guard is app-side (document
+  capture listeners in `platform-dock-layout-tab-bar-press-handlers.util.ts`), not a patch hunk.
+- **Alternatives:** (1) A large rc-tabs patch replacing its scrolling and visible-range logic —
+  most of `TabNavList/index.js`, brittle on any rc-tabs upgrade, and the hiding attempt showed how
+  fragile that road is. (2) A bundler alias replacing rc-tabs' `TabNavList` everywhere — global, so
+  it would also change Simple mode, which must not change silently. (3) Overriding
+  `DockTabs.prototype.renderTabBar` — it is an instance field, so it cannot be overridden without a
+  patch anyway. (4) Keeping rc-tabs and hiding with CSS — tried and rejected (see Context). (5) A
+  uniform floor for every tab instead of the measuring row — simpler, but a short title such as
+  "Find" would reserve as much room as a long one and the bar would show one tab fewer than fits.
+  (6) An app-only bar with no patch at all: hide rc-tabs' strip and render our own through
+  `panelExtra` or a portal. It loses because rc-dock hands out each tab's header (its drag source,
+  drop target, hit area and close button, built by `TabCache`) only through the tab-list component,
+  so the app would copy about 120 lines of rc-dock's per-tab drag-and-drop code, which drifts
+  silently on an upgrade where a patch fails loudly, and every tab title would mount twice.
+- **Consequences:** Policy: rc-dock is patched only for bugs, because a feature patch has to be
+  carried across every upgrade (`adr-tab-bar-drop-zone-app-side-target`, PT-4701). PT-5133 applied
+  that rule to its points 1 and 2 (shortened titles; the overflow list's close button), both
+  delivered without a patch. The `tabNavList` and `onDragStart` hunks serve PT-3426's
+  never-scrolling bar and are a recorded exception to that policy, agreed by Rolf Heij, as product
+  owner, on 2026-12-07. The overflow list's always-visible close button is the product owner's
+  choice (2026-12-06), pending UX review. The `tabNavList` hunk adds an extension point rather than
+  fixing a bug; it is pinned per build by
+  `rc-dock-tab-nav-list-patch.test.ts`. A second hunk follows from it: rc-dock starts a tab drag
+  from the tab's header in the bar, which a tab shown only in the overflow list does not have, so
+  `TabCache.onDragStart` falls back to the pressed header (`rc-dock-tab-drag-start-patch.test.ts`);
+  dragging a tab out of the overflow list keeps working, and the list stays mounted, hidden, while
+  that drag runs. On an rc-dock or rc-tabs upgrade, re-check the
+  props `PowerTabNavList` reads and the DOM classes it keeps (docking README, "rc-dock internals we
+  depend on"). The measuring row rebuilds the header's floor from `_tab-bar-metrics.scss`, so a
+  change to the header's padding, icon box or title floor must change both. While tabs are in the
+  overflow list the bar has no empty end, so the end-of-bar drop zone is not drawn then. Tabs not in
+  the run are in the DOM only while the overflow list is open, which e2e helpers must allow for.
+  Revisit if Simple mode ever needs the same behaviour, or if rc-dock gains a supported way to
+  replace the tab list.
+- **Source:** PT-5133, PT-3426.
 
 ## adr-prd-commands-serve-the-pod-kickoff: The PRD commands serve the pod at kickoff — scopes, grilling, and tickets in the shape the pod picks
 
