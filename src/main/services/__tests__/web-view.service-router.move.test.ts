@@ -368,7 +368,7 @@ describe('moveWebView', () => {
       const owner = windowShard(['view-1']);
       const target = windowShard([]);
       withWindows({ 2: owner });
-      mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '3');
+      mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '3');
 
       const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
       const movingWatch = trackSettled(moving);
@@ -390,7 +390,36 @@ describe('moveWebView', () => {
     }
   });
 
-  test('a move into a window that has been ready before keeps the short wait for its shard', async () => {
+  test('a move into a window reloading after its renderer died waits out its renderer start', async () => {
+    // A reload loads the renderer bundle and reconnects exactly as a first start does, so a window
+    // that was serving before but is not answering now has the same start ahead of it
+    vi.useFakeTimers();
+    try {
+      const owner = windowShard(['view-1']);
+      const target = windowShard([]);
+      withWindows({ 2: owner });
+      mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '3');
+      mocks.wasWindowEverReady.mockReturnValue(true);
+
+      const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
+      moving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      withWindows({ 2: owner, 3: target });
+      await vi.advanceTimersByTimeAsync(100);
+
+      await expect(moving).resolves.toBe('view-1');
+      expect(target.adoptWebView).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'view-1' }),
+        undefined,
+        undefined,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a move into a window that is answering keeps the short wait for its shard', async () => {
     // A window that was serving requests only has registration skew to wait out, so a shard that
     // has not come within that window is reported rather than waited on
     vi.useFakeTimers();

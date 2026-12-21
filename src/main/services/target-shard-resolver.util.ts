@@ -7,7 +7,7 @@
  */
 
 import { ServiceShardIndex } from '@main/services/service-shard-index';
-import { getTargetWindowId, wasWindowEverReady } from '@main/services/window-state.service';
+import { getTargetWindowId, isWindowReady } from '@main/services/window-state.service';
 import { logger } from '@shared/services/logger.service';
 import { Unsubscriber } from 'platform-bible-utils';
 
@@ -43,15 +43,20 @@ export const WINDOW_START_TIMEOUT_MS = 20000;
 /**
  * How long {@link resolveShardForWindow} should wait for the shard of a window a caller named.
  *
- * A window that has never been ready may still be starting its renderer, so it gets
- * {@link WINDOW_START_TIMEOUT_MS}. One that has been ready only has registration skew to wait out,
- * the default; that includes a window reloading after its renderer died, which is a recovery rather
- * than a start-up.
+ * A window that is not answering right now has a whole renderer start ahead of it, so it gets
+ * {@link WINDOW_START_TIMEOUT_MS}: one that has never started, and equally one reloading after its
+ * renderer died, since a reload loads the bundle and reconnects exactly as a first start does. One
+ * that is answering only has registration skew to wait out, the default.
+ *
+ * The long bound is not proof the window is coming. A window whose reload fails, or that is given
+ * up on or closed during the wait, gets the same error as before, only later: nothing ends the wait
+ * early for it. And a crashed page's shard can still be listed in the index until it is evicted; a
+ * call in that gap is resolved against the listed shard without any wait, whatever this returns.
  *
  * @param windowId The window the caller named
  */
 export function getShardAnnouncementTimeoutForWindow(windowId: string): number {
-  return wasWindowEverReady(windowId) ? SHARD_ANNOUNCEMENT_GRACE_MS : WINDOW_START_TIMEOUT_MS;
+  return isWindowReady(windowId) ? SHARD_ANNOUNCEMENT_GRACE_MS : WINDOW_START_TIMEOUT_MS;
 }
 
 /**

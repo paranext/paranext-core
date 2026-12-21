@@ -1146,7 +1146,7 @@ describe('web view service router', () => {
         mocks.isWindowTracked.mockImplementation((windowId: string) =>
           ['1', '2'].includes(windowId),
         );
-        mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '2');
+        mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
         const router = await getRouter();
 
         const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
@@ -1176,7 +1176,7 @@ describe('web view service router', () => {
         mocks.isWindowTracked.mockImplementation((windowId: string) =>
           ['1', '2'].includes(windowId),
         );
-        mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '2');
+        mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
         const router = await getRouter();
 
         const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
@@ -1195,7 +1195,7 @@ describe('web view service router', () => {
       }
     });
 
-    test('gives a named window that has been ready only the short wait for its shard', async () => {
+    test('gives a named window that is answering only the short wait for its shard', async () => {
       // A window that was serving requests only has registration skew to wait out, so a shard that
       // has not come within that allowance is reported rather than waited on
       vi.useFakeTimers();
@@ -1228,7 +1228,7 @@ describe('web view service router', () => {
       const focused = windowShard([]);
       withWindows({ 1: focused });
       mocks.isWindowTracked.mockImplementation((windowId: string) => ['1', '2'].includes(windowId));
-      mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '2');
+      mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
       mocks.isWindowAbandoned.mockImplementation((windowId: string) => windowId === '2');
       const router = await getRouter();
 
