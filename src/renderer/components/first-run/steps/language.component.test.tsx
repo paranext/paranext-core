@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import type { LanguageInfo } from 'platform-bible-react';
 import { newPlatformError, type PlatformError } from 'platform-bible-utils';
@@ -35,6 +35,7 @@ vi.mock('@renderer/hooks/papi-hooks', () => ({
       '%firstRun_language_noResults%': 'No matching languages',
       '%firstRun_language_selected%': 'Selected',
       '%firstRun_language_setFailed%': "Couldn't change language. Please try again.",
+      '%firstRun_language_switching%': 'Changing the language…',
     },
     false,
   ]),
@@ -48,7 +49,9 @@ vi.mock('@shared/services/localization.service', () => ({
   localizationService: { dataProviderName: 'platform.localizationDataServiceDataProvider' },
 }));
 vi.mock('@shared/services/logger.service', () => ({ logger: { warn: vi.fn() } }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn(), loading: vi.fn(() => 'loading-toast'), dismiss: vi.fn() },
+}));
 const offerRestart = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@renderer/services/interface-language-restart-prompt', () => ({
   offerRestartAfterInterfaceLanguageChange: offerRestart,
@@ -83,7 +86,11 @@ beforeAll(() => {
 // The import must come after the vi.mock() calls and the beforeAll() stub setup so that Vitest's
 // module hoisting picks up the mocks before the component module is evaluated.
 // eslint-disable-next-line import/first
-import { LanguageStep } from './language.component';
+import {
+  LANGUAGE_SWITCH_TIMEOUT_MS,
+  LanguageStep,
+  LOADING_TOAST_DELAY_MS,
+} from './language.component';
 
 describe('LanguageStep', () => {
   beforeEach(() => {
@@ -177,5 +184,196 @@ describe('LanguageStep', () => {
     render(<LanguageStep onNext={vi.fn()} setCanProceed={vi.fn()} />);
     expect(screen.getByText('English')).toBeInTheDocument();
     expect(screen.queryByText('Español')).not.toBeInTheDocument();
+  });
+  describe('while a language switch is pending', () => {
+    // A save that never answers, so the switch stays pending until the test says otherwise.
+    const neverAnswers = () => new Promise<void>(() => {});
+    let user: ReturnType<typeof userEvent.setup>;
+
+    function renderStep() {
+      const view = render(<LanguageStep onNext={vi.fn()} setCanProceed={vi.fn()} />);
+      // Simulates the saved setting arriving from the settings service.
+      const settingArrives = (value: string[]) => {
+        hookState.interfaceLanguage = value;
+        view.rerender(<LanguageStep onNext={vi.fn()} setCanProceed={vi.fn()} />);
+      };
+      return { ...view, settingArrives };
+    }
+
+    const advance = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+
+    const option = (name: RegExp) => screen.getByRole('option', { name });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test('moves the checkmark to the clicked language before the save answers', async () => {
+      mockSetInterfaceLanguage.mockImplementationOnce(neverAnswers);
+      renderStep();
+      await user.click(screen.getByText('Español'));
+      expect(option(/Español/)).toHaveAccessibleName(/Selected/);
+      expect(option(/English/)).not.toHaveAccessibleName(/Selected/);
+    });
+
+    test('shows the loading toast after the delay while the switch is pending', async () => {
+      mockSetInterfaceLanguage.mockImplementationOnce(neverAnswers);
+      renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LOADING_TOAST_DELAY_MS - 1);
+      expect(toast.loading).not.toHaveBeenCalled();
+      await advance(1);
+      expect(toast.loading).toHaveBeenCalledWith('Changing the language…');
+    });
+
+    test('closes the loading toast once the setting reports the new language', async () => {
+      const { settingArrives } = renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LOADING_TOAST_DELAY_MS);
+      expect(toast.loading).toHaveBeenCalled();
+      settingArrives(['es', 'en']);
+      expect(toast.dismiss).toHaveBeenCalledWith('loading-toast');
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(option(/Español/)).toHaveAccessibleName(/Selected/);
+    });
+
+    test('a fast switch shows no loading toast', async () => {
+      const { settingArrives } = renderStep();
+      await user.click(screen.getByText('Español'));
+      settingArrives(['es', 'en']);
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS);
+      // Positive control: the switch was requested.
+      expect(mockSetInterfaceLanguage).toHaveBeenCalled();
+      expect(toast.loading).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    test('clicking back to the saved language mid-switch saves it and stays there', async () => {
+      const espanolSave = controllableSave();
+      const englishSave = controllableSave();
+      const { settingArrives } = renderStep();
+      await user.click(screen.getByText('Español'));
+      await user.click(screen.getByText('English'));
+      expect(mockSetInterfaceLanguage).toHaveBeenLastCalledWith(['en']);
+      // The Español save lands first; the checkmark must stay on the user's last choice.
+      await espanolSave.resolve();
+      settingArrives(['es', 'en']);
+      expect(option(/English/)).toHaveAccessibleName(/Selected/);
+      // Then the English save answers and the setting reports English.
+      await englishSave.resolve();
+      settingArrives(['en']);
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS);
+      expect(option(/English/)).toHaveAccessibleName(/Selected/);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    /** A save whose answer the test controls. */
+    function controllableSave() {
+      let resolveSave: () => void = () => {};
+      let rejectSave: (error: Error) => void = () => {};
+      mockSetInterfaceLanguage.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            resolveSave = resolve;
+            rejectSave = reject;
+          }),
+      );
+      return {
+        resolve: () =>
+          act(async () => {
+            resolveSave();
+          }),
+        reject: (error: Error) =>
+          act(async () => {
+            rejectSave(error);
+          }),
+      };
+    }
+
+    const SET_FAILED = "Couldn't change language. Please try again.";
+
+    test('a failed save puts the checkmark back and shows the error toast', async () => {
+      const save = controllableSave();
+      renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LOADING_TOAST_DELAY_MS);
+      await save.reject(new Error('write failed'));
+      expect(option(/English/)).toHaveAccessibleName(/Selected/);
+      expect(toast.dismiss).toHaveBeenCalledWith('loading-toast');
+      expect(toast.error).toHaveBeenCalledWith(SET_FAILED);
+    });
+
+    test('a save that never answers is given up after 10 seconds', async () => {
+      mockSetInterfaceLanguage.mockImplementationOnce(neverAnswers);
+      renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS - 1);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(option(/Español/)).toHaveAccessibleName(/Selected/);
+      await advance(1);
+      expect(option(/English/)).toHaveAccessibleName(/Selected/);
+      expect(toast.dismiss).toHaveBeenCalledWith('loading-toast');
+      expect(toast.error).toHaveBeenCalledWith(SET_FAILED);
+    });
+
+    test('a rejection after the timeout does not show a second error', async () => {
+      const save = controllableSave();
+      renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS);
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      await save.reject(new Error('timed out'));
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+
+    test('a save that lands after the timeout moves the checkmark', async () => {
+      mockSetInterfaceLanguage.mockImplementationOnce(neverAnswers);
+      const { settingArrives } = renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS);
+      expect(option(/English/)).toHaveAccessibleName(/Selected/);
+      settingArrives(['es', 'en']);
+      expect(option(/Español/)).toHaveAccessibleName(/Selected/);
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+
+    test("a superseded switch's rejection does nothing", async () => {
+      hookState.setupLanguages = { ...GOOD_SETUP_LANGUAGES, fr: { autonym: 'Français' } };
+      const firstSave = controllableSave();
+      mockSetInterfaceLanguage.mockImplementationOnce(neverAnswers);
+      renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(1_000);
+      await user.click(screen.getByText('Français'));
+      await firstSave.reject(new Error('write failed'));
+      expect(option(/Français/)).toHaveAccessibleName(/Selected/);
+      expect(toast.error).not.toHaveBeenCalled();
+      // The Español switch's own timer must not fire either; only Français's, 10 s after its
+      // click.
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS - 1);
+      expect(toast.error).not.toHaveBeenCalled();
+      await advance(1);
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+
+    test('unmounting mid-switch closes the loading toast and stops the timer', async () => {
+      mockSetInterfaceLanguage.mockImplementationOnce(neverAnswers);
+      const { unmount } = renderStep();
+      await user.click(screen.getByText('Español'));
+      await advance(LOADING_TOAST_DELAY_MS);
+      unmount();
+      expect(toast.dismiss).toHaveBeenCalledWith('loading-toast');
+      await advance(LANGUAGE_SWITCH_TIMEOUT_MS);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 });
