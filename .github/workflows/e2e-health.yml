@@ -376,6 +376,8 @@ jobs:
             > out/discord-payload.json
           # Retried on a timeout or a temporary HTTP error (408, 429, 500, 502, 503, 504): a newly flaky
           # test is announced on one night only, and a re-run of this workflow finds the run already
-          # recorded and posts nothing. From a file, not stdin, so a retry sends the same body again.
-          curl --fail --silent --show-error --retry 3 \
+          # recorded and posts nothing. A message Discord accepted before failing can be posted twice,
+          # which costs less than a lost one. From a file, not stdin, so a retry sends the same body
+          # again; each attempt is capped so a hung connection cannot use up the job's time.
+          curl --fail --silent --show-error --retry 3 --max-time 30 \
             -H 'Content-Type: application/json' -d @out/discord-payload.json "$DISCORD_WEBHOOK"
