@@ -21,6 +21,7 @@ import {
   FindResult,
   ReplaceOutcome,
 } from 'platform-scripture';
+import type { SyntheticEvent } from 'react';
 import type { OpenProjectTabWithWebView } from '../hooks/use-open-project-tabs';
 import { isExtraMaterialBookId } from './extra-material.utils';
 import type { LocalizedBookData } from './find-types';
@@ -525,6 +526,15 @@ export function armBoundedWait(onTimeout: () => void, delayMs: number): { clear:
  */
 export function isSimpleInterfaceMode(interfaceMode: 'simple' | 'power' | PlatformError): boolean {
   return isPlatformError(interfaceMode) || interfaceMode !== 'power';
+}
+
+/**
+ * Whether an event happened inside the element handling it. A result's ⋮ menu renders in a portal
+ * outside the results list, but React still delivers its events to the result's ancestors, so a
+ * handler that acts on its own element checks this first.
+ */
+export function isFromWithinHandlingElement(event: SyntheticEvent): boolean {
+  return event.target instanceof Node && event.currentTarget.contains(event.target);
 }
 
 /**

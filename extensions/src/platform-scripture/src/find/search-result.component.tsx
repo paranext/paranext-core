@@ -14,6 +14,7 @@ import {
   formatResultReference,
   getResultBookName,
   getUsfmToInsert,
+  isFromWithinHandlingElement,
   preserveTrailingSpaces,
   renderWithInvisibleChars,
 } from './find.utils';
@@ -612,24 +613,27 @@ export default function SearchResult({
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={cardRef}
-      onDoubleClick={() => onResultDoubleClick?.(searchResult, globalResultsIndex)}
+      onDoubleClick={(e) => {
+        // A double-click in the portalled ⋮ menu is not a double-click on the card.
+        if (!isFromWithinHandlingElement(e)) return;
+        onResultDoubleClick?.(searchResult, globalResultsIndex);
+      }}
       onFocus={(e) => {
         // Only fire when focus explicitly comes from outside the card (e.g. Tab navigation), not
-        // from an interaction with a child button. Focus landing in the portalled ⋮ menu also
-        // reaches this handler through React's tree; it is not the card receiving focus.
-        if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+        // from an interaction with a child button. Focus landing in the portalled ⋮ menu is not the
+        // card receiving focus.
+        if (!isFromWithinHandlingElement(e)) return;
         if (!e.relatedTarget || !(e.relatedTarget instanceof Node)) return;
-        if (!cardRef.current?.contains(e.relatedTarget)) {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
           onResultFocus?.(searchResult, globalResultsIndex);
         }
       }}
       onKeyDownCapture={(e) => {
         // When the selected card is focused (not a child button) in replace mode, Enter/Space runs
-        // the replace instead of merely re-selecting. The ⋮ menu is portalled out of the card but its
-        // key presses still reach this handler through React's tree; they belong to the menu item.
+        // the replace instead of merely re-selecting. Key presses in the portalled ⋮ menu belong to
+        // the menu item.
         if (
-          e.target instanceof Node &&
-          e.currentTarget.contains(e.target) &&
+          isFromWithinHandlingElement(e) &&
           isSelected &&
           isReplaceMode &&
           !searchResult.isReplaced &&

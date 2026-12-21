@@ -65,6 +65,7 @@ import { LocalizedBookData, SearchTextType } from './find-types';
 import {
   FIND_AVAILABLE_SCOPES,
   isFindQueryValid,
+  isFromWithinHandlingElement,
   isScopeBlockedByExtraMaterial,
 } from './find.utils';
 import {
@@ -744,9 +745,9 @@ export function Find({
 
   const handleResultsKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
-      // A result's ⋮ menu is portalled out of this list but its key presses still bubble here through
-      // React's component tree; they belong to the menu, not to navigation between results.
-      if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+      // Key presses in a result's portalled ⋮ menu belong to the menu, not to navigation between
+      // results.
+      if (!isFromWithinHandlingElement(e)) return;
       switch (e.key) {
         case 'ArrowUp':
           e.preventDefault();

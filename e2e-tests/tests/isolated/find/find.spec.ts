@@ -593,6 +593,19 @@ function firstResultCard(frame: Frame): Locator {
   return frame.locator('[role="button"][aria-pressed]').first();
 }
 
+/** The result card that is currently selected; the panel selects at most one. */
+function selectedResultCard(frame: Frame): Locator {
+  return frame.locator('[role="button"][aria-pressed="true"]');
+}
+
+/**
+ * The ⋮ ("More options") button of a result card. It has no accessible name, so it is matched by
+ * the `aria-haspopup` Radix puts on a dropdown menu trigger.
+ */
+function resultMenuButton(card: Locator): Locator {
+  return card.locator('[aria-haspopup="menu"]');
+}
+
 /** Where a piece of chapter text sits relative to the editor's scrolling viewport. */
 interface TextGeometry {
   /** Top of the text in px below the scroll viewport's top edge; negative means above it */
@@ -1511,6 +1524,82 @@ test.describe('Scope Switching', () => {
       if (await resultsMessage(frame).isVisible()) return;
       throw new Error('Waiting for scope-change search to complete');
     }).toPass({ timeout: 30_000 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: Result menu
+//
+// A result's ⋮ menu renders in a portal outside the results list, but React still bubbles the
+// menu's events through the component tree into the list and the card that own it. Keys and
+// clicks in the menu must act on the menu only, never move or change the selected result.
+//
+// Each test asserts the menu reacted before checking the selection, so the unchanged selection is
+// read after the key press or click has been handled rather than before it arrived.
+// ---------------------------------------------------------------------------
+
+test.describe('Result menu', () => {
+  test('arrow keys in the selected result’s menu move through the menu, not the results', async ({
+    mainPage,
+  }) => {
+    const frame = await openFindPanel(mainPage);
+    await fillSearchAndWaitForResults(frame, COMMON_SEARCH_TERM);
+    await firstResultCard(frame).click();
+    await expect(firstResultCard(frame)).toHaveAttribute('aria-pressed', 'true');
+    const counter = frame.locator('.tw\\:tabular-nums');
+    await expect(counter).toHaveText(/^1 of \d+$/);
+    const counterBefore = await counter.textContent();
+
+    await resultMenuButton(selectedResultCard(frame)).click();
+    const menu = frame.getByRole('menu');
+    await expect(menu).toBeVisible({ timeout: 5_000 });
+
+    // ArrowDown moves to the next result and PageDown a page further in the results list; in the
+    // menu they move to its first and last items.
+    await menu.press('ArrowDown');
+    await expect(frame.getByRole('menuitem', { name: /^copy reference$/i })).toBeFocused();
+    await menu.press('PageDown');
+    await expect(frame.getByRole('menuitem', { name: /^dismiss$/i })).toBeFocused();
+
+    await expect(menu).toBeVisible();
+    await expect(counter).toHaveText(counterBefore ?? '');
+    await expect(selectedResultCard(frame)).toHaveCount(1);
+    await expect(firstResultCard(frame)).toHaveAttribute('aria-pressed', 'true');
+
+    await menu.press('Escape');
+    await expect(menu).toBeHidden();
+  });
+
+  test('choosing an item in a hovered result’s menu does not select that result', async ({
+    mainPage,
+  }) => {
+    const frame = await openFindPanel(mainPage);
+    await fillSearchAndWaitForResults(frame, COMMON_SEARCH_TERM);
+    await firstResultCard(frame).click();
+    await expect(firstResultCard(frame)).toHaveAttribute('aria-pressed', 'true');
+    const counter = frame.locator('.tw\\:tabular-nums');
+    await expect(counter).toHaveText(/^1 of \d+$/);
+    const counterBefore = await counter.textContent();
+
+    // An unselected card shows its ⋮ button only while it is hovered.
+    const hoveredCard = frame.locator('[role="button"][aria-pressed]').nth(1);
+    await expect(hoveredCard).toHaveAttribute('aria-pressed', 'false');
+    await hoveredCard.hover();
+    await resultMenuButton(hoveredCard).click();
+    const menu = frame.getByRole('menu');
+    await expect(menu).toBeVisible({ timeout: 5_000 });
+
+    // Enter on a menu item is turned into a click on it. "Copy reference" is chosen because it
+    // changes nothing in the panel; it does overwrite the system clipboard.
+    await menu.press('ArrowDown');
+    const copyReference = frame.getByRole('menuitem', { name: /^copy reference$/i });
+    await expect(copyReference).toBeFocused();
+    await copyReference.press('Enter');
+    await expect(menu).toBeHidden({ timeout: 5_000 });
+
+    await expect(hoveredCard).toHaveAttribute('aria-pressed', 'false');
+    await expect(firstResultCard(frame)).toHaveAttribute('aria-pressed', 'true');
+    await expect(counter).toHaveText(counterBefore ?? '');
   });
 });
 
