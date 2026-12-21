@@ -8,6 +8,7 @@ import {
   sendCommandFromPage,
   sendPapiRequestOnce,
   waitForPapiMethodRegistered,
+  waitForProjectMetadata,
 } from './helpers';
 
 // Re-exported so the specs that reach for it through this module keep working: it is defined in
@@ -430,8 +431,9 @@ export async function prepareEmptySampleBook(
 /**
  * Shared engine for the open-editor helpers: waits for the dock layout's initial loadLayout() to
  * finish (signalled by the first iframe — the Home webview — appearing) so loadLayout can't wipe
- * the newly added editor tab, waits for `commandName` to register, then retries the open command up
- * to 5 times, each attempt waiting for the returned web view's iframe to attach.
+ * the newly added editor tab, waits for `commandName` to register and for project lookup to report
+ * `projectId`, then retries the open command up to 5 times, each attempt waiting for the returned
+ * web view's iframe to attach.
  *
  * The generic `openResourceViewer` command routes to the FOCUSED window, so tests working with
  * multiple windows must focus the target window before calling this. The iframe appearing in `page`
@@ -468,6 +470,16 @@ async function openEditorViaCommand(
 
   await waitForPapiMethodRegistered(
     `command:${commandName}`,
+    WEBSOCKET_PORT,
+    LAUNCH_PHASE_TIMEOUT_MS,
+  );
+  // The command answers "No project found" (an error, which the retry loop below does not retry)
+  // until project lookup knows the project, and a project created just before launch can still be
+  // registering when the command itself is already up.
+  const normalizedProjectId = projectId.toLowerCase();
+  await waitForProjectMetadata(
+    (project) => project.id?.toLowerCase() === normalizedProjectId,
+    `project ${projectId}`,
     WEBSOCKET_PORT,
     LAUNCH_PHASE_TIMEOUT_MS,
   );
