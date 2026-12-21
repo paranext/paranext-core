@@ -120,7 +120,7 @@ describe('renderDigestIfNeeded', () => {
       run(2, 'b'.repeat(40), { [FIND]: 'passed', [SECOND]: 'flaky' }),
     ]);
     expect(digest).toContain(
-      '**Flaky**: 2 test(s) in find.spec.ts, replace.spec.ts\nFlaky since this run:\n- replace.spec.ts: replaces\n',
+      '**Flaky**: 2 test(s) in find.spec.ts, replace.spec.ts\nFlaky since this run:\n- `replace.spec.ts: replaces`\n',
     );
     expect(digest).not.toContain('find.spec.ts: finds');
   });

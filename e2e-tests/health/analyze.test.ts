@@ -259,6 +259,10 @@ describe('analyzeSuite, newly flaky tests', () => {
     expect(newlyFlaky('PPF')).toEqual([]);
   });
 
+  it('does not name a failing test that passes on a retry, since it is already tracked', () => {
+    expect(newlyFlaky('PPFFFK')).toEqual([]);
+  });
+
   it('names every flaky test when there is no run before the newest', () => {
     expect(newlyFlaky('K')).toEqual([KEY]);
   });

@@ -4,6 +4,7 @@
  */
 import {
   MS_PER_DAY,
+  code,
   day,
   daysBetween,
   shortSha,
@@ -96,7 +97,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
     const { newlyFlaky } = report.health;
     if (newlyFlaky.length > 0) {
       lines.push('Flaky since this run:');
-      newlyFlaky.slice(0, MAX_LISTED).forEach((key) => lines.push(`- ${testLabel(key)}`));
+      newlyFlaky.slice(0, MAX_LISTED).forEach((key) => lines.push(`- ${code(testLabel(key))}`));
       if (newlyFlaky.length > MAX_LISTED)
         lines.push(`- and ${newlyFlaky.length - MAX_LISTED} more`);
     }

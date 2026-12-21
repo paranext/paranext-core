@@ -89,8 +89,8 @@ export interface SuiteHealth {
   /** Every test the suite contains as of the newest run, by key. */
   tests: TestHealth[];
   /**
-   * Keys of the tests that are flaky now and were not flaky as of the run before the newest one.
-   * With no run before the newest, every flaky test is new.
+   * Keys of the tests that are flaky now and were neither flaky nor failing as of the run before
+   * the newest one. With no run before the newest, every flaky test is new.
    */
   newlyFlaky: string[];
 }
@@ -297,10 +297,11 @@ export function analyzeSuite(history: RunRecord[], options: AnalyzeOptions = {})
   const runs = all.map(({ run }) => run);
   const window = runs.slice(-settings.window);
   const tests = analyzeTests(all, settings);
-  // A second analysis, without the newest run, only to work out `newlyFlaky`
-  const flakyBefore = new Set(
+  // A second analysis, without the newest run, only to work out `newlyFlaky`. A test already
+  // tracked as failing is not news when it passes on a retry, so it counts as known too.
+  const trackedBefore = new Set(
     analyzeTests(all.slice(0, -1), settings)
-      .filter((test) => test.state === 'flaky')
+      .filter((test) => test.state === 'flaky' || test.state === 'failing')
       .map((test) => test.key),
   );
   const newest = runs[runs.length - 1];
@@ -314,7 +315,7 @@ export function analyzeSuite(history: RunRecord[], options: AnalyzeOptions = {})
     })),
     tests,
     newlyFlaky: tests
-      .filter((test) => test.state === 'flaky' && !flakyBefore.has(test.key))
+      .filter((test) => test.state === 'flaky' && !trackedBefore.has(test.key))
       .map((test) => test.key),
   };
 }

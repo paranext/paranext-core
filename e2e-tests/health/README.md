@@ -124,7 +124,7 @@ posted to Discord after a run that calls for action:
 
 - some tests are failing. The message is repeated after every run until they are fixed, as a
   reminder;
-- or a test became flaky with this run: it was not flaky as of the run before.
+- or a test became flaky with this run: it was neither flaky nor failing as of the run before.
 
 After any other run nothing is posted. A posted message also lists the switched-off tests that need
 a decision, but those alone never cause one. The message names nobody.
