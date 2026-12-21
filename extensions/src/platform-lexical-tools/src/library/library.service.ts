@@ -22,26 +22,32 @@ import type {
   LibraryEntryListSelector,
   LibraryEntrySummary,
   LibraryFocusedWords,
-  LibraryOccurrenceSelector,
   LibraryPackageInfo,
   LibraryVerseSelector,
   LibraryWordOccurrence,
   LibraryWordRequest,
   LibraryWordTarget,
+  LibraryFocusRequest,
+  TextualNote,
+  TextualNoteGroups,
+  TextualNoteGroupsSelector,
+  TextualNoteGuide,
+  TextualNotesInfo,
 } from 'platform-lexical-tools';
 import { LibraryDictionary } from './library-dictionary.model';
 import { LibraryEncyclopedia } from './library-encyclopedia.model';
 import { LibraryImageSet } from './library-image-set.model';
+import { LibraryTextualNotes } from './library-textual-notes.model';
 
 const READ_ONLY_MESSAGE = 'The Library is read-only';
 
 /**
- * Serves the Library's dictionary, encyclopedia and image set data, the word most recently handed
- * to the Library, and the words of the occurrence most recently picked in it. The word reaches the
- * Library's web view through a subscription to `WordRequest` rather than through web view state, so
- * handing over a word never reloads the tab or loses its Back/Forward history. The picked
- * occurrence's words reach other windows, such as Source Language Tools, the same way, through
- * `FocusedWords`, so the Library needs to know nothing about them.
+ * Serves the Library's dictionary, encyclopedia, image set and textual notes data, the word most
+ * recently handed to the Library, and the words of the occurrence or note most recently picked in
+ * it. The word reaches the Library's web view through a subscription to `WordRequest` rather than
+ * through web view state, so handing over a word never reloads the tab or loses its Back/Forward
+ * history. The picked occurrence's words reach other windows, such as Source Language Tools, the
+ * same way, through `FocusedWords`, so the Library needs to know nothing about them.
  */
 export class LibraryService
   extends DataProviderEngine<LibraryDataTypes>
@@ -55,6 +61,7 @@ export class LibraryService
     private dictionary: LibraryDictionary,
     private encyclopedia: LibraryEncyclopedia,
     private imageSet: LibraryImageSet,
+    private textualNotes: LibraryTextualNotes,
   ) {
     super();
   }
@@ -138,6 +145,27 @@ export class LibraryService
     return this.imageSet.getDetails(selector);
   }
 
+  async getTextualNotesInfo(): Promise<TextualNotesInfo> {
+    return this.textualNotes.getInfo();
+  }
+
+  async getTextualNoteGroups(selector: TextualNoteGroupsSelector): Promise<TextualNoteGroups> {
+    return this.textualNotes.getGroups(selector);
+  }
+
+  async getTextualNote(selector: {
+    noteId: string;
+    languages?: string[];
+  }): Promise<TextualNote | undefined> {
+    return this.textualNotes.getNote(selector);
+  }
+
+  async getTextualNoteGuide(selector: {
+    languages?: string[];
+  }): Promise<TextualNoteGuide | undefined> {
+    return this.textualNotes.getGuide(selector);
+  }
+
   async getWordRequest(): Promise<LibraryWordRequest | undefined> {
     return this.#wordRequest;
   }
@@ -146,17 +174,22 @@ export class LibraryService
     return this.#focusedWords;
   }
 
-  /** Records an occurrence picked in the Library with its words, for every subscriber */
+  /**
+   * Records an occurrence or Textual note picked in the Library with its words, for every
+   * subscriber
+   */
   async setFocusedWords(
     _selector: undefined,
-    occurrence: LibraryOccurrenceSelector,
+    request: LibraryFocusRequest,
   ): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
-    const marbleWordIds = await this.dictionary.getOccurrenceWords(occurrence);
-    this.#focusedWords = {
-      requestNumber: (this.#focusedWords?.requestNumber ?? 0) + 1,
-      occurrence,
-      marbleWordIds,
-    };
+    const requestNumber = (this.#focusedWords?.requestNumber ?? 0) + 1;
+    if ('noteId' in request) {
+      const marbleWordIds = await this.textualNotes.getNoteWords(request.noteId);
+      this.#focusedWords = { requestNumber, noteId: request.noteId, marbleWordIds };
+    } else {
+      const marbleWordIds = await this.dictionary.getOccurrenceWords(request);
+      this.#focusedWords = { requestNumber, occurrence: request, marbleWordIds };
+    }
     return 'FocusedWords';
   }
 
@@ -219,6 +252,22 @@ export class LibraryService
   }
 
   setImageDetails(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setTextualNotesInfo(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setTextualNoteGroups(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setTextualNote(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setTextualNoteGuide(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
     throw new Error(READ_ONLY_MESSAGE);
   }
 

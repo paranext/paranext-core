@@ -11,6 +11,11 @@ import type {
   ImageGroupsSelector,
   ImageSetInfo,
   ImageSetKind,
+  TextualNote,
+  TextualNoteGroups,
+  TextualNoteGroupsSelector,
+  TextualNoteGuide,
+  TextualNotesInfo,
   LibraryDomainKey,
   LibraryDomainMeanings,
   LibraryDomainMeaningsSelector,
@@ -56,6 +61,8 @@ import { EncyclopediaContents, EncyclopediaPassage } from './encyclopedia-tab.co
 import { EncyclopediaArticleView } from './encyclopedia-article.component';
 import { ImageDetailsView, ImagePassage } from './image-set-tab.component';
 import { ImageSetTabState, useImageSetTab } from './use-image-set-tab.hook';
+import { NoteDetailsView, NoteGuideView, NotePassage } from './textual-notes-tab.component';
+import { useTextualNotesTab } from './use-textual-notes-tab.hook';
 import {
   canGoBack,
   canGoForward,
@@ -100,7 +107,7 @@ export type LibraryView =
   | { kind: 'domains'; lexicon: LibraryLexicon; filter: string };
 
 /** Tabs that are planned but not available yet, shown greyed out */
-const LATER_TABS: LibraryStringName[] = ['tab_textualNotes', 'tab_videos', 'tab_articles'];
+const LATER_TABS: LibraryStringName[] = ['tab_videos', 'tab_articles'];
 
 export type LibraryProps = {
   localizedStrings: LanguageStrings;
@@ -136,7 +143,14 @@ export type LibraryProps = {
     marbleImageId: string,
     languages: string[],
   ) => Promise<ImageDetails | undefined>;
-  /** The interface languages, most preferred first, for the images' texts */
+  /** What the Textual notes package offers; `undefined` while it is being read */
+  textualNotesInfo: TextualNotesInfo | undefined;
+  getTextualNoteGroups: (selector: TextualNoteGroupsSelector) => Promise<TextualNoteGroups>;
+  getTextualNote: (noteId: string, languages: string[]) => Promise<TextualNote | undefined>;
+  getTextualNoteGuide: (languages: string[]) => Promise<TextualNoteGuide | undefined>;
+  /** Tells the windows that show the Source text to point out a Textual note's words */
+  onPickNote: (noteId: string) => void;
+  /** The interface languages, most preferred first, for the images' and notes' texts */
   languages: string[];
   /**
    * Goes to a verse. For a verse in an entry's occurrence list, also names the occurrence, so its
@@ -166,21 +180,23 @@ function toTargetView(target: LibraryWordTarget): LibraryView {
   };
 }
 
-type LibraryTab = 'dictionary' | 'encyclopedia' | ImageSetKind;
+type LibraryTab = 'dictionary' | 'encyclopedia' | ImageSetKind | 'textualNotes';
 
 function isLibraryTab(value: string): value is LibraryTab {
-  return ['dictionary', 'encyclopedia', 'images', 'maps'].includes(value);
+  return ['dictionary', 'encyclopedia', 'images', 'maps', 'textualNotes'].includes(value);
 }
 
 /**
- * The Library: a tab per kind of resource, of which the Dictionary, the Encyclopedia, Images and
- * Maps work so far. Images and Maps list the open images and maps of the MARBLE image set linked to
- * the word and the passage, and show one in full (Details). The Encyclopedia shows a Handbook's
- * contents, the Handbook articles linked to the word and the passage, or an article in full
- * (Details), with its own Back and Forward. The Dictionary shows one entry at a time, the entries
- * of the current verse, or all entries alphabetically, and Back and Forward move between what it
- * has shown. The dictionary is read in the Source text's versification (`sourceTextScrRef`); the
- * reference is shown as the user numbers it (`scrRef`).
+ * The Library: a tab per kind of resource, of which the Dictionary, the Encyclopedia, Images, Maps
+ * and Textual notes work so far. Textual notes lists the HOTTP notes on the clicked word and the
+ * passage (Old Testament only), shows one in full (Details), and explains its ratings and factors.
+ * Images and Maps list the open images and maps of the MARBLE image set linked to the word and the
+ * passage, and show one in full (Details). The Encyclopedia shows a Handbook's contents, the
+ * Handbook articles linked to the word and the passage, or an article in full (Details), with its
+ * own Back and Forward. The Dictionary shows one entry at a time, the entries of the current verse,
+ * or all entries alphabetically, and Back and Forward move between what it has shown. The
+ * dictionary is read in the Source text's versification (`sourceTextScrRef`); the reference is
+ * shown as the user numbers it (`scrRef`).
  */
 export function Library({
   localizedStrings,
@@ -203,6 +219,11 @@ export function Library({
   imageSetInfo,
   getImageGroups,
   getImageDetails,
+  textualNotesInfo,
+  getTextualNoteGroups,
+  getTextualNote,
+  getTextualNoteGuide,
+  onPickNote,
   languages,
   onSelectOccurrence,
 }: LibraryProps) {
@@ -548,6 +569,30 @@ export function Library({
   const imagesTab = useImageSetTab({ ...imageSetInput, kind: 'images' });
   const mapsTab = useImageSetTab({ ...imageSetInput, kind: 'maps' });
 
+  // --- The Textual notes tab. "This word" is the word last clicked in Source Language Tools, while
+  // the Library is on that word's verse.
+  const isTextualNotesAvailable = textualNotesInfo?.isAvailable ?? false;
+  const requested = wordRequest?.occurrence;
+  const clickedWordId =
+    requested?.marbleWordId &&
+    requested.book === book &&
+    requested.chapter === chapter &&
+    requested.verse === String(verse)
+      ? requested.marbleWordId
+      : undefined;
+  const textualNotesTab = useTextualNotesTab({
+    isAvailable: isTextualNotesAvailable && Canon.isBookOT(book),
+    book,
+    chapter,
+    verse,
+    marbleWordId: clickedWordId,
+    languages,
+    getTextualNoteGroups,
+    getTextualNote,
+    getTextualNoteGuide,
+    onPickNote,
+  });
+
   // --- The Encyclopedia's contents: one Handbook at a time, each read once
   const [contentsHandbook, setContentsHandbook] = useState<string | undefined>(undefined);
   const shownHandbook = contentsHandbook ?? encyclopediaInfo?.handbooks[0]?.handbook;
@@ -862,6 +907,48 @@ export function Library({
     </TabsContent>
   );
 
+  const renderTextualNotes = () => {
+    if (!isTextualNotesAvailable)
+      return <p className="tw:p-3 tw:text-muted-foreground">{text('textualNotes_noPackage')}</p>;
+    const tabView = textualNotesTab.view;
+    if (tabView.kind === 'note') {
+      if (textualNotesTab.note === 'notFound')
+        return (
+          <p className="tw:p-3 tw:text-muted-foreground">{text('textualNotes_noteNotFound')}</p>
+        );
+      if (!textualNotesTab.note) return <Skeleton className="tw:m-3 tw:h-48" />;
+      return (
+        <NoteDetailsView
+          localizedStrings={localizedStrings}
+          note={textualNotesTab.note}
+          guide={textualNotesTab.guide}
+          onSelectVerse={onSelectArticleVerse}
+          onOpenGuide={textualNotesTab.openGuide}
+        />
+      );
+    }
+    if (tabView.kind === 'guide') {
+      if (!textualNotesTab.guide) return <Skeleton className="tw:m-3 tw:h-48" />;
+      return (
+        <NoteGuideView
+          guide={textualNotesTab.guide}
+          document={tabView.document}
+          focusKey={tabView.key}
+        />
+      );
+    }
+    return (
+      <NotePassage
+        localizedStrings={localizedStrings}
+        groups={textualNotesTab.groups}
+        guide={textualNotesTab.guide}
+        reference={reference}
+        isOldTestament={Canon.isBookOT(book)}
+        onSelectNote={textualNotesTab.openNote}
+      />
+    );
+  };
+
   return (
     <Tabs
       value={activeTab}
@@ -897,6 +984,22 @@ export function Library({
         )}
         {renderImageSetTrigger('images', imagesTab)}
         {renderImageSetTrigger('maps', mapsTab)}
+        {isTextualNotesAvailable ? (
+          <TabsTrigger value="textualNotes">
+            {text('tab_textualNotes')}
+            {textualNotesTab.count > 0 && (
+              <span className="tw:ms-1 tw:text-xs tw:text-muted-foreground">
+                {textualNotesTab.count}
+              </span>
+            )}
+          </TabsTrigger>
+        ) : (
+          <DisabledActionTooltip disabled tooltipText={text('tab_notYetAvailable')}>
+            <TabsTrigger value="textualNotes" disabled>
+              {text('tab_textualNotes')}
+            </TabsTrigger>
+          </DisabledActionTooltip>
+        )}
         {LATER_TABS.map((name) => (
           <DisabledActionTooltip key={name} disabled tooltipText={text('tab_notYetAvailable')}>
             <TabsTrigger value={name} disabled>
@@ -1026,6 +1129,59 @@ export function Library({
       </TabsContent>
       {renderImageSetContent('images', imagesTab)}
       {renderImageSetContent('maps', mapsTab)}
+      <TabsContent value="textualNotes" className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2 tw:py-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={text('back')}
+            title={text('back')}
+            disabled={!canGoBack(textualNotesTab.history)}
+            onClick={() => textualNotesTab.setHistory(goBack)}
+          >
+            <ArrowLeft className="tw:size-4 tw:rtl:rotate-180" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={text('forward')}
+            title={text('forward')}
+            disabled={!canGoForward(textualNotesTab.history)}
+            onClick={() => textualNotesTab.setHistory(goForward)}
+          >
+            <ArrowRight className="tw:size-4 tw:rtl:rotate-180" />
+          </Button>
+          <Button
+            variant={textualNotesTab.view.kind === 'passage' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={textualNotesTab.view.kind === 'passage'}
+            onClick={() => {
+              if (textualNotesTab.view.kind !== 'passage')
+                textualNotesTab.setHistory((previous) => pushView(previous, { kind: 'passage' }));
+            }}
+          >
+            {text('encyclopedia_passage')}
+          </Button>
+          <DisabledActionTooltip
+            disabled={!textualNotesTab.lastNoteId}
+            tooltipText={text('textualNotes_pickNote')}
+          >
+            <Button
+              variant={textualNotesTab.view.kind === 'note' ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={textualNotesTab.view.kind === 'note'}
+              disabled={!textualNotesTab.lastNoteId}
+              onClick={() => {
+                if (textualNotesTab.lastNoteId && textualNotesTab.view.kind !== 'note')
+                  textualNotesTab.openNote(textualNotesTab.lastNoteId);
+              }}
+            >
+              {text('encyclopedia_details')}
+            </Button>
+          </DisabledActionTooltip>
+        </div>
+        <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">{renderTextualNotes()}</div>
+      </TabsContent>
     </Tabs>
   );
 }

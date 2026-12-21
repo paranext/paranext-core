@@ -40,6 +40,15 @@ describe('parseArticleMarkup', () => {
     ]);
   });
 
+  it('reads the runs of Hebrew and Greek in a Textual note', () => {
+    expect(parseArticleMarkup('by <heb>וְלָאָדָם</heb> and <grk>και</grk>')).toEqual([
+      { kind: 'text', text: 'by ' },
+      { kind: 'language', language: 'hbo', children: [{ kind: 'text', text: 'וְלָאָדָם' }] },
+      { kind: 'text', text: ' and ' },
+      { kind: 'language', language: 'grc', children: [{ kind: 'text', text: 'και' }] },
+    ]);
+  });
+
   it('reads a Scripture reference and a range', () => {
     expect(parseArticleMarkup('<s>00501400501000</s>')).toEqual([
       { kind: 'scripture', first: { book: 'DEU', chapter: 14, verse: 5 } },

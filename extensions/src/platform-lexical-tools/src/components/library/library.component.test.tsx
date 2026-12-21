@@ -15,6 +15,10 @@ import type {
   LibraryEntryKey,
   LibraryMeaning,
   LibraryWordRequest,
+  TextualNote,
+  TextualNoteGroups,
+  TextualNoteGuide,
+  TextualNoteSummary,
 } from 'platform-lexical-tools';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Library, LibraryProps } from './library.component';
@@ -33,6 +37,12 @@ beforeAll(() => {
 });
 
 const STRINGS = {
+  '%platformLexicalTools_library_tab_textualNotes%': 'Textual notes',
+  '%platformLexicalTools_library_textualNotes_oldTestamentOnly%':
+    'The Textual notes cover the Old Testament only.',
+  '%platformLexicalTools_library_textualNotes_rating%': 'Rating',
+  '%platformLexicalTools_library_textualNotes_factors%': 'Factors',
+  '%platformLexicalTools_library_textualNotes_aboutFactors%': 'About the factors',
   '%platformLexicalTools_library_tab_encyclopedia%': 'Encyclopedia',
   '%platformLexicalTools_library_tab_notYetAvailable%': 'Not available yet',
   '%platformLexicalTools_library_encyclopedia_passage%': 'This passage',
@@ -94,6 +104,51 @@ const STRINGS = {
   '%platformLexicalTools_library_images_keywords%': 'Keywords',
   '%platformLexicalTools_library_images_references%': 'Bible references',
 };
+
+const NO_NOTES: TextualNoteGroups = { word: [], verse: [], chapter: [], book: [] };
+
+function noteSummary(noteId: string, extra: Partial<TextualNoteSummary> = {}): TextualNoteSummary {
+  return {
+    noteId,
+    book: 'GEN',
+    chapter: 2,
+    verse: 24,
+    lastChapter: 2,
+    lastVerse: 24,
+    rating: 'B',
+    preferredSource: '<heb>וְדָבַק</heb>',
+    suggestion: `Suggestion ${noteId}`,
+    language: 'en',
+    ...extra,
+  };
+}
+
+const NOTE_GUIDE: TextualNoteGuide = {
+  language: 'en',
+  ratings: [{ kind: 'item', key: 'B', text: 'B: some doubt' }],
+  factors: [
+    { kind: 'heading3', key: '4', text: 'Simplification = Factor 4.' },
+    { kind: 'paragraph', text: 'The easier reading came later.' },
+  ],
+};
+
+function fakeNote(noteId: string): TextualNote {
+  return {
+    ...noteSummary(noteId),
+    remark: 'A remark',
+    marbleWordIds: ['00100202400010'],
+    readings: [
+      {
+        source: '<heb>וְדָבַק</heb>',
+        rating: 'B',
+        factors: ['4', '7(?)'],
+        literal: 'and he will cling',
+        versions: [{ version: 'RSV', rendering: 'cleaves' }],
+      },
+      { source: '<heb>וְדָבְקוּ</heb>', factors: [], versions: [] },
+    ],
+  };
+}
 
 function meaning(id: string, gloss: string, extra: Partial<LibraryMeaning> = {}): LibraryMeaning {
   return {
@@ -358,6 +413,11 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
     imageSetInfo: { isAvailable: false, imageCount: 0, mapCount: 0 },
     getImageGroups: vi.fn(async () => NO_IMAGES),
     getImageDetails: vi.fn(async (marbleImageId: string) => fakeImageDetails(marbleImageId)),
+    textualNotesInfo: { isAvailable: false, noteCount: 0 },
+    getTextualNoteGroups: vi.fn(async () => NO_NOTES),
+    getTextualNote: vi.fn(async (noteId: string) => fakeNote(noteId)),
+    getTextualNoteGuide: vi.fn(async () => NOTE_GUIDE),
+    onPickNote: vi.fn(),
     languages: ['en'],
     onSelectOccurrence: vi.fn(),
     ...props,
@@ -1265,6 +1325,80 @@ describe('Library', () => {
       openTab(/Images/);
       fireEvent.click(await screen.findByRole('button', { name: /Gone/ }));
       expect(await screen.findByText('This image could not be found.')).toBeInTheDocument();
+    });
+  });
+
+  describe('textual notes', () => {
+    const NOTES_INFO = { isAvailable: true, noteCount: 4515 };
+
+    function openNotesTab() {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: /Textual notes/ }), { button: 0 });
+    }
+
+    it('are greyed out without a Textual notes package', () => {
+      renderLibrary();
+      expect(screen.getByRole('tab', { name: /Textual notes/ })).toBeDisabled();
+    });
+
+    it("count the clicked word's and the verse's notes, and open one in Details", async () => {
+      const groups: TextualNoteGroups = {
+        ...NO_NOTES,
+        word: [noteSummary('00010')],
+        verse: [noteSummary('00011')],
+        book: Array.from({ length: 6 }, (_, index) =>
+          noteSummary(`0002${index}`, { chapter: 3, lastChapter: 3, verse: index + 1 }),
+        ),
+      };
+      const { props } = renderLibrary({
+        textualNotesInfo: NOTES_INFO,
+        wordRequest: request(1, 'אָב', '00100202400010'),
+        getTextualNoteGroups: vi.fn(async () => groups),
+      });
+      await waitFor(() =>
+        expect(screen.getByRole('tab', { name: /Textual notes/ })).toHaveTextContent('2'),
+      );
+      expect(props.getTextualNoteGroups).toHaveBeenCalledWith(
+        expect.objectContaining({
+          book: 'GEN',
+          chapter: 2,
+          verse: 24,
+          marbleWordId: '00100202400010',
+        }),
+      );
+      openNotesTab();
+
+      const word = await screen.findByRole('region', { name: 'This word' });
+      const book = screen.getByRole('region', { name: 'This book' });
+      expect(within(book).getAllByRole('listitem')).toHaveLength(5);
+      expect(within(word).getByText('וְדָבַק')).toBeInTheDocument();
+
+      fireEvent.click(within(word).getByRole('button', { name: /Suggestion 00010/ }));
+      expect(props.onPickNote).toHaveBeenCalledWith('00010');
+      expect(await screen.findByText('and he will cling')).toBeInTheDocument();
+      expect(props.getTextualNote).toHaveBeenCalledWith('00010', ['en']);
+      expect(screen.getByText('cleaves')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Rating B' })).toBeInTheDocument();
+
+      // A factor with a number links to its explanation; its tooltip is the explanation's text
+      const factor = screen.getByRole('button', { name: '4' });
+      expect(factor).toHaveAttribute('title', expect.stringContaining('The easier reading'));
+      fireEvent.click(factor);
+      expect(await screen.findByText('The easier reading came later.')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByText('and he will cling')).toBeInTheDocument();
+    });
+
+    it('say they cover the Old Testament only in a New Testament book', async () => {
+      const { props } = renderLibrary({
+        textualNotesInfo: NOTES_INFO,
+        scrRef: { book: 'MAT', chapterNum: 1, verseNum: 1 },
+      });
+      openNotesTab();
+      expect(
+        await screen.findByText('The Textual notes cover the Old Testament only.'),
+      ).toBeInTheDocument();
+      expect(props.getTextualNoteGroups).not.toHaveBeenCalled();
     });
   });
 });

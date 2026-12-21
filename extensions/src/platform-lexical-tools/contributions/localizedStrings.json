@@ -137,7 +137,19 @@
       "%platformLexicalTools_library_images_imageNotFound%": "This image could not be found.",
       "%platformLexicalTools_library_images_subject%": "Subject",
       "%platformLexicalTools_library_images_keywords%": "Keywords",
-      "%platformLexicalTools_library_images_references%": "Bible references"
+      "%platformLexicalTools_library_images_references%": "Bible references",
+      "%platformLexicalTools_library_textualNotes_noPackage%": "The Textual notes package is not installed.",
+      "%platformLexicalTools_library_textualNotes_nothingLinked%": "No textual notes on {reference}.",
+      "%platformLexicalTools_library_textualNotes_oldTestamentOnly%": "The Textual notes cover the Old Testament only.",
+      "%platformLexicalTools_library_textualNotes_pickNote%": "Open a note first",
+      "%platformLexicalTools_library_textualNotes_noteNotFound%": "This note could not be found.",
+      "%platformLexicalTools_library_textualNotes_rating%": "Rating",
+      "%platformLexicalTools_library_textualNotes_factors%": "Factors",
+      "%platformLexicalTools_library_textualNotes_remark%": "Remark",
+      "%platformLexicalTools_library_textualNotes_suggestion%": "Suggestion",
+      "%platformLexicalTools_library_textualNotes_aboutRatings%": "About the ratings",
+      "%platformLexicalTools_library_textualNotes_aboutFactors%": "About the factors",
+      "%platformLexicalTools_library_textualNotes_attribution%": "Hebrew Old Testament Text Project (HOTTP), © United Bible Societies 1973–1980, 2003–2023, CC BY-SA 4.0"
     },
     "es": {
       "%platformLexicalTools_dictionary_allOccurrencesLabel%": "Ocurrencias",
@@ -256,7 +268,19 @@
       "%platformLexicalTools_library_images_imageNotFound%": "No se encontró esta imagen.",
       "%platformLexicalTools_library_images_subject%": "Tema",
       "%platformLexicalTools_library_images_keywords%": "Palabras clave",
-      "%platformLexicalTools_library_images_references%": "Referencias bíblicas"
+      "%platformLexicalTools_library_images_references%": "Referencias bíblicas",
+      "%platformLexicalTools_library_textualNotes_noPackage%": "El paquete de notas textuales no está instalado.",
+      "%platformLexicalTools_library_textualNotes_nothingLinked%": "No hay notas textuales sobre {reference}.",
+      "%platformLexicalTools_library_textualNotes_oldTestamentOnly%": "Las notas textuales cubren solo el Antiguo Testamento.",
+      "%platformLexicalTools_library_textualNotes_pickNote%": "Abra primero una nota",
+      "%platformLexicalTools_library_textualNotes_noteNotFound%": "No se encontró esta nota.",
+      "%platformLexicalTools_library_textualNotes_rating%": "Calificación",
+      "%platformLexicalTools_library_textualNotes_factors%": "Factores",
+      "%platformLexicalTools_library_textualNotes_remark%": "Observación",
+      "%platformLexicalTools_library_textualNotes_suggestion%": "Sugerencia",
+      "%platformLexicalTools_library_textualNotes_aboutRatings%": "Acerca de las calificaciones",
+      "%platformLexicalTools_library_textualNotes_aboutFactors%": "Acerca de los factores",
+      "%platformLexicalTools_library_textualNotes_attribution%": "Proyecto de Texto del Antiguo Testamento Hebreo (HOTTP), © Sociedades Bíblicas Unidas 1973–1980, 2003–2023, CC BY-SA 4.0"
     }
   }
 }

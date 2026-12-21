@@ -17,6 +17,8 @@ import type {
   LibraryVerseSelector,
   LibraryWordOccurrence,
   LibraryWordRequest,
+  TextualNoteGroupsSelector,
+  TextualNotesInfo,
 } from 'platform-lexical-tools';
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
@@ -39,6 +41,8 @@ const PACKAGE_INFO_WHILE_LOADING: LibraryPackageInfo = { isAvailable: true, lexi
 const NO_ENCYCLOPEDIA: EncyclopediaInfo = { isAvailable: false, handbooks: [] };
 
 const NO_IMAGE_SET: ImageSetInfo = { isAvailable: false, imageCount: 0, mapCount: 0 };
+
+const NO_TEXTUAL_NOTES: TextualNotesInfo = { isAvailable: false, noteCount: 0 };
 
 const DEFAULT_INTERFACE_LANGUAGES = ['en'];
 
@@ -102,6 +106,18 @@ globalThis.webViewComponent = function LibraryWebView({
     }
     return imageSetInfoPossiblyError;
   }, [imageSetInfoPossiblyError, isLoadingImageSetInfo]);
+
+  const [textualNotesInfoPossiblyError, , isLoadingTextualNotesInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).TextualNotesInfo(undefined, NO_TEXTUAL_NOTES);
+  const textualNotesInfo: TextualNotesInfo | undefined = useMemo(() => {
+    if (isLoadingTextualNotesInfo) return undefined;
+    if (isPlatformError(textualNotesInfoPossiblyError)) {
+      logger.warn('Library: could not read the Textual notes info', textualNotesInfoPossiblyError);
+      return NO_TEXTUAL_NOTES;
+    }
+    return textualNotesInfoPossiblyError;
+  }, [textualNotesInfoPossiblyError, isLoadingTextualNotesInfo]);
 
   // The images' titles and descriptions are shown in the interface language when the image set has
   // them, else in English
@@ -187,6 +203,34 @@ globalThis.webViewComponent = function LibraryWebView({
       ),
     [],
   );
+  const getTextualNoteGroups = useCallback(
+    (selector: TextualNoteGroupsSelector) =>
+      readLibrary((dp) => dp.getTextualNoteGroups(selector), "the passage's textual notes"),
+    [],
+  );
+  const getTextualNote = useCallback(
+    (noteId: string, noteLanguages: string[]) =>
+      readLibrary(
+        (dp) => dp.getTextualNote({ noteId, languages: noteLanguages }),
+        'a textual note',
+      ),
+    [],
+  );
+  const getTextualNoteGuide = useCallback(
+    (guideLanguages: string[]) =>
+      readLibrary(
+        (dp) => dp.getTextualNoteGuide({ languages: guideLanguages }),
+        'the explanation of ratings and factors',
+      ),
+    [],
+  );
+  // Windows that show the Source text, such as Source Language Tools, point out the note's words
+  const onPickNote = useCallback((noteId: string) => {
+    readLibrary(
+      (dataProvider) => dataProvider.setFocusedWords(undefined, { noteId }),
+      "the note's words",
+    ).catch(() => {});
+  }, []);
   const onSelectOccurrence = useCallback(
     (sourceTextVerseRef: SerializedVerseRef, occurrence?: LibraryOccurrenceSelector) => {
       // Windows that show the Source text, such as Source Language Tools, point out the
@@ -250,6 +294,11 @@ globalThis.webViewComponent = function LibraryWebView({
         imageSetInfo={imageSetInfo}
         getImageGroups={getImageGroups}
         getImageDetails={getImageDetails}
+        textualNotesInfo={textualNotesInfo}
+        getTextualNoteGroups={getTextualNoteGroups}
+        getTextualNote={getTextualNote}
+        getTextualNoteGuide={getTextualNoteGuide}
+        onPickNote={onPickNote}
         languages={languages}
         onSelectOccurrence={onSelectOccurrence}
       />

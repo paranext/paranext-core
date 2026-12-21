@@ -18,6 +18,7 @@ import { DICTIONARY_TITLE_KEY } from './utils/dictionary.utils';
 import { LibraryDictionary } from './library/library-dictionary.model';
 import { LibraryEncyclopedia } from './library/library-encyclopedia.model';
 import { LibraryImageSet } from './library/library-image-set.model';
+import { LibraryTextualNotes } from './library/library-textual-notes.model';
 import { LibraryService } from './library/library.service';
 
 const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
@@ -31,6 +32,14 @@ const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
 const IMAGE_SET_PACKAGE_URI =
   'papi-extension://platformLexicalTools/assets/image-set/MARBLE.images.sqlite';
 const IMAGE_SET_IMAGES_URL = 'papi-extension://platformLexicalTools/assets/image-set/images';
+
+/**
+ * The Library's Textual notes package (the HOTTP report, in English and French). It is copied into
+ * `assets/textual-notes-package/`, which git ignores: it is published to paranext/dependencies with
+ * its licence files.
+ */
+const TEXTUAL_NOTES_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/textual-notes-package/MARBLE.hottp.sqlite';
 
 /**
  * The Library's Encyclopedia package (the UBS Handbooks). It is copied into
@@ -294,15 +303,18 @@ export async function activate(context: ExecutionActivationContext) {
   const libraryDictionary = new LibraryDictionary();
   const libraryEncyclopedia = new LibraryEncyclopedia();
   const libraryImageSet = new LibraryImageSet();
+  const libraryTextualNotes = new LibraryTextualNotes();
   await Promise.all([
     libraryDictionary.open(DICTIONARY_PACKAGE_URI),
     libraryEncyclopedia.open(ENCYCLOPEDIA_PACKAGE_URI, IMAGE_SET_IMAGES_URL),
     libraryImageSet.open(IMAGE_SET_PACKAGE_URI),
+    libraryTextualNotes.open(TEXTUAL_NOTES_PACKAGE_URI),
   ]);
   const libraryService = new LibraryService(
     libraryDictionary,
     libraryEncyclopedia,
     libraryImageSet,
+    libraryTextualNotes,
   );
   const libraryServicePromise = papi.dataProviders.registerEngine(
     'platformLexicalTools.library',
@@ -389,6 +401,7 @@ export async function activate(context: ExecutionActivationContext) {
     libraryDictionary,
     libraryEncyclopedia,
     libraryImageSet,
+    libraryTextualNotes,
     await libraryServicePromise,
     await showWordCommandPromise,
     lexicalReferenceTextManager,

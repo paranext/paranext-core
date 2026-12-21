@@ -729,14 +729,20 @@ declare module 'platform-lexical-tools' {
   export type LibraryFocusedWords = {
     /** Increases with every pick in this session, so picking the same occurrence again counts */
     requestNumber: number;
-    occurrence: LibraryOccurrenceSelector;
+    /** The dictionary occurrence picked, when the pick was one */
+    occurrence?: LibraryOccurrenceSelector;
+    /** The Textual note picked, when the pick was one */
+    noteId?: string;
     /**
-     * MARBLE word ids of the verse's words that carry the meaning, or that carry its lexical
-     * meaning when none carries the contextual one. Empty when the dictionary links no word of the
-     * verse to it.
+     * MARBLE word ids of the words to point out. For an occurrence, the verse's words that carry
+     * the meaning, or that carry its lexical meaning when none carries the contextual one; for a
+     * Textual note, the words it is about. Empty when there are none.
      */
     marbleWordIds: string[];
   };
+
+  /** What can be picked in the Library to point out its words: an occurrence or a Textual note */
+  export type LibraryFocusRequest = LibraryOccurrenceSelector | { noteId: string };
 
   /** Where a word occurrence leads in the dictionary */
   export type LibraryWordTarget = LibraryEntryKey & {
@@ -1095,8 +1101,113 @@ declare module 'platform-lexical-tools' {
     references: { first: string; last: string }[];
   };
 
+  // Textual notes: the HOTTP report, from the Textual notes package (see "Textual notes package" in
+  // paratext-source-language-tools/docs/resource-packages.md). Texts are in the package's markup:
+  // XML-escaped, with `<heb>` and `<grk>` around Hebrew and Greek runs (and `<b>`, `<i>` in the
+  // guide).
+
+  /** What the Textual notes package offers */
+  export type TextualNotesInfo = { isAvailable: boolean; noteCount: number };
+
+  /** A Textual note as a summary lists it */
+  export type TextualNoteSummary = {
+    /** The note's HOTTP id, `00001` to `04515` */
+    noteId: string;
+    /** USFM book code */
+    book: string;
+    /** The first and last verse the note's words are in, in the Source text's versification */
+    chapter: number;
+    verse: number;
+    lastChapter: number;
+    lastVerse: number;
+    /** The rating (A to D) of the reading the committee prefers; `undefined` when it rates none */
+    rating?: string;
+    /** That reading, in Hebrew */
+    preferredSource?: string;
+    /** The suggestion to translators */
+    suggestion: string;
+    /** BCP 47 code of the language `suggestion` (and a note's `remark`) is in: `en` or `fr` */
+    language: string;
+  };
+
+  export type TextualNoteGroupsSelector = {
+    /** USFM book code */
+    book: string;
+    /** Chapter and verse in the Source text's versification */
+    chapter: number;
+    verse: number;
+    /** MARBLE word id of the word clicked in Source Language Tools, for the "This word" group */
+    marbleWordId?: string;
+    /** The interface languages, most preferred first */
+    languages?: string[];
+  };
+
+  /**
+   * The notes on the clicked word and on the verse, chapter and book, in text order; a note is
+   * listed only in the narrowest group it belongs to
+   */
+  export type TextualNoteGroups = {
+    word: TextualNoteSummary[];
+    verse: TextualNoteSummary[];
+    chapter: TextualNoteSummary[];
+    book: TextualNoteSummary[];
+  };
+
+  /** One reading a note discusses */
+  export type TextualNoteReading = {
+    /** The reading in Hebrew; square brackets mean it is reconstructed */
+    source: string;
+    /** A to D on the reading the committee prefers; `undefined` on the others */
+    rating?: string;
+    /** The factors behind the decision, as given: usually a number, sometimes with a comment */
+    factors: string[];
+    /** A literal translation, in the note's `language` */
+    literal?: string;
+    /** Modern versions' renderings, each in its own language (RSV, NEB, BJ, TOB, LUT) */
+    versions: { version: string; rendering: string }[];
+  };
+
+  /** A Textual note in full */
+  export type TextualNote = TextualNoteSummary & {
+    remark?: string;
+    readings: TextualNoteReading[];
+    /** The Source text words the note is about */
+    marbleWordIds: string[];
+  };
+
+  /** A block of the report's explanation of its ratings or its factors */
+  export type TextualNoteGuideBlock = {
+    kind: 'heading1' | 'heading2' | 'heading3' | 'paragraph' | 'item';
+    /** The rating (`A` to `D`) or factor (`1` to `15`) the block defines, if any */
+    key?: string;
+    text: string;
+  };
+
+  /** The report's explanation of its ratings and its factors, in one language */
+  export type TextualNoteGuide = {
+    /** BCP 47 code: `en` or `fr` */
+    language: string;
+    ratings: TextualNoteGuideBlock[];
+    factors: TextualNoteGuideBlock[];
+  };
+
   /** Data types of the `platformLexicalTools.library` data provider. Everything is read-only. */
   export type LibraryDataTypes = {
+    /** What the Textual notes package offers */
+    TextualNotesInfo: DataProviderDataType<undefined, TextualNotesInfo, never>;
+    /** The notes on the clicked word and on the verse, chapter and book */
+    TextualNoteGroups: DataProviderDataType<TextualNoteGroupsSelector, TextualNoteGroups, never>;
+    TextualNote: DataProviderDataType<
+      { noteId: string; languages?: string[] },
+      TextualNote | undefined,
+      never
+    >;
+    /** The explanation of the ratings and factors in the first interface language that has one */
+    TextualNoteGuide: DataProviderDataType<
+      { languages?: string[] },
+      TextualNoteGuide | undefined,
+      never
+    >;
     /** What the Image set package offers */
     ImageSetInfo: DataProviderDataType<undefined, ImageSetInfo, never>;
     /** The images or maps linked to the word's entry and to the verse, chapter and book */
@@ -1148,13 +1259,13 @@ declare module 'platform-lexical-tools' {
     /** The word most recently handed over with `platformLexicalTools.showWord` */
     WordRequest: DataProviderDataType<undefined, LibraryWordRequest | undefined, never>;
     /**
-     * The words of the occurrence most recently picked in the Library. Setting it with an
-     * occurrence finds that occurrence's words and tells every subscriber.
+     * The words of the occurrence or Textual note most recently picked in the Library. Setting it
+     * with either finds its words and tells every subscriber.
      */
     FocusedWords: DataProviderDataType<
       undefined,
       LibraryFocusedWords | undefined,
-      LibraryOccurrenceSelector
+      LibraryFocusRequest
     >;
   };
 

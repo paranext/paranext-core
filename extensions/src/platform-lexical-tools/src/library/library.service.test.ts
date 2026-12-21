@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LibraryDictionary } from './library-dictionary.model';
 import { LibraryEncyclopedia } from './library-encyclopedia.model';
 import { LibraryImageSet } from './library-image-set.model';
+import { LibraryTextualNotes } from './library-textual-notes.model';
 import { LibraryService } from './library.service';
 
 const THIGH_IN_PSALM_45_4: LibraryOccurrenceSelector = {
@@ -13,12 +14,20 @@ const THIGH_IN_PSALM_45_4: LibraryOccurrenceSelector = {
   verse: 4,
 };
 
-function createService(words: string[]) {
+function createService(words: string[], noteWords: string[] = []) {
   const dictionary = new LibraryDictionary();
   const getOccurrenceWords = vi.spyOn(dictionary, 'getOccurrenceWords').mockResolvedValue(words);
+  const textualNotes = new LibraryTextualNotes();
+  const getNoteWords = vi.spyOn(textualNotes, 'getNoteWords').mockResolvedValue(noteWords);
   return {
-    service: new LibraryService(dictionary, new LibraryEncyclopedia(), new LibraryImageSet()),
+    service: new LibraryService(
+      dictionary,
+      new LibraryEncyclopedia(),
+      new LibraryImageSet(),
+      textualNotes,
+    ),
     getOccurrenceWords,
+    getNoteWords,
   };
 }
 
@@ -50,5 +59,23 @@ describe('LibraryService', () => {
     await service.setFocusedWords(undefined, THIGH_IN_PSALM_45_4);
 
     expect((await service.getFocusedWords())?.requestNumber).toBe(2);
+  });
+
+  it("finds a picked Textual note's words, numbered with the occurrences", async () => {
+    const { service, getOccurrenceWords, getNoteWords } = createService(
+      ['01904500400008'],
+      ['00100202000004'],
+    );
+
+    await service.setFocusedWords(undefined, THIGH_IN_PSALM_45_4);
+    await service.setFocusedWords(undefined, { noteId: '00012' });
+
+    expect(getNoteWords).toHaveBeenCalledWith('00012');
+    expect(getOccurrenceWords).toHaveBeenCalledTimes(1);
+    expect(await service.getFocusedWords()).toEqual({
+      requestNumber: 2,
+      noteId: '00012',
+      marbleWordIds: ['00100202000004'],
+    });
   });
 });

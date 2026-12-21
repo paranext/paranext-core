@@ -90,6 +90,18 @@ const LIBRARY_STRING_NAMES = [
   'images_subject',
   'images_keywords',
   'images_references',
+  'textualNotes_noPackage',
+  'textualNotes_nothingLinked',
+  'textualNotes_oldTestamentOnly',
+  'textualNotes_pickNote',
+  'textualNotes_noteNotFound',
+  'textualNotes_rating',
+  'textualNotes_factors',
+  'textualNotes_remark',
+  'textualNotes_suggestion',
+  'textualNotes_aboutRatings',
+  'textualNotes_aboutFactors',
+  'textualNotes_attribution',
 ] as const;
 
 export type LibraryStringName = (typeof LIBRARY_STRING_NAMES)[number];

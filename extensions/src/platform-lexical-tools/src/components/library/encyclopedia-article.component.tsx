@@ -128,6 +128,12 @@ function renderNodes(
             {renderNodes(node.children, props)}
           </button>
         );
+      case 'language':
+        return (
+          <span key={key} lang={node.language} dir={node.language === 'hbo' ? 'rtl' : 'ltr'}>
+            {renderNodes(node.children, props)}
+          </span>
+        );
       default:
         return undefined;
     }

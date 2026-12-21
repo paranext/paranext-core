@@ -11,7 +11,9 @@ export type ArticleNode =
   /** A verse, or a range of verses ending at `last` */
   | { kind: 'scripture'; first: LibraryOccurrence; last?: LibraryOccurrence }
   | { kind: 'articleLink'; handbook: string; articleKey: string; children: ArticleNode[] }
-  | { kind: 'image'; imageId: string };
+  | { kind: 'image'; imageId: string }
+  /** A run of Hebrew (`hbo`) or Greek (`grc`), from the Textual notes package's `<heb>`, `<grk>` */
+  | { kind: 'language'; language: 'hbo' | 'grc'; children: ArticleNode[] };
 
 const STYLES = new Set<string>(['i', 'b', 'u', 'sup', 'a']);
 
@@ -78,7 +80,8 @@ function textOf(nodes: ArticleNode[]): string {
   return nodes
     .map((node) => {
       if (node.kind === 'text') return node.text;
-      if (node.kind === 'style' || node.kind === 'articleLink') return textOf(node.children);
+      if (node.kind === 'style' || node.kind === 'articleLink' || node.kind === 'language')
+        return textOf(node.children);
       return '';
     })
     .join('');
@@ -99,6 +102,8 @@ function closeElement({ tag, attributes, children }: OpenElement): ArticleNode[]
       return index === 0 ? [node] : [{ kind: 'text', text: '; ' }, node];
     });
   }
+  if (tag === 'heb' || tag === 'grk')
+    return [{ kind: 'language', language: tag === 'heb' ? 'hbo' : 'grc', children }];
   if (tag === 'l') {
     const [handbook, articleKey] = (attributes.get('target') ?? '').split(':');
     return handbook && articleKey
@@ -110,9 +115,10 @@ function closeElement({ tag, attributes, children }: OpenElement): ArticleNode[]
 
 /**
  * Reads a paragraph of a Handbook article, in the Encyclopedia package's markup (`<i>`, `<b>`,
- * `<u>`, `<sup>`, `<a>`, `<s>`, `<l target="…">` and `<img id="…"/>`), as nodes to display. An
- * unknown element shows its content; a tag left open is closed at the end, and a stray closing tag
- * is ignored, so no text is ever lost.
+ * `<u>`, `<sup>`, `<a>`, `<s>`, `<l target="…">` and `<img id="…"/>`), or a Textual note's text
+ * (`<heb>`, `<grk>`, and `<b>`, `<i>` in the guide), as nodes to display. An unknown element shows
+ * its content; a tag left open is closed at the end, and a stray closing tag is ignored, so no text
+ * is ever lost.
  *
  * @param paragraph - One string of a section's `paragraphs`
  * @returns The paragraph's nodes in reading order
