@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
-const { patchedPackageNames } = require('../scripts/check-patches-applied.util');
+// Explicit `.ts`: under Vitest this `require` is Node's own, which does not resolve extensionless
+// TypeScript.
+const { patchedPackageNames } = require('../scripts/check-patches-applied.util.ts');
 
 const rootPath = path.join(__dirname, '../..');
 const rootNodeModulesPath = path.join(rootPath, 'node_modules');
