@@ -4,20 +4,44 @@ import type { WebViewProps } from '@papi/core';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockReload, mockInventoryState, mockUseLocalizedProjectTitle, snapshotHandlers, NO_ITEMS } =
-  vi.hoisted(() => {
-    const inventoryState: { error: string | undefined } = { error: undefined };
-    // Stable, as the real hook's state is: the web view resets its occurrences on every new list
-    const noItems: unknown[] = [];
-    return {
-      mockReload: vi.fn(),
-      NO_ITEMS: noItems,
-      mockInventoryState: inventoryState,
-      mockUseLocalizedProjectTitle:
-        vi.fn<(options: { localizeKey: string; projectId?: string }) => string | undefined>(),
-      snapshotHandlers: new Set<(snapshot: unknown) => void>(),
-    };
-  });
+const {
+  mockReload,
+  mockInventoryState,
+  mockUseLocalizedProjectTitle,
+  mockUseProjectSetting,
+  settingWrites,
+  snapshotHandlers,
+  NO_ITEMS,
+} = vi.hoisted(() => {
+  // Each write to a project setting, as [setting, value]
+  const writes: [string, unknown][] = [];
+  const inventoryState: { error: string | undefined } = { error: undefined };
+  // Stable, as the real hook's state is: the web view resets its occurrences on every new list
+  const noItems: unknown[] = [];
+  return {
+    mockReload: vi.fn(),
+    NO_ITEMS: noItems,
+    mockInventoryState: inventoryState,
+    mockUseLocalizedProjectTitle:
+      vi.fn<(options: { localizeKey: string; projectId?: string }) => string | undefined>(),
+    // Each setting holds one item named after the setting, so a test can tell which list it reaches,
+    // and its setter records which setting it writes
+    mockUseProjectSetting: vi.fn<
+      (
+        projectId: string | undefined,
+        key: string,
+        defaultValue: unknown,
+      ) => [string, (value: unknown) => Promise<void>]
+    >((_projectId, key) => [
+      `item-in-${key}`,
+      async (value) => {
+        writes.push([key, value]);
+      },
+    ]),
+    settingWrites: writes,
+    snapshotHandlers: new Set<(snapshot: unknown) => void>(),
+  };
+});
 
 vi.mock('@papi/frontend', () => ({
   default: {},
@@ -42,7 +66,7 @@ vi.mock('@papi/frontend/react', () => ({
     ),
   ],
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
-  useProjectSetting: () => ['', vi.fn()],
+  useProjectSetting: mockUseProjectSetting,
   useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
   useData: () => ({ LocalizedStrings: () => [{}, vi.fn(), false] }),
 }));
@@ -58,17 +82,67 @@ vi.mock('./hooks/use-inventory', () => ({
   }),
 }));
 
-// The table itself is not under test: show the text it would put in an empty table
+type StatusListsProps = {
+  approvedItems?: string[];
+  unapprovedItems?: string[];
+  onApprovedItemsChange?: (items: string[]) => void;
+  onUnapprovedItemsChange?: (items: string[]) => void;
+};
+
+/** The approved and unapproved items an inventory was given, and buttons that change each list */
+function StatusLists({
+  approvedItems,
+  unapprovedItems,
+  onApprovedItemsChange,
+  onUnapprovedItemsChange,
+}: StatusListsProps) {
+  return (
+    <>
+      <div data-testid="approved">{approvedItems?.join(' ')}</div>
+      <div data-testid="unapproved">{unapprovedItems?.join(' ')}</div>
+      <button type="button" onClick={() => onApprovedItemsChange?.(['new'])}>
+        approve new
+      </button>
+      <button type="button" onClick={() => onUnapprovedItemsChange?.(['new'])}>
+        deny new
+      </button>
+    </>
+  );
+}
+
+// The tables themselves are not under test: show the text one would put in an empty table, and the
+// approved and unapproved items it was given
 vi.mock('./checks/inventories/character-inventory.component', () => ({
   CHARACTER_INVENTORY_STRING_KEYS: [],
-  CharacterInventory: ({ localizedStrings }: { localizedStrings: Record<string, string> }) => (
-    <div data-testid="empty-text">{localizedStrings['%webView_inventory_no_results%']}</div>
+  CharacterInventory: ({
+    localizedStrings,
+    ...statusLists
+  }: StatusListsProps & { localizedStrings: Record<string, string> }) => (
+    <>
+      <div data-testid="empty-text">{localizedStrings['%webView_inventory_no_results%']}</div>
+      <StatusLists {...statusLists} />
+    </>
   ),
+}));
+vi.mock('./checks/inventories/marker-inventory.component', () => ({
+  MARKER_INVENTORY_STRING_KEYS: [],
+  MarkerInventory: () => <div data-testid="markers" />,
+}));
+vi.mock('./checks/inventories/repeated-words-inventory.component', () => ({
+  REPEATED_WORDS_INVENTORY_STRING_KEYS: [],
+  RepeatedWordsInventory: (props: StatusListsProps) => <StatusLists {...props} />,
+}));
+vi.mock('./checks/inventories/punctuation-inventory.component', () => ({
+  PUNCTUATION_INVENTORY_STRING_KEYS: [],
+  PunctuationInventory: (props: StatusListsProps) => <StatusLists {...props} />,
 }));
 
 const SYNC_REFUSAL = 'Cannot build the inventory while the project syncs (SR_EDIT_BLOCKED)';
 
-function renderInventory(updateWebViewDefinition = vi.fn()) {
+function renderInventory(
+  updateWebViewDefinition = vi.fn(),
+  webViewType = 'platformScripture.characterInventory',
+) {
   // Import after the mocks: the web view assigns itself to global.webViewComponent
   const InventoryWebView = global.webViewComponent;
   return render(
@@ -79,7 +153,7 @@ function renderInventory(updateWebViewDefinition = vi.fn()) {
         ...({
           projectId: 'P1',
           useWebViewState: (key: string, defaultValue: unknown) => [
-            key === 'webViewType' ? 'platformScripture.characterInventory' : defaultValue,
+            key === 'webViewType' ? webViewType : defaultValue,
             vi.fn(),
           ],
           useWebViewScrollGroupScrRef: () => [{ book: 'GEN', chapterNum: 1, verseNum: 1 }, vi.fn()],
@@ -180,5 +254,72 @@ describe('inventory web view tab title', () => {
       projectId: 'P1',
       updateWebViewDefinition,
     });
+  });
+});
+
+/** Each inventory with statuses, and the settings that hold its valid and invalid items */
+const STATUS_SETTINGS = [
+  [
+    'platformScripture.characterInventory',
+    'platformScripture.validCharacters',
+    'platformScripture.invalidCharacters',
+  ],
+  [
+    'platformScripture.repeatedWordsInventory',
+    'platformScripture.repeatableWords',
+    'platformScripture.nonRepeatableWords',
+  ],
+  [
+    'platformScripture.punctuationInventory',
+    'platformScripture.validPunctuation',
+    'platformScripture.invalidPunctuation',
+  ],
+];
+
+describe('inventory statuses', () => {
+  beforeEach(async () => {
+    mockUseProjectSetting.mockClear();
+    settingWrites.length = 0;
+    await import('./inventory.web-view');
+  });
+
+  /** The project settings the web view read for project P1, by name */
+  function settingsReadForProject(): string[] {
+    return mockUseProjectSetting.mock.calls
+      .filter(([projectId]) => projectId === 'P1')
+      .map(([, key]) => key);
+  }
+
+  it.each(STATUS_SETTINGS)(
+    '%s shows %s as approved and %s as unapproved',
+    (webViewType, valid, invalid) => {
+      renderInventory(vi.fn(), webViewType);
+
+      expect(new Set(settingsReadForProject())).toEqual(new Set([valid, invalid]));
+      expect(screen.getByTestId('approved').textContent).toBe(`item-in-${valid}`);
+      expect(screen.getByTestId('unapproved').textContent).toBe(`item-in-${invalid}`);
+    },
+  );
+
+  it.each(STATUS_SETTINGS)(
+    '%s saves approved items to %s and unapproved items to %s',
+    async (webViewType, valid, invalid) => {
+      renderInventory(vi.fn(), webViewType);
+
+      await act(async () => screen.getByRole('button', { name: 'approve new' }).click());
+      await act(async () => screen.getByRole('button', { name: 'deny new' }).click());
+
+      expect(settingWrites).toEqual([
+        [valid, 'new'],
+        [invalid, 'new'],
+      ]);
+    },
+  );
+
+  it('the markers inventory reads no statuses, since markers have none', () => {
+    renderInventory(vi.fn(), 'platformScripture.markersInventory');
+
+    expect(screen.getByTestId('markers')).toBeInTheDocument();
+    expect(settingsReadForProject()).toEqual([]);
   });
 });
