@@ -615,7 +615,9 @@ export default function SearchResult({
       onDoubleClick={() => onResultDoubleClick?.(searchResult, globalResultsIndex)}
       onFocus={(e) => {
         // Only fire when focus explicitly comes from outside the card (e.g. Tab navigation), not
-        // from an interaction with a child button.
+        // from an interaction with a child button. Focus landing in the portalled ⋮ menu also
+        // reaches this handler through React's tree; it is not the card receiving focus.
+        if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
         if (!e.relatedTarget || !(e.relatedTarget instanceof Node)) return;
         if (!cardRef.current?.contains(e.relatedTarget)) {
           onResultFocus?.(searchResult, globalResultsIndex);
@@ -623,8 +625,11 @@ export default function SearchResult({
       }}
       onKeyDownCapture={(e) => {
         // When the selected card is focused (not a child button) in replace mode, Enter/Space runs
-        // the replace instead of merely re-selecting.
+        // the replace instead of merely re-selecting. The ⋮ menu is portalled out of the card but its
+        // key presses still reach this handler through React's tree; they belong to the menu item.
         if (
+          e.target instanceof Node &&
+          e.currentTarget.contains(e.target) &&
           isSelected &&
           isReplaceMode &&
           !searchResult.isReplaced &&

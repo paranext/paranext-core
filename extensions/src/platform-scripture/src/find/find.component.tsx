@@ -744,6 +744,9 @@ export function Find({
 
   const handleResultsKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
+      // A result's ⋮ menu is portalled out of this list but its key presses still bubble here through
+      // React's component tree; they belong to the menu, not to navigation between results.
+      if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
       switch (e.key) {
         case 'ArrowUp':
           e.preventDefault();
