@@ -153,6 +153,10 @@ const configBase: webpack.Configuration = {
             loader: 'sass-loader',
             options: {
               sassOptions: {
+                // Sass starts compressed output that has non-ASCII characters with a byte-order mark. These
+                // styles are passed to papi as strings, where CSS would read the mark as part of the first
+                // selector and drop that rule.
+                charset: false,
                 // The tailwind prebuild loader below inlines machine-generated Tailwind CSS into
                 // each style file before sass compiles it. Tailwind's typography plugin emits
                 // custom-property declarations after nested rules, which trips sass's mixed-decls
