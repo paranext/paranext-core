@@ -237,6 +237,7 @@
       "src/main/services/web-view-move.util.ts",
       "src/main/services/web-view-owner-resolution.util.ts",
       "src/main/services/web-view-ownership.util.ts",
+      "src/main/services/target-shard-resolver.util.ts",
       "src/renderer/services/window.service-shard.ts",
       "src/main/services/close-all-prompt.service.ts",
       "src/main/services/window-emptiness.util.ts",
