@@ -49,6 +49,7 @@ import {
   expectWindowDockHasOnlyHomeTab,
   focusWindowAndWaitForRouting,
   getAppPages,
+  getFocusedWindowId,
   getHeldWebViewIds,
   getHomeTabWebViewId,
   getWindowIdOfPage,
@@ -332,6 +333,38 @@ test.describe('tearing a tab off', () => {
       if (!createdPage) throw new Error('no second window');
       const createdId = getWindowIdOfPage(createdPage);
       await focusWindowAndWaitForRouting(electronApp, createdId);
+      // Focusing minimizes every other window, and a minimized window is no drop target. Where the
+      // OS honors that (macOS), window 1 has to come back before the drag can show a label over it.
+      // macOS animates the minimize, and a window still on its way down reads as not minimized, so
+      // window 1 counts as back only once two reads a poll apart both find it shown. Restoring it
+      // can take focus, so the new window takes it back without minimizing anything; as in
+      // `focusWindowAndWaitForRouting`, its focus notification is emitted directly when the OS does
+      // not activate it (an app that is not the frontmost one is not activated on request)
+      const restoreStartTime = Date.now();
+      let wasWindow1ShownLastPoll = false;
+      await pollUntil(
+        async () => {
+          const isWindow1Shown = await withPlatformWindow(electronApp, window1Id, (win) => {
+            if (win.isMinimized()) win.restore();
+            return win.isVisible() && !win.isMinimized();
+          });
+          await withPlatformWindow(
+            electronApp,
+            createdId,
+            (win, _electron, simulateFocusDelivery) => {
+              win.focus();
+              if (simulateFocusDelivery) win.emit('focus');
+            },
+            Date.now() - restoreStartTime >= 2_000,
+          );
+          const isWindow1Back = isWindow1Shown && wasWindow1ShownLastPoll;
+          wasWindow1ShownLastPoll = isWindow1Shown;
+          return { isWindow1Back, focusedId: await getFocusedWindowId() };
+        },
+        ({ isWindow1Back, focusedId }) => isWindow1Back && focusedId === createdId,
+        30_000,
+        `window ${window1Id} to be shown and window ${createdId} to have focus again`,
+      );
       const outsideBoth = await pointOutsideWindows(electronApp, createdId);
       const overWindow1 = await pointOverOnly(electronApp, window1Id);
       await startDrag(createdPage, newTabId);
