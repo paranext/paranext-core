@@ -521,7 +521,8 @@ test.describe('scripture editor content zoom', () => {
         return scrollTriggerNearPaneTop(editorFrame, await readCaretBox(editorFrame));
       };
       const openCommentEditor = async (trigger: PageBox) => {
-        await mainPage.keyboard.press('Control+Shift+N');
+        // The insert-comment chord macOS has too (⌥⌘M); Ctrl+Shift+N is Windows and Linux only
+        await mainPage.keyboard.press('ControlOrMeta+Alt+m');
         await expect(commentEditor).toBeVisible();
         await expect(commentEditor).not.toHaveAttribute('data-platform-content-zoom-root', /.*/);
         await expectSettledBeside(editorFrame, commentEditor, trigger);
