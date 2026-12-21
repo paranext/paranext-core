@@ -23,6 +23,7 @@
     "postinstall": "npx ts-node ./lib/download-db.ts",
     "install-dictionary-package": "ts-node ./lib/install-dictionary-package.ts",
     "install-encyclopedia-package": "ts-node ./lib/install-encyclopedia-package.ts",
+    "install-image-set": "ts-node ./lib/install-image-set.ts",
     "start:core": "cd ../../.. && npm run start",
     "start": "npm run start:core",
     "start:production": "echo unimplemented",

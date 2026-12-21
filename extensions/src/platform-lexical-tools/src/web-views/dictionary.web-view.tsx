@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { useData, useLocalizedStrings } from '@papi/frontend/react';
+import { useData, useLocalizedStrings, useSetting } from '@papi/frontend/react';
 import papi, { logger } from '@papi/frontend';
 import { WebViewProps } from '@papi/core';
 import type {
   EncyclopediaArticleKey,
   EncyclopediaGroupsSelector,
   EncyclopediaInfo,
+  ImageGroupsSelector,
+  ImageSetInfo,
   LibraryDomainMeaningsSelector,
   LibraryEntryKey,
   LibraryEntryListSelector,
@@ -35,6 +37,10 @@ import {
 const PACKAGE_INFO_WHILE_LOADING: LibraryPackageInfo = { isAvailable: true, lexicons: [] };
 
 const NO_ENCYCLOPEDIA: EncyclopediaInfo = { isAvailable: false, handbooks: [] };
+
+const NO_IMAGE_SET: ImageSetInfo = { isAvailable: false, imageCount: 0, mapCount: 0 };
+
+const DEFAULT_INTERFACE_LANGUAGES = ['en'];
 
 /**
  * The Library tab (web view type `platformLexicalTools.dictionary`, kept from the Dictionary it
@@ -84,6 +90,28 @@ globalThis.webViewComponent = function LibraryWebView({
     }
     return encyclopediaInfoPossiblyError;
   }, [encyclopediaInfoPossiblyError, isLoadingEncyclopediaInfo]);
+
+  const [imageSetInfoPossiblyError, , isLoadingImageSetInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).ImageSetInfo(undefined, NO_IMAGE_SET);
+  const imageSetInfo: ImageSetInfo | undefined = useMemo(() => {
+    if (isLoadingImageSetInfo) return undefined;
+    if (isPlatformError(imageSetInfoPossiblyError)) {
+      logger.warn('Library: could not read the Image set info', imageSetInfoPossiblyError);
+      return NO_IMAGE_SET;
+    }
+    return imageSetInfoPossiblyError;
+  }, [imageSetInfoPossiblyError, isLoadingImageSetInfo]);
+
+  // The images' titles and descriptions are shown in the interface language when the image set has
+  // them, else in English
+  const [interfaceLanguagesPossiblyError] = useSetting(
+    'platform.interfaceLanguage',
+    DEFAULT_INTERFACE_LANGUAGES,
+  );
+  const languages = isPlatformError(interfaceLanguagesPossiblyError)
+    ? DEFAULT_INTERFACE_LANGUAGES
+    : interfaceLanguagesPossiblyError;
 
   // Words handed over with `platformLexicalTools.showWord` arrive through this subscription, which
   // keeps running while the tab is hidden; the Library opens the word's entry when it arrives.
@@ -146,6 +174,19 @@ globalThis.webViewComponent = function LibraryWebView({
       readLibrary((dp) => dp.getEncyclopediaArticle(key), 'an encyclopedia article'),
     [],
   );
+  const getImageGroups = useCallback(
+    (selector: ImageGroupsSelector) =>
+      readLibrary((dp) => dp.getImageGroups(selector), "the passage's images"),
+    [],
+  );
+  const getImageDetails = useCallback(
+    (marbleImageId: string, imageLanguages: string[]) =>
+      readLibrary(
+        (dp) => dp.getImageDetails({ marbleImageId, languages: imageLanguages }),
+        'an image',
+      ),
+    [],
+  );
   const onSelectOccurrence = useCallback(
     (sourceTextVerseRef: SerializedVerseRef, occurrence?: LibraryOccurrenceSelector) => {
       // Windows that show the Source text, such as Source Language Tools, point out the
@@ -206,6 +247,10 @@ globalThis.webViewComponent = function LibraryWebView({
         getEncyclopediaGroups={getEncyclopediaGroups}
         getEncyclopediaContents={getEncyclopediaContents}
         getEncyclopediaArticle={getEncyclopediaArticle}
+        imageSetInfo={imageSetInfo}
+        getImageGroups={getImageGroups}
+        getImageDetails={getImageDetails}
+        languages={languages}
         onSelectOccurrence={onSelectOccurrence}
       />
     </div>

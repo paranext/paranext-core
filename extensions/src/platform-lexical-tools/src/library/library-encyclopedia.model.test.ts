@@ -34,7 +34,7 @@ import { LibraryEncyclopedia } from './library-encyclopedia.model';
 
 const PACKAGE_URI =
   'papi-extension://platformLexicalTools/assets/encyclopedia-package/MARBLE-en.encyclopedia.sqlite';
-const IMAGES = 'papi-extension://platformLexicalTools/assets/encyclopedia-package/images';
+const IMAGES = 'papi-extension://platformLexicalTools/assets/image-set/images';
 
 /** The Encyclopedia package's schema (format version 1), as the Alignment tool's exporter writes it */
 const SCHEMA = `
@@ -107,7 +107,7 @@ describe('LibraryEncyclopedia', () => {
   beforeEach(async () => {
     addPackage(PACKAGE_URI);
     encyclopedia = new LibraryEncyclopedia();
-    await encyclopedia.open(PACKAGE_URI);
+    await encyclopedia.open(PACKAGE_URI, IMAGES);
   });
 
   afterEach(() => {
@@ -138,7 +138,7 @@ describe('LibraryEncyclopedia', () => {
 
     it('says when there is no package', async () => {
       const none = new LibraryEncyclopedia();
-      await none.open('papi-extension://platformLexicalTools/assets/none.sqlite');
+      await none.open('papi-extension://platformLexicalTools/assets/none.sqlite', IMAGES);
       expect(await none.getInfo()).toEqual({ isAvailable: false, handbooks: [] });
       expect(await none.getGroups({ book: 'DEU', chapter: 14, verse: 5 })).toEqual({
         word: [],
@@ -153,7 +153,7 @@ describe('LibraryEncyclopedia', () => {
       const otherUri = 'papi-extension://platformLexicalTools/assets/other.sqlite';
       addPackage(otherUri, ROWS.replace("'slt-encyclopedia'", "'slt-dictionary'"));
       const other = new LibraryEncyclopedia();
-      await other.open(otherUri);
+      await other.open(otherUri, IMAGES);
       expect((await other.getInfo()).isAvailable).toBe(false);
     });
   });

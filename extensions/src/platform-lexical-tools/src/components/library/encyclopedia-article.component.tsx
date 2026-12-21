@@ -16,6 +16,7 @@ import {
 } from '../../utils/article-markup.utils';
 import { groupOccurrences } from '../../utils/occurrence-groups.utils';
 import { libraryString } from '../../utils/library-ui.utils';
+import { formatRange, toVerseRef } from '../../utils/verse-range.utils';
 
 /** How many verses of a word's list show before "Show more" */
 const REFERENCE_PAGE = 30;
@@ -31,19 +32,6 @@ export type EncyclopediaArticleViewProps = {
   onSelectArticle: (key: EncyclopediaArticleKey) => void;
 };
 
-function toVerseRef({ book, chapter, verse }: LibraryOccurrence): SerializedVerseRef {
-  return { book, chapterNum: chapter, verseNum: verse };
-}
-
-/** "Deuteronomy 14:4–6", "Genesis 1:1–2:3" or "Genesis 1:1–Exodus 2:3" */
-function formatRange(first: LibraryOccurrence, last?: LibraryOccurrence): string {
-  const start = formatScrRef(toVerseRef(first), 'English');
-  if (!last) return start;
-  if (last.book !== first.book) return `${start}–${formatScrRef(toVerseRef(last), 'English')}`;
-  if (last.chapter !== first.chapter) return `${start}–${last.chapter}:${last.verse}`;
-  return `${start}–${last.verse}`;
-}
-
 /** The script a Handbook's word list is in: Hebrew for Hebrew and Aramaic, otherwise Greek */
 function lemmaLanguage(language: string): 'hbo' | 'grc' {
   return language.toLowerCase() === 'greek' ? 'grc' : 'hbo';
@@ -51,8 +39,7 @@ function lemmaLanguage(language: string): 'hbo' | 'grc' {
 
 /**
  * An article's image, or, when its picture cannot be loaded, a box of the same proportions saying
- * so. The published package carries no pictures (they come with the MARBLE image set), so until the
- * Library reaches that set only a development install shows them.
+ * so. The pictures come from the Image set package, which may not be installed or may lack one.
  */
 function ArticleImage({
   image,

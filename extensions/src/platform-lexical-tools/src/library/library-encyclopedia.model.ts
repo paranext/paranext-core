@@ -72,15 +72,16 @@ function imageIdsIn(paragraph: string): string[] {
  * language, as the Alignment tool's exporter writes them (format in
  * paratext-source-language-tools/docs/resource-packages.md). The package is read-only. Its articles
  * and images are few (under a thousand each), so they are read once when it opens; only the links
- * to words and the articles' text are queried as needed. Without a package every read is empty, so
- * the Library can say so.
+ * to words and the articles' text are queried as needed. The pictures are in the Image set package,
+ * which the images' URLs point into. Without a package every read is empty, so the Library can say
+ * so.
  */
 export class LibraryEncyclopedia {
   #nonce: string | undefined;
 
   #info: EncyclopediaInfo = NO_PACKAGE;
 
-  /** `papi-extension:` URL of the folder holding the package's images */
+  /** `papi-extension:` URL of the Image set package's images folder, where the pictures are */
   #imagesUrl = '';
 
   #articles = new Map<string, ArticleRow>();
@@ -95,10 +96,12 @@ export class LibraryEncyclopedia {
   /**
    * Opens the package, or remembers that there is none.
    *
-   * @param packageUri - `papi-extension:` URI of the package file; its images are in `images/`
-   *   beside it
+   * @param packageUri - `papi-extension:` URI of the package file
+   * @param imagesUrl - `papi-extension:` URL of the Image set package's `images/` folder: the
+   *   package names its pictures, which come with the MARBLE image set
    */
-  async open(packageUri: string): Promise<void> {
+  async open(packageUri: string, imagesUrl: string): Promise<void> {
+    this.#imagesUrl = imagesUrl;
     let nonce: string;
     try {
       nonce = await papi.database.openDatabase(packageUri, { readOnly: true });
@@ -114,7 +117,6 @@ export class LibraryEncyclopedia {
       if (Number(values.get('format_version')) !== SUPPORTED_FORMAT_VERSION)
         throw new Error(`format version ${values.get('format_version')} is not supported`);
       this.#nonce = nonce;
-      this.#imagesUrl = `${packageUri.slice(0, packageUri.lastIndexOf('/'))}/images`;
       await this.#readCatalog();
       this.#info = {
         isAvailable: true,

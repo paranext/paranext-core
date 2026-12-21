@@ -6,6 +6,11 @@ import type {
   EncyclopediaGroups,
   EncyclopediaGroupsSelector,
   EncyclopediaInfo,
+  ImageDetails,
+  ImageGroups,
+  ImageGroupsSelector,
+  ImageSetInfo,
+  ImageSetKind,
   LibraryDomainKey,
   LibraryDomainMeanings,
   LibraryDomainMeaningsSelector,
@@ -49,6 +54,8 @@ import {
 import type { LibraryHighlight } from './library-meaning.component';
 import { EncyclopediaContents, EncyclopediaPassage } from './encyclopedia-tab.component';
 import { EncyclopediaArticleView } from './encyclopedia-article.component';
+import { ImageDetailsView, ImagePassage } from './image-set-tab.component';
+import { ImageSetTabState, useImageSetTab } from './use-image-set-tab.hook';
 import {
   canGoBack,
   canGoForward,
@@ -93,13 +100,7 @@ export type LibraryView =
   | { kind: 'domains'; lexicon: LibraryLexicon; filter: string };
 
 /** Tabs that are planned but not available yet, shown greyed out */
-const LATER_TABS: LibraryStringName[] = [
-  'tab_images',
-  'tab_maps',
-  'tab_textualNotes',
-  'tab_videos',
-  'tab_articles',
-];
+const LATER_TABS: LibraryStringName[] = ['tab_textualNotes', 'tab_videos', 'tab_articles'];
 
 export type LibraryProps = {
   localizedStrings: LanguageStrings;
@@ -128,6 +129,15 @@ export type LibraryProps = {
   getEncyclopediaGroups: (selector: EncyclopediaGroupsSelector) => Promise<EncyclopediaGroups>;
   getEncyclopediaContents: (handbook: string) => Promise<EncyclopediaContentsItem[]>;
   getEncyclopediaArticle: (key: EncyclopediaArticleKey) => Promise<EncyclopediaArticle | undefined>;
+  /** What the Image set package offers; `undefined` while it is being read */
+  imageSetInfo: ImageSetInfo | undefined;
+  getImageGroups: (selector: ImageGroupsSelector) => Promise<ImageGroups>;
+  getImageDetails: (
+    marbleImageId: string,
+    languages: string[],
+  ) => Promise<ImageDetails | undefined>;
+  /** The interface languages, most preferred first, for the images' texts */
+  languages: string[];
   /**
    * Goes to a verse. For a verse in an entry's occurrence list, also names the occurrence, so its
    * words can be pointed out
@@ -156,13 +166,21 @@ function toTargetView(target: LibraryWordTarget): LibraryView {
   };
 }
 
+type LibraryTab = 'dictionary' | 'encyclopedia' | ImageSetKind;
+
+function isLibraryTab(value: string): value is LibraryTab {
+  return ['dictionary', 'encyclopedia', 'images', 'maps'].includes(value);
+}
+
 /**
- * The Library: a tab per kind of resource, of which the Dictionary and the Encyclopedia work so
- * far. The Encyclopedia shows a Handbook's contents, the Handbook articles linked to the word and
- * the passage, or an article in full (Details), with its own Back and Forward. The Dictionary shows
- * one entry at a time, the entries of the current verse, or all entries alphabetically, and Back
- * and Forward move between what it has shown. The dictionary is read in the Source text's
- * versification (`sourceTextScrRef`); the reference is shown as the user numbers it (`scrRef`).
+ * The Library: a tab per kind of resource, of which the Dictionary, the Encyclopedia, Images and
+ * Maps work so far. Images and Maps list the open images and maps of the MARBLE image set linked to
+ * the word and the passage, and show one in full (Details). The Encyclopedia shows a Handbook's
+ * contents, the Handbook articles linked to the word and the passage, or an article in full
+ * (Details), with its own Back and Forward. The Dictionary shows one entry at a time, the entries
+ * of the current verse, or all entries alphabetically, and Back and Forward move between what it
+ * has shown. The dictionary is read in the Source text's versification (`sourceTextScrRef`); the
+ * reference is shown as the user numbers it (`scrRef`).
  */
 export function Library({
   localizedStrings,
@@ -182,9 +200,13 @@ export function Library({
   getEncyclopediaGroups,
   getEncyclopediaContents,
   getEncyclopediaArticle,
+  imageSetInfo,
+  getImageGroups,
+  getImageDetails,
+  languages,
   onSelectOccurrence,
 }: LibraryProps) {
-  const [activeTab, setActiveTab] = useState<'dictionary' | 'encyclopedia'>('dictionary');
+  const [activeTab, setActiveTab] = useState<LibraryTab>('dictionary');
   const [history, setHistory] = useState<LibraryHistory<LibraryView>>(() =>
     createHistory<LibraryView>({ kind: 'start' }),
   );
@@ -510,6 +532,22 @@ export function Library({
     [onSelectOccurrence],
   );
 
+  // --- The Images and Maps tabs, each with its own groups, history and Details
+  const isImageSetAvailable = imageSetInfo?.isAvailable ?? false;
+  const imageSetInput = {
+    isAvailable: isImageSetAvailable,
+    book,
+    chapter,
+    verse,
+    entryLexicon,
+    entryId,
+    languages,
+    getImageGroups,
+    getImageDetails,
+  };
+  const imagesTab = useImageSetTab({ ...imageSetInput, kind: 'images' });
+  const mapsTab = useImageSetTab({ ...imageSetInput, kind: 'maps' });
+
   // --- The Encyclopedia's contents: one Handbook at a time, each read once
   const [contentsHandbook, setContentsHandbook] = useState<string | undefined>(undefined);
   const shownHandbook = contentsHandbook ?? encyclopediaInfo?.handbooks[0]?.handbook;
@@ -725,11 +763,110 @@ export function Library({
     );
   };
 
+  const renderImageSet = (kind: ImageSetKind, tab: ImageSetTabState) => {
+    if (!isImageSetAvailable)
+      return <p className="tw:p-3 tw:text-muted-foreground">{text('images_noPackage')}</p>;
+    if (tab.view.kind === 'details') {
+      if (tab.details === 'notFound')
+        return <p className="tw:p-3 tw:text-muted-foreground">{text('images_imageNotFound')}</p>;
+      if (!tab.details) return <Skeleton className="tw:m-3 tw:h-48" />;
+      return (
+        <ImageDetailsView
+          key={tab.details.marbleImageId}
+          localizedStrings={localizedStrings}
+          image={tab.details}
+          onSelectVerse={onSelectArticleVerse}
+        />
+      );
+    }
+    return (
+      <ImagePassage
+        localizedStrings={localizedStrings}
+        kind={kind}
+        groups={tab.groups}
+        reference={reference}
+        onSelectImage={tab.openImage}
+      />
+    );
+  };
+
+  const renderImageSetTrigger = (kind: ImageSetKind, tab: ImageSetTabState) => {
+    const name: LibraryStringName = kind === 'maps' ? 'tab_maps' : 'tab_images';
+    if (!isImageSetAvailable)
+      return (
+        <DisabledActionTooltip disabled tooltipText={text('tab_notYetAvailable')}>
+          <TabsTrigger value={kind} disabled>
+            {text(name)}
+          </TabsTrigger>
+        </DisabledActionTooltip>
+      );
+    return (
+      <TabsTrigger value={kind}>
+        {text(name)}
+        {tab.count > 0 && (
+          <span className="tw:ms-1 tw:text-xs tw:text-muted-foreground">{tab.count}</span>
+        )}
+      </TabsTrigger>
+    );
+  };
+
+  const renderImageSetContent = (kind: ImageSetKind, tab: ImageSetTabState) => (
+    <TabsContent value={kind} className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+      <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2 tw:py-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={text('back')}
+          title={text('back')}
+          disabled={!canGoBack(tab.history)}
+          onClick={() => tab.setHistory(goBack)}
+        >
+          <ArrowLeft className="tw:size-4 tw:rtl:rotate-180" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={text('forward')}
+          title={text('forward')}
+          disabled={!canGoForward(tab.history)}
+          onClick={() => tab.setHistory(goForward)}
+        >
+          <ArrowRight className="tw:size-4 tw:rtl:rotate-180" />
+        </Button>
+        <Button
+          variant={tab.view.kind === 'passage' ? 'secondary' : 'ghost'}
+          size="sm"
+          aria-pressed={tab.view.kind === 'passage'}
+          onClick={() => {
+            if (tab.view.kind !== 'passage')
+              tab.setHistory((previous) => pushView(previous, { kind: 'passage' }));
+          }}
+        >
+          {text('encyclopedia_passage')}
+        </Button>
+        <DisabledActionTooltip disabled={!tab.lastImageId} tooltipText={text('images_pickImage')}>
+          <Button
+            variant={tab.view.kind === 'details' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={tab.view.kind === 'details'}
+            disabled={!tab.lastImageId}
+            onClick={() => {
+              if (tab.lastImageId && tab.view.kind !== 'details') tab.openImage(tab.lastImageId);
+            }}
+          >
+            {text('encyclopedia_details')}
+          </Button>
+        </DisabledActionTooltip>
+      </div>
+      <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">{renderImageSet(kind, tab)}</div>
+    </TabsContent>
+  );
+
   return (
     <Tabs
       value={activeTab}
       onValueChange={(value) => {
-        if (value === 'dictionary' || value === 'encyclopedia') setActiveTab(value);
+        if (isLibraryTab(value)) setActiveTab(value);
       }}
       className="tw:flex tw:h-full tw:flex-col"
     >
@@ -758,6 +895,8 @@ export function Library({
             </TabsTrigger>
           </DisabledActionTooltip>
         )}
+        {renderImageSetTrigger('images', imagesTab)}
+        {renderImageSetTrigger('maps', mapsTab)}
         {LATER_TABS.map((name) => (
           <DisabledActionTooltip key={name} disabled tooltipText={text('tab_notYetAvailable')}>
             <TabsTrigger value={name} disabled>
@@ -885,6 +1024,8 @@ export function Library({
           {renderEncyclopedia()}
         </div>
       </TabsContent>
+      {renderImageSetContent('images', imagesTab)}
+      {renderImageSetContent('maps', mapsTab)}
     </Tabs>
   );
 }

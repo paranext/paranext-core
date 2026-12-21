@@ -2,6 +2,7 @@ import type { LibraryOccurrenceSelector } from 'platform-lexical-tools';
 import { describe, expect, it, vi } from 'vitest';
 import { LibraryDictionary } from './library-dictionary.model';
 import { LibraryEncyclopedia } from './library-encyclopedia.model';
+import { LibraryImageSet } from './library-image-set.model';
 import { LibraryService } from './library.service';
 
 const THIGH_IN_PSALM_45_4: LibraryOccurrenceSelector = {
@@ -16,7 +17,7 @@ function createService(words: string[]) {
   const dictionary = new LibraryDictionary();
   const getOccurrenceWords = vi.spyOn(dictionary, 'getOccurrenceWords').mockResolvedValue(words);
   return {
-    service: new LibraryService(dictionary, new LibraryEncyclopedia()),
+    service: new LibraryService(dictionary, new LibraryEncyclopedia(), new LibraryImageSet()),
     getOccurrenceWords,
   };
 }

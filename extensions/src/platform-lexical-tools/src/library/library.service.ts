@@ -7,6 +7,10 @@ import type {
   EncyclopediaGroups,
   EncyclopediaGroupsSelector,
   EncyclopediaInfo,
+  ImageDetails,
+  ImageGroups,
+  ImageGroupsSelector,
+  ImageSetInfo,
   LibraryDataTypes,
   LibraryDomainMeanings,
   LibraryDomainMeaningsSelector,
@@ -27,12 +31,13 @@ import type {
 } from 'platform-lexical-tools';
 import { LibraryDictionary } from './library-dictionary.model';
 import { LibraryEncyclopedia } from './library-encyclopedia.model';
+import { LibraryImageSet } from './library-image-set.model';
 
 const READ_ONLY_MESSAGE = 'The Library is read-only';
 
 /**
- * Serves the Library's dictionary and encyclopedia data, the word most recently handed to the
- * Library, and the words of the occurrence most recently picked in it. The word reaches the
+ * Serves the Library's dictionary, encyclopedia and image set data, the word most recently handed
+ * to the Library, and the words of the occurrence most recently picked in it. The word reaches the
  * Library's web view through a subscription to `WordRequest` rather than through web view state, so
  * handing over a word never reloads the tab or loses its Back/Forward history. The picked
  * occurrence's words reach other windows, such as Source Language Tools, the same way, through
@@ -49,6 +54,7 @@ export class LibraryService
   constructor(
     private dictionary: LibraryDictionary,
     private encyclopedia: LibraryEncyclopedia,
+    private imageSet: LibraryImageSet,
   ) {
     super();
   }
@@ -115,6 +121,21 @@ export class LibraryService
     handbook: string;
   }): Promise<EncyclopediaContentsItem[]> {
     return this.encyclopedia.getContents(selector);
+  }
+
+  async getImageSetInfo(): Promise<ImageSetInfo> {
+    return this.imageSet.getInfo();
+  }
+
+  async getImageGroups(selector: ImageGroupsSelector): Promise<ImageGroups> {
+    return this.imageSet.getGroups(selector);
+  }
+
+  async getImageDetails(selector: {
+    marbleImageId: string;
+    languages?: string[];
+  }): Promise<ImageDetails | undefined> {
+    return this.imageSet.getDetails(selector);
   }
 
   async getWordRequest(): Promise<LibraryWordRequest | undefined> {
@@ -186,6 +207,18 @@ export class LibraryService
   }
 
   setEncyclopediaContents(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setImageSetInfo(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setImageGroups(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
+    throw new Error(READ_ONLY_MESSAGE);
+  }
+
+  setImageDetails(): Promise<DataProviderUpdateInstructions<LibraryDataTypes>> {
     throw new Error(READ_ONLY_MESSAGE);
   }
 

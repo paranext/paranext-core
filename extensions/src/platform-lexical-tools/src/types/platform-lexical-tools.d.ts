@@ -972,7 +972,10 @@ declare module 'platform-lexical-tools' {
   /** An image an article shows */
   export type EncyclopediaImage = {
     imageId: string;
-    /** `papi-extension:` URL of the image, at most 1,200 pixels on its longer side */
+    /**
+     * `papi-extension:` URL of the image in the Image set package, at most 1,200 pixels on its
+     * longer side; it does not load when that package is not installed
+     */
     url: string;
     width: number;
     height: number;
@@ -1029,8 +1032,80 @@ declare module 'platform-lexical-tools' {
     title: string;
   };
 
+  /** Which of the image set's tabs: Images (photographs and illustrations) or Maps */
+  export type ImageSetKind = 'images' | 'maps';
+
+  /** What the Image set package offers */
+  export type ImageSetInfo = {
+    /** False when no Image set package is installed */
+    isAvailable: boolean;
+    imageCount: number;
+    mapCount: number;
+  };
+
+  /** An image or map as a summary in the Images or Maps tab lists it */
+  export type ImageSummary = {
+    /** The image's id in the MARBLE image set */
+    marbleImageId: string;
+    title: string;
+    /** `papi-extension:` URL of a copy at most 320 pixels on its longer side */
+    thumbnailUrl: string;
+    /** How many of the group's words or verses are linked to the image */
+    linkCount: number;
+  };
+
+  /** The verse whose images are wanted (Source text versification), and the word's entry */
+  export type ImageGroupsSelector = LibraryVerseSelector & {
+    kind: ImageSetKind;
+    /** The dictionary entry shown in the Dictionary tab, for the "This word" group */
+    entry?: LibraryEntryKey;
+    /** The interface languages, most preferred first, for the titles; English is the fallback */
+    languages?: string[];
+  };
+
+  /**
+   * The images linked to the word's entry and to the verse, chapter and book. An image appears
+   * once, in the narrowest group it belongs to; each group lists the most linked images first.
+   */
+  export type ImageGroups = {
+    word: ImageSummary[];
+    verse: ImageSummary[];
+    chapter: ImageSummary[];
+    book: ImageSummary[];
+  };
+
+  /** An image or map in full */
+  export type ImageDetails = {
+    marbleImageId: string;
+    /** `IMG` (photograph), `ILL` (illustration), `MAP`, or empty */
+    type: string;
+    collection: string;
+    /** `papi-extension:` URL of the image, at most 1,200 pixels (2,000 for a map) on its longer side */
+    url: string;
+    width: number;
+    height: number;
+    copyright: string;
+    /** BCP 47 code of the language the texts below are in */
+    language: string;
+    title: string;
+    description: string;
+    subject: string;
+    tags: string;
+    /** The Bible words or ranges it is linked to, as MARBLE word ids; `last` equals `first` for one */
+    references: { first: string; last: string }[];
+  };
+
   /** Data types of the `platformLexicalTools.library` data provider. Everything is read-only. */
   export type LibraryDataTypes = {
+    /** What the Image set package offers */
+    ImageSetInfo: DataProviderDataType<undefined, ImageSetInfo, never>;
+    /** The images or maps linked to the word's entry and to the verse, chapter and book */
+    ImageGroups: DataProviderDataType<ImageGroupsSelector, ImageGroups, never>;
+    ImageDetails: DataProviderDataType<
+      { marbleImageId: string; languages?: string[] },
+      ImageDetails | undefined,
+      never
+    >;
     /** What the Encyclopedia package offers */
     EncyclopediaInfo: DataProviderDataType<undefined, EncyclopediaInfo, never>;
     /** The articles linked to the word's entry and to the verse, chapter and book */

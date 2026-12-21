@@ -17,14 +17,25 @@ import { LEXICAL_REFERENCE_PROJECT_INTERFACES } from './lexical-reference-projec
 import { DICTIONARY_TITLE_KEY } from './utils/dictionary.utils';
 import { LibraryDictionary } from './library/library-dictionary.model';
 import { LibraryEncyclopedia } from './library/library-encyclopedia.model';
+import { LibraryImageSet } from './library/library-image-set.model';
 import { LibraryService } from './library/library.service';
 
 const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
 
 /**
- * The Library's Encyclopedia package (the UBS Handbooks), with its `images/` folder beside it. It
- * is copied into `assets/encyclopedia-package/`, which git ignores: it is published to
- * paranext/dependencies with its licence files, and its images are too large for this repository.
+ * The Library's Image set package: the open images and maps of the MARBLE image set, with its
+ * `images/` folder beside it. It is copied into `assets/image-set/`, which git ignores: at this
+ * size it cannot come with every installation, and how users choose to download it is still open.
+ * Without it the Images and Maps tabs are unavailable and the Encyclopedia shows placeholders.
+ */
+const IMAGE_SET_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/image-set/MARBLE.images.sqlite';
+const IMAGE_SET_IMAGES_URL = 'papi-extension://platformLexicalTools/assets/image-set/images';
+
+/**
+ * The Library's Encyclopedia package (the UBS Handbooks). It is copied into
+ * `assets/encyclopedia-package/`, which git ignores: it is published to paranext/dependencies with
+ * its licence files. Its pictures come from the Image set package.
  *
  * TODO: choose the package by the interface language, as for the Dictionary package.
  */
@@ -282,11 +293,17 @@ export async function activate(context: ExecutionActivationContext) {
 
   const libraryDictionary = new LibraryDictionary();
   const libraryEncyclopedia = new LibraryEncyclopedia();
+  const libraryImageSet = new LibraryImageSet();
   await Promise.all([
     libraryDictionary.open(DICTIONARY_PACKAGE_URI),
-    libraryEncyclopedia.open(ENCYCLOPEDIA_PACKAGE_URI),
+    libraryEncyclopedia.open(ENCYCLOPEDIA_PACKAGE_URI, IMAGE_SET_IMAGES_URL),
+    libraryImageSet.open(IMAGE_SET_PACKAGE_URI),
   ]);
-  const libraryService = new LibraryService(libraryDictionary, libraryEncyclopedia);
+  const libraryService = new LibraryService(
+    libraryDictionary,
+    libraryEncyclopedia,
+    libraryImageSet,
+  );
   const libraryServicePromise = papi.dataProviders.registerEngine(
     'platformLexicalTools.library',
     libraryService,
@@ -371,6 +388,7 @@ export async function activate(context: ExecutionActivationContext) {
     await openDictionaryCommandPromise,
     libraryDictionary,
     libraryEncyclopedia,
+    libraryImageSet,
     await libraryServicePromise,
     await showWordCommandPromise,
     lexicalReferenceTextManager,

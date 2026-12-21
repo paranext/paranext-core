@@ -129,7 +129,15 @@
       "%platformLexicalTools_library_encyclopedia_details%": "Details",
       "%platformLexicalTools_library_encyclopedia_pickArticle%": "Open an article to see it here.",
       "%platformLexicalTools_library_encyclopedia_articleNotFound%": "This article could not be found.",
-      "%platformLexicalTools_library_encyclopedia_imageUnavailable%": "This image is not available yet."
+      "%platformLexicalTools_library_encyclopedia_imageUnavailable%": "This image is not available yet.",
+      "%platformLexicalTools_library_images_noPackage%": "The image set is not installed.",
+      "%platformLexicalTools_library_images_nothingLinked%": "No images are linked to {reference}, its chapter or its book.",
+      "%platformLexicalTools_library_maps_nothingLinked%": "No maps are linked to {reference}, its chapter or its book.",
+      "%platformLexicalTools_library_images_pickImage%": "Open an image to see it here.",
+      "%platformLexicalTools_library_images_imageNotFound%": "This image could not be found.",
+      "%platformLexicalTools_library_images_subject%": "Subject",
+      "%platformLexicalTools_library_images_keywords%": "Keywords",
+      "%platformLexicalTools_library_images_references%": "Bible references"
     },
     "es": {
       "%platformLexicalTools_dictionary_allOccurrencesLabel%": "Ocurrencias",
@@ -240,7 +248,15 @@
       "%platformLexicalTools_library_encyclopedia_details%": "Detalles",
       "%platformLexicalTools_library_encyclopedia_pickArticle%": "Abra un artículo para verlo aquí.",
       "%platformLexicalTools_library_encyclopedia_articleNotFound%": "No se encontró este artículo.",
-      "%platformLexicalTools_library_encyclopedia_imageUnavailable%": "Esta imagen aún no está disponible."
+      "%platformLexicalTools_library_encyclopedia_imageUnavailable%": "Esta imagen aún no está disponible.",
+      "%platformLexicalTools_library_images_noPackage%": "El conjunto de imágenes no está instalado.",
+      "%platformLexicalTools_library_images_nothingLinked%": "Ninguna imagen está vinculada con {reference}, su capítulo ni su libro.",
+      "%platformLexicalTools_library_maps_nothingLinked%": "Ningún mapa está vinculado con {reference}, su capítulo ni su libro.",
+      "%platformLexicalTools_library_images_pickImage%": "Abra una imagen para verla aquí.",
+      "%platformLexicalTools_library_images_imageNotFound%": "No se encontró esta imagen.",
+      "%platformLexicalTools_library_images_subject%": "Tema",
+      "%platformLexicalTools_library_images_keywords%": "Palabras clave",
+      "%platformLexicalTools_library_images_references%": "Referencias bíblicas"
     }
   }
 }

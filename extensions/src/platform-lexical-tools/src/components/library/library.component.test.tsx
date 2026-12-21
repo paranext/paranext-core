@@ -7,6 +7,8 @@ import type {
   EncyclopediaArticleSummary,
   EncyclopediaGroups,
   EncyclopediaHandbook,
+  ImageDetails,
+  ImageGroups,
   LibraryDomainKey,
   LibraryDomainMeaningsSelector,
   LibraryEntry,
@@ -80,6 +82,17 @@ const STRINGS = {
   '%platformLexicalTools_library_relatedNames%': 'Related names',
   '%platformLexicalTools_library_showLemmas%': 'Show all {count}',
   '%platformLexicalTools_library_hideLemmas%': 'Hide',
+  '%platformLexicalTools_library_tab_images%': 'Images',
+  '%platformLexicalTools_library_tab_maps%': 'Maps',
+  '%platformLexicalTools_library_images_nothingLinked%':
+    'No images are linked to {reference}, its chapter or its book.',
+  '%platformLexicalTools_library_maps_nothingLinked%':
+    'No maps are linked to {reference}, its chapter or its book.',
+  '%platformLexicalTools_library_images_imageNotFound%': 'This image could not be found.',
+  '%platformLexicalTools_library_encyclopedia_imageUnavailable%':
+    'This image is not available yet.',
+  '%platformLexicalTools_library_images_keywords%': 'Keywords',
+  '%platformLexicalTools_library_images_references%': 'Bible references',
 };
 
 function meaning(id: string, gloss: string, extra: Partial<LibraryMeaning> = {}): LibraryMeaning {
@@ -206,6 +219,41 @@ function request(requestNumber: number, lemma: string, marbleWordId?: string): L
 
 const NO_ARTICLES: EncyclopediaGroups = { word: [], verse: [], chapter: [], book: [] };
 
+const NO_IMAGES: ImageGroups = { word: [], verse: [], chapter: [], book: [] };
+
+const IMAGE_SET = { isAvailable: true, imageCount: 3, mapCount: 1 };
+
+function imageSummary(marbleImageId: string, title: string) {
+  return {
+    marbleImageId,
+    title,
+    thumbnailUrl: `papi-extension://x/thumbnails/${marbleImageId}.webp`,
+    linkCount: 1,
+  };
+}
+
+function fakeImageDetails(marbleImageId: string): ImageDetails {
+  return {
+    marbleImageId,
+    type: 'IMG',
+    collection: 'WEB',
+    url: `papi-extension://x/${marbleImageId}.webp`,
+    width: 1200,
+    height: 800,
+    copyright: 'CC0, Pixabay',
+    language: 'en',
+    title: `Image ${marbleImageId}`,
+    description: 'A rock dove',
+    subject: 'ANIMALS',
+    tags: 'περιστερά',
+    references: [
+      { first: '00100800800010', last: '00100800800010' },
+      { first: '00100800800012', last: '00100800800012' },
+      { first: '00100801000002', last: '00100801100020' },
+    ],
+  };
+}
+
 /** An article titled after its key, with a verse link (Genesis 3:1) and a link to Realia 4 */
 function fakeArticle({ handbook, articleKey }: EncyclopediaArticleKey): EncyclopediaArticle {
   return {
@@ -307,6 +355,10 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
     getEncyclopediaGroups: vi.fn(async () => NO_ARTICLES),
     getEncyclopediaContents: vi.fn(async () => []),
     getEncyclopediaArticle: vi.fn(async (key: EncyclopediaArticleKey) => fakeArticle(key)),
+    imageSetInfo: { isAvailable: false, imageCount: 0, mapCount: 0 },
+    getImageGroups: vi.fn(async () => NO_IMAGES),
+    getImageDetails: vi.fn(async (marbleImageId: string) => fakeImageDetails(marbleImageId)),
+    languages: ['en'],
     onSelectOccurrence: vi.fn(),
     ...props,
   };
@@ -1103,6 +1155,116 @@ describe('Library', () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Realia' }));
       expect(await screen.findByText('Altar')).toBeInTheDocument();
       expect(props.getEncyclopediaContents).toHaveBeenCalledWith('REALIA');
+    });
+  });
+
+  describe('images and maps', () => {
+    function openTab(name: RegExp) {
+      fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+    }
+
+    it('are greyed out without an Image set package', () => {
+      renderLibrary();
+      expect(screen.getByRole('tab', { name: /Images/ })).toBeDisabled();
+      expect(screen.getByRole('tab', { name: /Maps/ })).toBeDisabled();
+    });
+
+    it("list the word's and the passage's images, and open one in Details", async () => {
+      const groups: ImageGroups = {
+        ...NO_IMAGES,
+        word: [imageSummary('WEB-0100_dove', 'Dove')],
+        verse: [imageSummary('WEB-0200_raven', 'Raven')],
+        book: Array.from({ length: 6 }, (_, index) =>
+          imageSummary(`WEB-03${index}`, `Bird ${index}`),
+        ),
+      };
+      const { props } = renderLibrary({
+        imageSetInfo: IMAGE_SET,
+        languages: ['es', 'en'],
+        getImageGroups: vi.fn(async ({ kind }) => (kind === 'images' ? groups : NO_IMAGES)),
+      });
+      await waitFor(() =>
+        expect(screen.getByRole('tab', { name: /Images/ })).toHaveTextContent('2'),
+      );
+      await waitFor(() =>
+        expect(props.getImageGroups).toHaveBeenCalledWith({
+          kind: 'images',
+          book: 'GEN',
+          chapter: 2,
+          verse: 24,
+          languages: ['es', 'en'],
+          entry: { lexicon: 'SDBH', entryId: HOUSE.entryId },
+        }),
+      );
+      openTab(/Images/);
+
+      const word = await screen.findByRole('region', { name: 'This word' });
+      const book = screen.getByRole('region', { name: 'This book' });
+      expect(within(book).getAllByRole('listitem')).toHaveLength(5);
+      expect(screen.getByRole('button', { name: 'Details' })).toBeDisabled();
+
+      fireEvent.click(within(word).getByRole('button', { name: /Dove/ }));
+      expect(
+        await screen.findByRole('heading', { name: 'Image WEB-0100_dove' }),
+      ).toBeInTheDocument();
+      expect(props.getImageDetails).toHaveBeenCalledWith('WEB-0100_dove', ['es', 'en']);
+      expect(screen.getByText('CC0, Pixabay')).toBeInTheDocument();
+      expect(screen.getByText('περιστερά')).toBeInTheDocument();
+
+      // Two words of one verse make one link; a range shows its ends
+      expect(screen.getAllByRole('button', { name: 'Genesis 8:8' })).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Genesis 8:10–11' }));
+      expect(props.onSelectOccurrence).toHaveBeenCalledWith({
+        book: 'GEN',
+        chapterNum: 8,
+        verseNum: 10,
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByRole('region', { name: 'This word' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+      expect(
+        await screen.findByRole('heading', { name: 'Image WEB-0100_dove' }),
+      ).toBeInTheDocument();
+    });
+
+    it('shows a placeholder with the copyright when the picture cannot be loaded', async () => {
+      renderLibrary({
+        imageSetInfo: IMAGE_SET,
+        getImageGroups: vi.fn(async () => ({
+          ...NO_IMAGES,
+          verse: [imageSummary('WEB-0100_dove', 'Dove')],
+        })),
+      });
+      openTab(/Images/);
+      fireEvent.click(await screen.findByRole('button', { name: /Dove/ }));
+      const picture = await screen.findByRole('img', { name: 'Image WEB-0100_dove' });
+      fireEvent.error(picture);
+      const placeholder = screen.getByRole('img', { name: 'Image WEB-0100_dove' });
+      expect(placeholder.tagName).toBe('DIV');
+      expect(placeholder).toHaveTextContent('This image is not available yet.');
+      expect(placeholder).toHaveStyle({ aspectRatio: '1200 / 800' });
+      expect(screen.getByText('CC0, Pixabay')).toBeInTheDocument();
+    });
+
+    it("keep the Maps tab's own groups and say when no map is linked", async () => {
+      const { props } = renderLibrary({ imageSetInfo: IMAGE_SET });
+      openTab(/Maps/);
+      expect(
+        await screen.findByText('No maps are linked to Genesis 2:24, its chapter or its book.'),
+      ).toBeInTheDocument();
+      expect(props.getImageGroups).toHaveBeenCalledWith(expect.objectContaining({ kind: 'maps' }));
+    });
+
+    it('says when an image cannot be found', async () => {
+      renderLibrary({
+        imageSetInfo: IMAGE_SET,
+        getImageGroups: vi.fn(async () => ({ ...NO_IMAGES, verse: [imageSummary('X-1', 'Gone')] })),
+        getImageDetails: vi.fn(async () => undefined),
+      });
+      openTab(/Images/);
+      fireEvent.click(await screen.findByRole('button', { name: /Gone/ }));
+      expect(await screen.findByText('This image could not be found.')).toBeInTheDocument();
     });
   });
 });

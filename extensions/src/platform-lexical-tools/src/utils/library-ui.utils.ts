@@ -82,6 +82,14 @@ const LIBRARY_STRING_NAMES = [
   'encyclopedia_pickArticle',
   'encyclopedia_articleNotFound',
   'encyclopedia_imageUnavailable',
+  'images_noPackage',
+  'images_nothingLinked',
+  'maps_nothingLinked',
+  'images_pickImage',
+  'images_imageNotFound',
+  'images_subject',
+  'images_keywords',
+  'images_references',
 ] as const;
 
 export type LibraryStringName = (typeof LIBRARY_STRING_NAMES)[number];
