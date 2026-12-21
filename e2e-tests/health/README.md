@@ -11,7 +11,7 @@ breaks afterwards hides behind it. So this tooling follows each test on its own.
 
 ## Terms
 
-The words used here, on the board, in the Discord message and in "Working with E2E tests" in
+The words used here, on the board, in the Discord message and in "Working with E2E Tests" in
 `.context/standards/Testing-Guide.md`:
 
 - **Nightly run**: the run of `.github/workflows/e2e-nightly.yml` that CI starts every night on
@@ -143,12 +143,13 @@ The `data_branch` input accepts only `e2e-health-data` (the default, and the rea
 starting with `e2e-health-scratch-` followed by letters, digits, `.`, `_` and `-` only (no `/`, so a
 branch name such as `pt-1234/my-change` cannot be pasted in as it is); any other name stops the run
 before it reads or writes anything.
+
 A run started by hand from any branch other than `main` must name a scratch branch: it runs that
 branch's unmerged code, so it is refused when it would publish to the real board. A run on a
-scratch branch posts nothing to Discord. It starts from that branch's own history, which
-is empty the first time, and a second run with the same run id finds the run already recorded and
-rebuilds nothing: use a new scratch name, or leave `run_id` empty to rebuild the board from the
-history as it is. Delete the scratch branch once your pull request has merged.
+scratch branch posts nothing to Discord. It starts from that branch's own history, which is empty
+the first time, and a second run with the same run id finds the run already recorded and rebuilds
+nothing: use a new scratch name, or leave `run_id` empty to rebuild the board from the history as
+it is. Delete the scratch branch once your pull request has merged.
 
 ## Running it on your machine
 

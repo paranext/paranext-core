@@ -38,9 +38,9 @@ on:
       data_branch:
         description:
           'Branch to publish to: e2e-health-data (the real board), or a name starting with
-          e2e-health-scratch- to try a change without touching the board. Any other value than
-          e2e-health-data posts nothing to Discord. A run started from a branch other than the
-          default one must name a scratch branch.'
+          e2e-health-scratch- to try a change without touching the board. A scratch branch posts
+          nothing to Discord; any other name is refused. A run started from a branch other than
+          the default one must name a scratch branch.'
         type: string
         required: false
         default: e2e-health-data
@@ -54,7 +54,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # A scheduled run has no inputs, and so publishes to the real board
+  # A run started by "E2E nightly" has no inputs, and so publishes to the real board
   DATA_BRANCH: ${{ inputs.data_branch || 'e2e-health-data' }}
 
 jobs:
@@ -362,7 +362,12 @@ jobs:
       # would announce the same failures again), and only when the run calls for action, so a quiet
       # night shows this step as skipped
       - name: Post the summary to Discord
-        if: ${{ env.HAS_WEBHOOK == 'true' && needs.data-branch.outputs.is-board == 'true' && needs.analyze.outputs.recorded == 'true' && needs.analyze.outputs.has-digest == 'true' && steps.download.outcome == 'success' }}
+        if: >-
+          env.HAS_WEBHOOK == 'true' &&
+          needs.data-branch.outputs.is-board == 'true' &&
+          needs.analyze.outputs.recorded == 'true' &&
+          needs.analyze.outputs.has-digest == 'true' &&
+          steps.download.outcome == 'success'
         env:
           DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
         run: |

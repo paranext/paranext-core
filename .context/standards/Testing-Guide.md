@@ -1515,7 +1515,7 @@ they do not depend on the machine's Paratext registration.
 | Timeout               | Operation takes too long        | Increase timeout or add waits       |
 | Fixture issue         | Wrong fixture for test type     | Switch to correct fixture           |
 
-### Working with E2E tests
+### Working with E2E Tests
 
 E2E tests are part of building a feature, not a separate activity. Four moments, each with
 someone who acts on a red result. The words used here (nightly run, core set, suspect, flaky,
@@ -1543,22 +1543,20 @@ The rules that go with it:
 - **A switched-off test says why.** `test.fixme` and `test.fail` mean the test or the product is
   broken, and their reason names a Jira ticket. `test.skip` is only for a test that cannot run in
   this environment (no registration on the runner, say), and needs a reason but no ticket.
-  Switched-off tests are looked at again during each cooldown: the period between two build cycles
-  (the weeks in which the team builds features), when the team fixes and tidies rather than
-  building features.
+  Switched-off tests are looked at again during each cooldown.
 - **A bug fix comes with the lowest-level test that reproduces the bug.**
 - **E2E tests are part of a feature's scope.** When time runs short in a build cycle, cut scope
   rather than leave the tests for cooldown.
 - **Cooldown is when failing, flaky and switched-off tests get fixed**: those still left by then. A
   test you broke does not wait for cooldown; it is yours to fix straight away.
 - **When no change stands out as the cause of a failure**, the bug-fix developer picks it up, or
-  finds someone who will. Each build cycle has one developer who works on bug fixes, and it is
-  someone else every cycle. The author of a suspect change always comes first.
+  finds someone who will. The author of a suspect change always comes first.
 - **When the "E2E core" check is red on every pull request at once**, the failing test is fixed,
-  or switched off with `test.fixme` naming a Jira ticket, the same working day: by whoever made the breaking change,
-  otherwise by the bug-fix developer. This can happen without any change in this repository, for
-  example when the Scripture editor package changes: CI builds it from the `platform-yalc` branch
-  of the `scripture-editors` repository (see `dev-packages.json`), which keeps moving.
+  or switched off with `test.fixme` naming a Jira ticket, the same working day: by whoever made
+  the breaking change, otherwise by the bug-fix developer. This can happen without any change in
+  this repository, for example when the Scripture editor package changes: CI builds it from the
+  `platform-yalc` branch of the `scripture-editors` repository (see `dev-packages.json`), which
+  keeps moving.
 
 ---
 

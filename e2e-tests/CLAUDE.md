@@ -187,7 +187,7 @@ one of these.
   spec, split over eight runners. GitHub runs the schedule only on `main`. A test that turns red in
   the nightly run belongs to the author of the change that broke it, who fixes it; when no change
   stands out, the bug-fix developer picks it up or finds someone who will (see "Working with E2E
-  tests" in `.context/standards/Testing-Guide.md`). A run started by hand on a feature branch
+  Tests" in `.context/standards/Testing-Guide.md`). A run started by hand on a feature branch
   belongs to that branch's owner. GitHub e-mails a failed scheduled run only to whoever last changed
   its schedule line, so check the Actions tab, or the Discord message the health workflow posts
   when there is something to act on.
