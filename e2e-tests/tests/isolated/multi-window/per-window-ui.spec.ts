@@ -50,7 +50,6 @@ import {
   SAMPLE_WEB_PROJECT_ID,
   sendPapiRequestOnce,
   waitForAppReady,
-  waitForProjectMetadata,
   waitForPapiMethodRegistered,
 } from '../../../fixtures/helpers';
 import { openScriptureEditorForProject } from '../../../fixtures/scripture-editor-helpers';
@@ -343,12 +342,6 @@ test.describe('per-window UI isolation', () => {
 
     // ── Navigation target follows only the OWN window's tabs ───────────────────────────────────
     // Open an editor in window 1 (the generic web-view command routes to the focused window).
-    await waitForProjectMetadata(
-      (project) => project.id?.toLowerCase() === SAMPLE_WEB_PROJECT_ID,
-      'the bundled sample WEB project',
-      WEBSOCKET_PORT,
-      60_000,
-    );
     await focusWindowAndWaitForRouting(electronApp, window1Id);
     const editorId1 = await openScriptureEditorForProject(mainPage, SAMPLE_WEB_PROJECT_ID);
     // Placement proof: the new editor's iframe attached in window 1 (the helper waits for it
@@ -548,12 +541,6 @@ test.describe('per-window UI isolation', () => {
     // Proves window 2's initial loadLayout finished, which is why the editor open below can skip
     // its own guard for that race (see the test above).
     await expectWindowDockHasOnlyHomeTab(page2);
-    await waitForProjectMetadata(
-      (project) => project.id?.toLowerCase() === SAMPLE_WEB_PROJECT_ID,
-      'the bundled sample WEB project',
-      WEBSOCKET_PORT,
-      60_000,
-    );
     await focusWindowAndWaitForRouting(electronApp, window2Id);
     const editorId2 = await openScriptureEditorForProject(page2, SAMPLE_WEB_PROJECT_ID, {
       skipInitialLayoutGuard: true,

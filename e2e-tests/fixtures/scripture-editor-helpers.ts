@@ -441,9 +441,10 @@ export async function prepareEmptySampleBook(
  * existing in a window's document can only mean placement put it there.
  *
  * Mirrors `openCommentList` in `comment-test-helpers.ts`, including its loadLayout-race guard and
- * retry loop; see that helper for the full explanation of the race. The 60s per-request timeout
- * also follows `openCommentList`: under the simple-mode layout (five auto-loading webviews) a cold
- * xvfb startup makes the command response slow enough that a 30s timeout flakes.
+ * retry loop (the project-lookup wait is this helper's own); see that helper for the full
+ * explanation of the race. The 60s per-request timeout also follows `openCommentList`: under the
+ * simple-mode layout (five auto-loading webviews) a cold xvfb startup makes the command response
+ * slow enough that a 30s timeout flakes.
  *
  * @param page The window the editor's iframe is expected to attach in
  * @param commandName The PAPI command that opens the editor, without the `command:` prefix
@@ -475,7 +476,10 @@ async function openEditorViaCommand(
   );
   // The command answers "No project found" (an error, which the retry loop below does not retry)
   // until project lookup knows the project, and a project created just before launch can still be
-  // registering when the command itself is already up.
+  // registering when the command itself is already up. This waits for the project id alone, not for
+  // a particular project interface: enough for the Paratext projects these helpers open, which
+  // support `platform.base` as soon as lookup reports them. A project registered without that
+  // interface would still get the unretried error.
   const normalizedProjectId = projectId.toLowerCase();
   await waitForProjectMetadata(
     (project) => project.id?.toLowerCase() === normalizedProjectId,
