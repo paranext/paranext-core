@@ -3,17 +3,28 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createTargetShardResolver,
   createTargetWindowShardResolver,
+  getShardAnnouncementTimeoutForWindow,
+  resolveShardForNamedWindow,
   resolveShardForWindow,
+  WINDOW_START_TIMEOUT_MS,
 } from '@main/services/target-shard-resolver.util';
 import type { ServiceShardIndex } from '@main/services/service-shard-index';
 
 const mocks = vi.hoisted(() => ({
   getTargetWindowId: vi.fn(),
+  isWindowReady: vi.fn<(windowId: string) => boolean>(),
+  isWindowClosing: vi.fn<(windowId: string) => boolean>(),
+  isWindowAbandoned: vi.fn<(windowId: string) => boolean>(),
+  isWindowTracked: vi.fn<(windowId: string) => boolean>(),
   loggerWarn: vi.fn(),
 }));
 
 vi.mock('@main/services/window-state.service', () => ({
   getTargetWindowId: mocks.getTargetWindowId,
+  isWindowReady: mocks.isWindowReady,
+  isWindowClosing: mocks.isWindowClosing,
+  isWindowAbandoned: mocks.isWindowAbandoned,
+  isWindowTracked: mocks.isWindowTracked,
 }));
 vi.mock('@shared/services/logger.service', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: mocks.loggerWarn, error: vi.fn() },
@@ -302,6 +313,118 @@ describe('resolveShardForWindow', () => {
       announceShard('5');
 
       await expect(resolving).rejects.toThrow('is not available');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('getShardAnnouncementTimeoutForWindow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('gives a window that is not answering right now its whole renderer start', () => {
+    // Never started and reloading after a crash look the same here, and need the same wait
+    mocks.isWindowReady.mockReturnValue(false);
+
+    expect(getShardAnnouncementTimeoutForWindow('3')).toBe(WINDOW_START_TIMEOUT_MS);
+  });
+
+  test('gives a window that is answering only the short wait', () => {
+    mocks.isWindowReady.mockReturnValue(true);
+
+    expect(getShardAnnouncementTimeoutForWindow('3')).toBeLessThan(WINDOW_START_TIMEOUT_MS);
+  });
+});
+
+describe('resolveShardForNamedWindow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.isWindowReady.mockReturnValue(true);
+    mocks.isWindowClosing.mockReturnValue(false);
+    mocks.isWindowAbandoned.mockReturnValue(false);
+    mocks.isWindowTracked.mockReturnValue(true);
+  });
+
+  test("answers with the named window's shard when nothing stands in the way", async () => {
+    const index = shardIndex(['3'], async (windowId) => ({ servedBy: windowId }));
+
+    await expect(
+      resolveShardForNamedWindow('TestService', index, '3', 'Cannot do it in window 3'),
+    ).resolves.toEqual({ servedBy: '3' });
+  });
+
+  test.each([
+    ['is closing', () => mocks.isWindowClosing.mockReturnValue(true), 'that window is closing.'],
+    ['has closed', () => mocks.isWindowTracked.mockReturnValue(false), 'that window has closed.'],
+    [
+      'was given up on',
+      () => mocks.isWindowAbandoned.mockReturnValue(true),
+      'that window stopped working and was given up on.',
+    ],
+  ])('refuses a window that %s before asking for its shard', async (_state, arrange, reason) => {
+    arrange();
+    const index = shardIndex(['3'], async (windowId) => ({ servedBy: windowId }));
+
+    await expect(
+      resolveShardForNamedWindow('TestService', index, '3', 'Cannot do it in window 3'),
+    ).rejects.toThrow(`Cannot do it in window 3: ${reason}`);
+    expect(index.getShard).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['its close is decided', () => mocks.isWindowClosing.mockReturnValue(true), 'is closing'],
+    ['it goes away', () => mocks.isWindowTracked.mockReturnValue(false), 'has closed'],
+  ])('refuses a window when %s while it is starting', async (_event, arrange, reason) => {
+    vi.useFakeTimers();
+    try {
+      mocks.isWindowReady.mockReturnValue(false);
+      const { index, announceShard } = shardIndexAwaitingAnnouncement(async (windowId) => ({
+        servedBy: windowId,
+      }));
+
+      const resolving = resolveShardForNamedWindow(
+        'TestService',
+        index,
+        '3',
+        'Cannot do it in window 3',
+      );
+      resolving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      arrange();
+      announceShard('3');
+
+      await expect(resolving).rejects.toThrow(`Cannot do it in window 3: that window ${reason}.`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('does not refuse a window marked given up on once it has announced its shard', async () => {
+    // A page is running in it after all: the mark is cleared only by a different service's
+    // registration, which may simply not have landed yet
+    vi.useFakeTimers();
+    try {
+      mocks.isWindowReady.mockReturnValue(false);
+      const { index, announceShard } = shardIndexAwaitingAnnouncement(async (windowId) => ({
+        servedBy: windowId,
+      }));
+
+      const resolving = resolveShardForNamedWindow(
+        'TestService',
+        index,
+        '3',
+        'Cannot do it in window 3',
+      );
+      resolving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      mocks.isWindowAbandoned.mockReturnValue(true);
+      announceShard('3');
+
+      await expect(resolving).resolves.toEqual({ servedBy: '3' });
     } finally {
       vi.useRealTimers();
     }

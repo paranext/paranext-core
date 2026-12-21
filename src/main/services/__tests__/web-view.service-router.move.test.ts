@@ -218,6 +218,7 @@ describe('moveWebView', () => {
     mocks.isWindowClosing.mockReturnValue(false);
     mocks.wasWindowEverReady.mockReturnValue(true);
     mocks.isWindowAbandoned.mockReturnValue(false);
+    mocks.isWindowTracked.mockReturnValue(true);
     mocks.getFocusedWindowId.mockReturnValue('1');
     mocks.settingsGet.mockResolvedValue('power');
   });
@@ -368,6 +369,8 @@ describe('moveWebView', () => {
       const owner = windowShard(['view-1']);
       const target = windowShard([]);
       withWindows({ 2: owner });
+      // Window 3 is open but has announced no shard yet
+      mocks.isWindowTracked.mockImplementation((windowId: string) => ['2', '3'].includes(windowId));
       mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '3');
 
       const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
@@ -398,6 +401,8 @@ describe('moveWebView', () => {
       const owner = windowShard(['view-1']);
       const target = windowShard([]);
       withWindows({ 2: owner });
+      // Window 3 is open but has announced no shard yet
+      mocks.isWindowTracked.mockImplementation((windowId: string) => ['2', '3'].includes(windowId));
       mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '3');
       mocks.wasWindowEverReady.mockReturnValue(true);
 
@@ -419,6 +424,63 @@ describe('moveWebView', () => {
     }
   });
 
+  test('a target whose close is decided during its start-up wait fails the move before anything closes', async () => {
+    // The wait can last a window's whole renderer start, and a closing window still registers
+    // before it goes — so the target is checked again once its shard is in hand
+    vi.useFakeTimers();
+    try {
+      const owner = windowShard(['view-1']);
+      const target = windowShard([]);
+      withWindows({ 2: owner });
+      // Window 3 is open but has announced no shard yet
+      mocks.isWindowTracked.mockImplementation((windowId: string) => ['2', '3'].includes(windowId));
+      mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '3');
+
+      const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
+      moving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      mocks.isWindowClosing.mockImplementation((windowId: string) => windowId === '3');
+      withWindows({ 2: owner, 3: target });
+      await vi.runAllTimersAsync();
+
+      await expect(moving).rejects.toThrow(/that window is closing/);
+      expect(owner.captureAndCloseWebView).not.toHaveBeenCalled();
+      expect(target.adoptWebView).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a target that goes away during its start-up wait fails the move before anything closes', async () => {
+    // A close that completes clears the closing mark along with the window, so the target being
+    // gone has to be asked separately
+    vi.useFakeTimers();
+    try {
+      const owner = windowShard(['view-1']);
+      const target = windowShard([]);
+      withWindows({ 2: owner });
+      // Window 3 is open but has announced no shard yet
+      mocks.isWindowTracked.mockImplementation((windowId: string) => ['2', '3'].includes(windowId));
+      mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '3');
+
+      const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
+      moving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      withWindows({ 2: owner, 3: target });
+      // The window announced its shard on its way out, and is gone by the time the move looks again
+      mocks.isWindowTracked.mockImplementation((windowId: string) => windowId !== '3');
+      await vi.runAllTimersAsync();
+
+      await expect(moving).rejects.toThrow(/that window has closed/);
+      expect(owner.captureAndCloseWebView).not.toHaveBeenCalled();
+      expect(target.adoptWebView).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('a move into a window that is answering keeps the short wait for its shard', async () => {
     // A window that was serving requests only has registration skew to wait out, so a shard that
     // has not come within that window is reported rather than waited on
@@ -427,6 +489,8 @@ describe('moveWebView', () => {
       const owner = windowShard(['view-1']);
       const target = windowShard([]);
       withWindows({ 2: owner });
+      // Window 3 is open but has announced no shard yet
+      mocks.isWindowTracked.mockImplementation((windowId: string) => ['2', '3'].includes(windowId));
 
       const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
       moving.catch(() => undefined);

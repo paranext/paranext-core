@@ -25,13 +25,12 @@ import {
   getUnreachableWindowIds,
   isApplicationFocused,
   isWindowClosing,
-  isWindowAbandoned,
   isWindowTracked,
   wasWindowEverReady,
 } from '@main/services/window-state.service';
 import { assertCommandRoutingMatchesDocs } from '@main/services/owner-routed-command.util';
 import {
-  getShardAnnouncementTimeoutForWindow,
+  resolveShardForNamedWindow,
   resolveShardForWindow,
 } from '@main/services/target-shard-resolver.util';
 import {
@@ -510,8 +509,8 @@ async function resolveContentZoomShard(
   }
   // The short default wait, not a window's whole start: the focused window has not started only
   // when the macOS View menu sends a zoom chord into a window that has just opened. Such a window
-  // shows nothing to zoom yet, and applying the press up to 20 seconds later would zoom a pane the
-  // user never saw.
+  // shows nothing to zoom yet, and applying the press up to {@link WINDOW_START_TIMEOUT_MS} later
+  // would zoom a pane the user never saw.
   const shard = await resolveShardForWindow(
     NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
     webViewShards,
@@ -690,38 +689,19 @@ async function openWebView(
   // A named window outranks placement inference: the caller said where. It never outranks
   // `existingId` reuse above — an existing view stays wherever it lives.
   if (options?.targetWindowId !== undefined) {
-    // Existence was already checked above, before the reuse search could return past it. What is
-    // checked here instead is decided late on purpose: a window whose close is decided while this
-    // open is in flight is only a problem for the path that is about to use it. It is checked
-    // again once the window's shard is resolved, because that wait can take a window's whole
-    // renderer start, long enough for its close to be decided in the meantime.
-    //
-    // A window whose close has been decided is a stale target the caller cannot know about — same
-    // rule the move commands apply: opening into it would report success and then lose the web
-    // view when the close lands
-    if (isWindowClosing(options.targetWindowId))
-      throw new Error(
-        `Cannot open ${webViewType} in window ${options.targetWindowId}: that window is closing.`,
-      );
-    // A window that was given up on will never register anything, so waiting for it only delays
-    // the same failure
-    if (isWindowAbandoned(options.targetWindowId))
-      throw new Error(
-        `Cannot open ${webViewType} in window ${options.targetWindowId}: that window stopped working and was given up on.`,
-      );
-
-    // A named window that has not finished starting is given its renderer's whole start to
-    // register, the same as a window created for an open
-    const shard = await resolveShardForWindow(
+    // Existence was already checked above, before the reuse search could return past it; it is
+    // asked again here because the reuse search can take long enough for the window to go. Whether
+    // the window is closing is decided late on purpose: a window whose close is decided while this
+    // open is in flight is only a problem for the path that is about to use it — opening into it
+    // would report success and then lose the web view when the close lands, the same rule the move
+    // commands apply. A named window that has not finished starting is given its renderer's whole
+    // start to register, the same as a window created for an open, and is checked again after it.
+    const shard = await resolveShardForNamedWindow(
       NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
       webViewShards,
       options.targetWindowId,
-      getShardAnnouncementTimeoutForWindow(options.targetWindowId),
+      `Cannot open ${webViewType} in window ${options.targetWindowId}`,
     );
-    if (isWindowClosing(options.targetWindowId))
-      throw new Error(
-        `Cannot open ${webViewType} in window ${options.targetWindowId}: that window is closing.`,
-      );
     return shard.openWebView(
       webViewType,
       effectiveLayout,

@@ -11,16 +11,12 @@ import {
   focusWindow,
   isApplicationFocused,
   isWindowClosing,
-  isWindowAbandoned,
 } from '@main/services/window-state.service';
 import {
   forgetWindowWithholding,
   shouldContentAvoidDocumentFocus,
 } from '@main/window-activation.util';
-import {
-  getShardAnnouncementTimeoutForWindow,
-  resolveShardForWindow,
-} from '@main/services/target-shard-resolver.util';
+import { resolveShardForNamedWindow } from '@main/services/target-shard-resolver.util';
 import { SavedWebViewDefinition, WebViewId } from '@shared/models/web-view.model';
 import {
   describeWebViewMoveFailure,
@@ -318,26 +314,14 @@ async function moveCapturedWebView(
   } else {
     // The web view is already there; closing and reopening it would be churn for nothing
     if (target.windowId === owner.windowId) return webViewId;
-    // A window whose close has been decided is a stale target the caller cannot know about:
-    // adopting into it would report success and then lose the view when the close lands
-    if (isWindowClosing(target.windowId))
-      throw new Error(
-        `Cannot move webview ${webViewId} to window ${target.windowId}: that window is closing.`,
-      );
-    // A window that was given up on will never register anything, so waiting for it only delays
-    // the same failure
-    if (isWindowAbandoned(target.windowId))
-      throw new Error(
-        `Cannot move webview ${webViewId} to window ${target.windowId}: that window stopped working and was given up on.`,
-      );
-    // Resolved before anything closes: an unknown target must fail the move with the web view
-    // untouched. A target that has not finished starting (the tab menu lists every open window) is
-    // given its renderer's whole start to register.
-    const shard = await resolveShardForWindow(
+    // Resolved before anything closes: a target that is closing, gone, given up on or unknown must
+    // fail the move with the web view untouched. A target that has not finished starting (the tab
+    // menu lists every open window) is given its renderer's whole start to register.
+    const shard = await resolveShardForNamedWindow(
       NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
       webViewShards,
       target.windowId,
-      getShardAnnouncementTimeoutForWindow(target.windowId),
+      `Cannot move webview ${webViewId} to window ${target.windowId}`,
     );
     targetShard = shard;
     destinationWindowId = target.windowId;
@@ -409,9 +393,9 @@ async function moveCapturedWebView(
   addMoveInFlight(moveInFlight);
   try {
     try {
-      // Read again at the last moment: the capture above closed the source tab, and everything
-      // between the target check at the top of this move and here has been cross-process work the
-      // target's close could have been decided during. Throwing hands the web view to the recovery
+      // Read again at the last moment: the capture above closed the source tab, and the target's
+      // close could have been decided during that cross-process capture, after the target was last
+      // checked at the end of its start-up wait. Throwing hands the web view to the recovery
       // below rather than into a window that is about to take it away.
       if (target.kind === 'window' && isWindowClosing(target.windowId))
         throw new Error(

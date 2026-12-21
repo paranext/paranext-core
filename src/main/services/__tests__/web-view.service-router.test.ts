@@ -214,6 +214,7 @@ describe('web view service router', () => {
     mocks.wasWindowEverReady.mockReturnValue(true);
     mocks.isWindowClosing.mockReturnValue(false);
     mocks.isWindowAbandoned.mockReturnValue(false);
+    mocks.isWindowTracked.mockReturnValue(true);
     mocks.getFocusedWindowId.mockReturnValue('1');
     mocks.isApplicationFocused.mockReturnValue(true);
     mocks.settingsGet.mockResolvedValue('power');
@@ -1190,6 +1191,37 @@ describe('web view service router', () => {
 
         await expect(opening).rejects.toThrow(/that window is closing/);
         expect(named.openWebView).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('does not open into a named window that goes away while it is still starting', async () => {
+      // A close that completes clears the closing mark along with the window, so the window being
+      // gone has to be asked separately
+      vi.useFakeTimers();
+      try {
+        const focused = windowShard([]);
+        const named = windowShard([]);
+        withWindows({ 1: focused });
+        mocks.isWindowTracked.mockImplementation((windowId: string) =>
+          ['1', '2'].includes(windowId),
+        );
+        mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
+        const router = await getRouter();
+
+        const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
+        opening.catch(() => undefined);
+
+        await vi.advanceTimersByTimeAsync(12_000);
+        withWindows({ 1: focused, 2: named });
+        // The window announced its shard on its way out, and is gone by the time the open looks again
+        mocks.isWindowTracked.mockImplementation((windowId: string) => windowId === '1');
+        await vi.runAllTimersAsync();
+
+        await expect(opening).rejects.toThrow(/that window has closed/);
+        expect(named.openWebView).not.toHaveBeenCalled();
+        expect(focused.openWebView).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
       }

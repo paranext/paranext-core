@@ -7,7 +7,13 @@
  */
 
 import { ServiceShardIndex } from '@main/services/service-shard-index';
-import { getTargetWindowId, isWindowReady } from '@main/services/window-state.service';
+import {
+  getTargetWindowId,
+  isWindowAbandoned,
+  isWindowClosing,
+  isWindowReady,
+  isWindowTracked,
+} from '@main/services/window-state.service';
 import { logger } from '@shared/services/logger.service';
 import { Unsubscriber } from 'platform-bible-utils';
 
@@ -171,6 +177,66 @@ export async function resolveShardForWindow<T>(
   } finally {
     shardAnnouncement?.stopWatching();
   }
+}
+
+/**
+ * Why a window a caller named cannot take new content right now, or `undefined` when it can.
+ *
+ * @param windowId The window the caller named
+ * @param isAbandonmentRelevant Whether a window that was given up on counts. Only before the wait:
+ *   a window that announced its shard has a page running, and the mark is cleared by a different
+ *   shard's registration, so asking afterwards could refuse a window that is coming back.
+ */
+function getNamedWindowRefusalReason(
+  windowId: string,
+  isAbandonmentRelevant: boolean,
+): string | undefined {
+  // A window whose close has been decided is a stale target the caller cannot know about: content
+  // put into it would be reported as delivered and then lost when the close lands
+  if (isWindowClosing(windowId)) return 'that window is closing';
+  // A close that has completed clears the closing mark along with the window, so it is asked apart
+  if (!isWindowTracked(windowId)) return 'that window has closed';
+  // A window that was given up on will never register anything, so waiting for it only delays the
+  // same failure
+  if (isAbandonmentRelevant && isWindowAbandoned(windowId))
+    return 'that window stopped working and was given up on';
+  return undefined;
+}
+
+/**
+ * Resolve the shard of a window a caller named, for putting content into it: refuse a window that
+ * cannot take it, wait for one still starting (see {@link getShardAnnouncementTimeoutForWindow}),
+ * and refuse it again if its close was decided, or it went away, during that wait.
+ *
+ * The check after the wait holds only at the instant it runs. A caller that does further
+ * cross-process work before using the shard has to check the window again just before it does.
+ *
+ * @param serviceName Name the service is known by, for the errors this raises
+ * @param shardIndex The router's index of the service's shards
+ * @param windowId The window the caller named
+ * @param refusal How the caller's refusal message starts, for example `Cannot open X in window 2`;
+ *   the reason is appended after a colon
+ * @throws When the window cannot take content, or its shard is not available in time
+ */
+export async function resolveShardForNamedWindow<T>(
+  serviceName: string,
+  shardIndex: ServiceShardIndex<T>,
+  windowId: string,
+  refusal: string,
+): Promise<T> {
+  const reasonBefore = getNamedWindowRefusalReason(windowId, true);
+  if (reasonBefore) throw new Error(`${refusal}: ${reasonBefore}.`);
+
+  const shard = await resolveShardForWindow(
+    serviceName,
+    shardIndex,
+    windowId,
+    getShardAnnouncementTimeoutForWindow(windowId),
+  );
+
+  const reasonAfter = getNamedWindowRefusalReason(windowId, false);
+  if (reasonAfter) throw new Error(`${refusal}: ${reasonAfter}.`);
+  return shard;
 }
 
 /**
