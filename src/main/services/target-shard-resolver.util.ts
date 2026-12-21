@@ -54,10 +54,11 @@ export const WINDOW_START_TIMEOUT_MS = 20000;
  * renderer died, since a reload loads the bundle and reconnects exactly as a first start does. One
  * that is answering only has registration skew to wait out, the default.
  *
- * The long bound is not proof the window is coming. A window whose reload fails, or that is given
- * up on or closed during the wait, gets the same error as before, only later: nothing ends the wait
- * early for it. And a crashed page's shard can still be listed in the index until it is evicted; a
- * call in that gap is resolved against the listed shard without any wait, whatever this returns.
+ * The long bound is not proof the window is coming. Nothing ends the wait early for a window whose
+ * reload fails, or that is given up on or closed during it: the caller gets the usual "not
+ * available" error once the whole bound has run out. And a crashed page's shard can still be listed
+ * in the index until it is evicted; a call in that gap is resolved against the listed shard without
+ * any wait, whatever this returns.
  *
  * @param windowId The window the caller named
  */
