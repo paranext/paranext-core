@@ -239,6 +239,20 @@ describe('buildLaunchEnv', () => {
     expect(buildLaunchEnv({}, '/tmp/profile').PT_ALLOW_LARGER_THAN_SCREEN).toBe('true');
   });
 
+  it('leaves the larger-than-screen window to a shell that turns it off', () => {
+    expect(
+      buildLaunchEnv({ PT_ALLOW_LARGER_THAN_SCREEN: 'false' }, '/tmp/profile')
+        .PT_ALLOW_LARGER_THAN_SCREEN,
+    ).toBe('false');
+  });
+
+  it('lets envOverrides allow a larger-than-screen window over the shell value', () => {
+    const env = buildLaunchEnv({ PT_ALLOW_LARGER_THAN_SCREEN: 'false' }, '/tmp/profile', {
+      envOverrides: { PT_ALLOW_LARGER_THAN_SCREEN: 'true' },
+    });
+    expect(env.PT_ALLOW_LARGER_THAN_SCREEN).toBe('true');
+  });
+
   it('pins the test defaults over the shell', () => {
     const env = buildLaunchEnv(
       { NODE_ENV: 'production', PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'false' },

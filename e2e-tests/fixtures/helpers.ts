@@ -1068,9 +1068,10 @@ export async function launchElectronApp(
 
 /**
  * The environment an Electron app launches with: the shell's variables (`childEnv`), then the
- * pinned test defaults, then the caller's `envOverrides`, which win over everything. One default
- * yields to the shell: `PT_NO_DEVTOOLS` is `'true'` only when `childEnv` does not set it, so a
- * developer can still open DevTools while debugging.
+ * pinned test defaults, then the caller's `envOverrides`, which win over everything. Two defaults
+ * yield to the shell, each `'true'` only when `childEnv` does not set it: `PT_NO_DEVTOOLS`, so a
+ * developer can still open DevTools while debugging, and `PT_ALLOW_LARGER_THAN_SCREEN`, so a
+ * developer can reproduce the window macOS gives an app started without it.
  *
  * @param childEnv The shell variables to start from, as {@link electronChildEnv} returns them
  * @param userDataDir The launch's user-data directory; `isolatedProjectRoot` places the project
@@ -1100,8 +1101,9 @@ export function buildLaunchEnv(
     PT_NO_DEVTOOLS: childEnv.PT_NO_DEVTOOLS ?? 'true',
     // macOS caps a window at the screen's work area, so on a laptop a 1920x1080 spec gets a
     // window about 1000px tall and fails its size precondition. Honored in src/main/main.ts; other
-    // platforms already allow it.
-    PT_ALLOW_LARGER_THAN_SCREEN: 'true',
+    // platforms already allow it. The shell value is honored, like PT_NO_DEVTOOLS above;
+    // `envOverrides` still wins.
+    PT_ALLOW_LARGER_THAN_SCREEN: childEnv.PT_ALLOW_LARGER_THAN_SCREEN ?? 'true',
     // An empty project root gets the sample WEB project the specs open by SAMPLE_WEB_PROJECT_ID
     PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'true',
     // Placing the project root inside userDataDir means the existing teardown rmSync cleans it up.

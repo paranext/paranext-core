@@ -960,7 +960,8 @@ async function main() {
       height: windowHeight,
       minWidth: WINDOW_MIN_WIDTH_PX,
       // macOS only (other platforms always allow it): automated runs set PT_ALLOW_LARGER_THAN_SCREEN
-      // so a window sized for a 1080px-tall layout is not cut down to a laptop screen's work area
+      // so a window sized for a 1080px-tall layout is not cut down to a laptop screen's work area.
+      // Not tied to --window-size: the E2E fixtures size the window with setSize after launch.
       enableLargerThanScreen: process.env.PT_ALLOW_LARGER_THAN_SCREEN === 'true',
       icon: getAssetPath('icon.png'),
       titleBarStyle: 'hidden',
