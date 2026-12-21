@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { patchedPackageNames } = require('../scripts/check-patches-applied.util');
 
 const rootPath = path.join(__dirname, '../..');
 const rootNodeModulesPath = path.join(rootPath, 'node_modules');
@@ -17,6 +18,17 @@ const patchFiles = fs
   .readdirSync(patchesPath)
   .filter((file: string) => file.endsWith('.patch'))
   .map((file: string) => path.join(patchesPath, file));
+
+// Rebuilding when a patch file changes is not enough on its own: the patch reaches `node_modules`
+// only when `npm install` applies it, and a dev build that runs in between caches the unpatched
+// module under the new patch file, where `name@version` validation then keeps it for good. So the
+// patched packages are snapshotted by content instead (`snapshot.unmanagedPaths`, which webpack
+// checks before `managedPaths`). Each folder ends with a separator so `rc-dock` does not also
+// match `rc-dock-extra`.
+const patchedPackagePaths = patchedPackageNames(patchFiles).map(
+  (packageName: string) =>
+    `${path.join(rootNodeModulesPath, ...packageName.split('/'))}${path.sep}`,
+);
 
 const srcPath = path.join(rootPath, 'src');
 const srcMainPath = path.join(srcPath, 'main');
@@ -65,5 +77,6 @@ const webpackPaths = {
   extensionsLibPath,
   patchesPath,
   patchFiles,
+  patchedPackagePaths,
 };
 export default webpackPaths;

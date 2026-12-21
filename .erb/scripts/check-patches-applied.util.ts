@@ -22,6 +22,19 @@ export function packageNameFromPatchFile(patchFile: string): string {
 }
 
 /**
+ * Each package the patch files target, once, in the order first seen. Stacked patches
+ * (`name+1.0.0+001+x.patch`, `…+002+y.patch`) name the same package.
+ *
+ * @param patchFiles Paths of patch files; only each file's name is read, so either separator works
+ */
+export function patchedPackageNames(patchFiles: string[]): string[] {
+  const names = patchFiles.map((patchFile) =>
+    packageNameFromPatchFile(patchFile.split(/[\\/]/).pop() ?? patchFile),
+  );
+  return [...new Set(names)];
+}
+
+/**
  * The folders, relative to the repository root, any of which being a symbolic link puts the
  * installed package beyond a link: `node_modules` itself, the `@scope` folder of a scoped package,
  * and the package folder.
