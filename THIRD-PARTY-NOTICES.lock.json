@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "96c8515e2f29d7f01869c3811680d71f577a236e771b45d2d6d65318d828743b",
+  "documentSha256": "5a414fd20473f5458748a49ad91c012bb33ef6a8a6a4a31506dd0f93d28481a6",
   "packages": [
     {
       "ecosystem": "npm",
@@ -738,7 +738,7 @@
     {
       "ecosystem": "npm",
       "name": "@tailwindcss/typography",
-      "version": "0.5.16",
+      "version": "0.5.20",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE",
@@ -1585,7 +1585,7 @@
     {
       "ecosystem": "npm",
       "name": "shadcn",
-      "version": "4.3.0",
+      "version": "4.24.1",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE.md",
