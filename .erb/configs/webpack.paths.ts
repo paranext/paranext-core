@@ -21,15 +21,23 @@ const patchFiles = fs
   .filter((file: string) => file.endsWith('.patch'))
   .map((file: string) => path.join(patchesPath, file));
 
+/**
+ * The folder of an installed package (`name` or `@scope/name`) as a `snapshot.unmanagedPaths`
+ * entry. It ends with a separator so `rc-dock` cannot match `rc-dock-extra`. webpack 5 appends one
+ * to string entries itself, so the explicit one only keeps that guarantee from depending on
+ * webpack.
+ */
+export function patchedPackageFolder(nodeModulesPath: string, packageName: string): string {
+  return `${path.join(nodeModulesPath, ...packageName.split('/'))}${path.sep}`;
+}
+
 // Rebuilding when a patch file changes is not enough on its own: the patch reaches `node_modules`
-// only when `npm install` applies it, and a dev build that runs in between caches the unpatched
-// module under the new patch file, where `name@version` validation then keeps it for good. So the
-// patched packages are snapshotted by content instead (`snapshot.unmanagedPaths`, which webpack
-// checks before `managedPaths`). Each folder ends with a separator so `rc-dock` does not also
-// match `rc-dock-extra`.
-const patchedPackagePaths = patchedPackageNames(patchFiles).map(
-  (packageName: string) =>
-    `${path.join(rootNodeModulesPath, ...packageName.split('/'))}${path.sep}`,
+// only when `npm install` applies it, and a build that runs in between caches the unpatched module
+// under the new patch file, where `name@version` validation then keeps it for good. So the patched
+// packages are snapshotted by content instead (`snapshot.unmanagedPaths`, which webpack checks
+// before `managedPaths`).
+const patchedPackagePaths = patchedPackageNames(patchFiles).map((packageName: string) =>
+  patchedPackageFolder(rootNodeModulesPath, packageName),
 );
 
 const srcPath = path.join(rootPath, 'src');

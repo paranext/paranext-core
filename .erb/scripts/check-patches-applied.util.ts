@@ -1,6 +1,8 @@
 /**
- * Pure core of `check-patches-applied.ts`. Plain TypeScript with no imports so it loads under bare
- * `node` (type stripping) during an install, where only the standard library is safe.
+ * Pure core of `check-patches-applied.ts`, also loaded by `.erb/configs/webpack.paths.ts`. Plain
+ * TypeScript with no imports so it loads under bare `node` (type stripping) during an install,
+ * where only the standard library is safe, and through Node's own `require` when Vitest loads the
+ * webpack paths.
  */
 
 /** The slice of `child_process.spawnSync`'s result this check reads. */
