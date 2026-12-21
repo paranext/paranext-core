@@ -959,6 +959,9 @@ async function main() {
       width: windowWidth,
       height: windowHeight,
       minWidth: WINDOW_MIN_WIDTH_PX,
+      // macOS only (other platforms always allow it): automated runs set PT_ALLOW_LARGER_THAN_SCREEN
+      // so a window sized for a 1080px-tall layout is not cut down to a laptop screen's work area
+      enableLargerThanScreen: process.env.PT_ALLOW_LARGER_THAN_SCREEN === 'true',
       icon: getAssetPath('icon.png'),
       titleBarStyle: 'hidden',
       // re-add window controls

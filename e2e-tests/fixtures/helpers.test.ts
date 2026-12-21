@@ -235,6 +235,10 @@ describe('buildLaunchEnv', () => {
     expect(env.PT_NO_DEVTOOLS).toBe('true');
   });
 
+  it('lets the window grow larger than the screen', () => {
+    expect(buildLaunchEnv({}, '/tmp/profile').PT_ALLOW_LARGER_THAN_SCREEN).toBe('true');
+  });
+
   it('pins the test defaults over the shell', () => {
     const env = buildLaunchEnv(
       { NODE_ENV: 'production', PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'false' },

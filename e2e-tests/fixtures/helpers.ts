@@ -1098,6 +1098,10 @@ export function buildLaunchEnv(
     // purpose, so a developer can export `PT_NO_DEVTOOLS=false` to see DevTools while debugging;
     // `envOverrides` still wins.
     PT_NO_DEVTOOLS: childEnv.PT_NO_DEVTOOLS ?? 'true',
+    // macOS caps a window at the screen's work area, so on a laptop a 1920x1080 spec gets a
+    // window about 1000px tall and fails its size precondition. Honored in src/main/main.ts; other
+    // platforms already allow it.
+    PT_ALLOW_LARGER_THAN_SCREEN: 'true',
     // An empty project root gets the sample WEB project the specs open by SAMPLE_WEB_PROJECT_ID
     PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'true',
     // Placing the project root inside userDataDir means the existing teardown rmSync cleans it up.
