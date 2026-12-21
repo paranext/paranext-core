@@ -11,6 +11,7 @@ import {
   focusWindow,
   isApplicationFocused,
   isWindowClosing,
+  isWindowTracked,
 } from '@main/services/window-state.service';
 import {
   forgetWindowWithholding,
@@ -394,12 +395,17 @@ async function moveCapturedWebView(
   try {
     try {
       // Read again at the last moment: the capture above closed the source tab, and the target's
-      // close could have been decided during that cross-process capture, after the target was last
-      // checked at the end of its start-up wait. Throwing hands the web view to the recovery
-      // below rather than into a window that is about to take it away.
-      if (target.kind === 'window' && isWindowClosing(target.windowId))
+      // close could have been decided, or even completed, during that cross-process capture, after
+      // the target was last checked at the end of its start-up wait. A completed close clears the
+      // closing mark along with the window, so whether it is still tracked is asked as well.
+      // Throwing hands the web view to the recovery below rather than into a window that is about
+      // to take it away, or already has.
+      if (
+        target.kind === 'window' &&
+        (isWindowClosing(target.windowId) || !isWindowTracked(target.windowId))
+      )
         throw new Error(
-          `window ${target.windowId}'s close was decided while the move was in flight`,
+          `window ${target.windowId} closed, or its close was decided, while the move was in flight`,
         );
       const movedWebViewId = await adoptIntoDestination(captured);
       if (movedWebViewId !== undefined) {

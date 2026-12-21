@@ -264,6 +264,30 @@ describe('moveWebView', () => {
     await expect(moveWebView('view-1', { kind: 'window', windowId: '3' })).resolves.toBe('view-1');
   });
 
+  test('a target that finishes closing during the capture gets no adopt, and the web view goes back', async () => {
+    // A completed close clears the closing mark along with the window, so the last check before
+    // the adopt has to ask whether the target is still there at all
+    const owner = windowShard(['view-1']);
+    const target = windowShard([]);
+    withWindows({ 2: owner, 3: target });
+    const capture = owner.captureAndCloseWebView.getMockImplementation();
+    owner.captureAndCloseWebView.mockImplementation(async (...args: [string]) => {
+      const captured = await capture?.(...args);
+      mocks.isWindowTracked.mockImplementation((windowId: string) => windowId !== '3');
+      return captured;
+    });
+
+    await expect(moveWebView('view-1', { kind: 'window', windowId: '3' })).rejects.toThrow(
+      /reopened-in-source/,
+    );
+    expect(target.adoptWebView).not.toHaveBeenCalled();
+    // The recovery reopens the captured web view where it came from
+    expect(owner.adoptWebView).toHaveBeenCalledTimes(1);
+    expect(owner.adoptWebView.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ id: 'view-1' }),
+    );
+  });
+
   test('a target whose close is decided after its adopt succeeds resolves to the destination without a second adopt', async () => {
     // The check before the adopt catches a close decided up to that moment. The adopt then waits on
     // a provider with no bound of its own, and a close decided inside that wait is invisible to it —
@@ -342,7 +366,7 @@ describe('moveWebView', () => {
   });
 
   test('an unknown target window fails the move before anything closes', async () => {
-    // resolveShardForWindow waits out the shard-announcement grace period for a window id it has
+    // resolveShardForNamedWindow waits out the shard-announcement grace period for a window id it has
     // never indexed before giving up — same reasoning as the pre-existing suite's equivalent test.
     vi.useFakeTimers();
     try {
