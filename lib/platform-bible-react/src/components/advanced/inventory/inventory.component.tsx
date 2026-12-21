@@ -104,6 +104,9 @@ export type InventoryLocalizedStrings = {
 /** Status values that the status filter can select from */
 type StatusFilter = Status | 'all';
 
+/** No item is approved or unapproved in an inventory whose items have no statuses */
+const NO_STATUS_ITEMS: string[] = [];
+
 /** Text labels for the inventory columns and the control components of additional inventory items */
 type AdditionalItemsLabels = {
   checkboxText?: string;
@@ -183,8 +186,38 @@ const localizeString = (
   return strings[key] ?? key;
 };
 
+/** Props for an Inventory whose items have statuses, which is the default */
+type InventoryWithStatusProps = {
+  /**
+   * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
+   * Inventory, whose items can't be approved), there is no status filter and no `approvedItems` or
+   * `unapprovedItems`. Leave the status column out of `columns` too.
+   *
+   * @experimental
+   */
+  hasStatus?: true;
+  /** Array of approved items, typically as defined in `Settings.xml` */
+  approvedItems: string[];
+  /** Array of unapproved items, typically as defined in `Settings.xml` */
+  unapprovedItems: string[];
+};
+
+/** Props for an Inventory whose items have no statuses: it has no status filter */
+type InventoryWithoutStatusProps = {
+  /**
+   * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
+   * Inventory, whose items can't be approved), there is no status filter and no `approvedItems` or
+   * `unapprovedItems`. Leave the status column out of `columns` too.
+   *
+   * @experimental
+   */
+  hasStatus: false;
+  approvedItems?: never;
+  unapprovedItems?: never;
+};
+
 /** Props for the Inventory component */
-type InventoryProps = {
+type InventoryProps = (InventoryWithStatusProps | InventoryWithoutStatusProps) & {
   /** The inventory items that the inventory should be populated with */
   inventoryItems: InventorySummaryItem[] | undefined;
   /** Callback function that is executed when the scripture reference is changed */
@@ -201,10 +234,6 @@ type InventoryProps = {
    * than one item to show (e.g. The 'Preceding Marker' in the Markers Inventory)
    */
   additionalItemsLabels?: AdditionalItemsLabels;
-  /** Array of approved items, typically as defined in `Settings.xml` */
-  approvedItems: string[];
-  /** Array of unapproved items, typically as defined in `Settings.xml` */
-  unapprovedItems: string[];
   /** Scope of scripture that the inventory will operate on */
   scope: Scope;
   /** Callback function that is executed when the scope is changed from the Inventory */
@@ -232,8 +261,9 @@ export function Inventory({
   setVerseRef,
   localizedStrings,
   additionalItemsLabels,
-  approvedItems,
-  unapprovedItems,
+  hasStatus = true,
+  approvedItems = NO_STATUS_ITEMS,
+  unapprovedItems = NO_STATUS_ITEMS,
   scope,
   onScopeChange,
   columns,
@@ -383,20 +413,22 @@ export function Inventory({
             so the checkbox label can truncate before the scrollbar appears */}
         {/* eslint-disable-next-line react/forbid-dom-props */}
         <div className="tw:flex tw:items-stretch" style={{ contain: 'inline-size' }}>
-          <Select
-            onValueChange={(value) => handleStatusFilterChange(value)}
-            defaultValue={statusFilter}
-          >
-            <SelectTrigger className="tw:m-1 tw:w-auto tw:flex-1">
-              <SelectValue placeholder="Select filter" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{allItemsText}</SelectItem>
-              <SelectItem value="approved">{approvedItemsText}</SelectItem>
-              <SelectItem value="unapproved">{unapprovedItemsText}</SelectItem>
-              <SelectItem value="unknown">{unknownItemsText}</SelectItem>
-            </SelectContent>
-          </Select>
+          {hasStatus && (
+            <Select
+              onValueChange={(value) => handleStatusFilterChange(value)}
+              defaultValue={statusFilter}
+            >
+              <SelectTrigger className="tw:m-1 tw:w-auto tw:flex-1">
+                <SelectValue placeholder="Select filter" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{allItemsText}</SelectItem>
+                <SelectItem value="approved">{approvedItemsText}</SelectItem>
+                <SelectItem value="unapproved">{unapprovedItemsText}</SelectItem>
+                <SelectItem value="unknown">{unknownItemsText}</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
           <Select onValueChange={(value) => handleScopeChange(value)} defaultValue={scope}>
             <SelectTrigger className="tw:m-1 tw:w-auto tw:flex-1">
               <SelectValue placeholder="Select scope" />
