@@ -437,28 +437,60 @@ const HISTORY_MENU_RECENT_LIMIT = 8;
 const REFERENCE_FLASH_RING = '0 0 0 3px color-mix(in oklab, var(--primary) 45%, transparent)';
 /** The same ring fully transparent, so fading to it changes only the color, never the size. */
 const REFERENCE_FLASH_RING_FADED = '0 0 0 3px transparent';
-/** How long the flash lasts in all, and the share of it the ring holds at full strength. */
-const REFERENCE_FLASH_MS = 1800;
-const REFERENCE_FLASH_HOLD_UNTIL = 0.6;
+/**
+ * The theme's warning colors, which both halves of the split button take on during the flash. The
+ * foreground is the pair made to be read on the warning background in light and dark themes.
+ */
+const REFERENCE_FLASH_BUTTON = {
+  backgroundColor: 'var(--warning)',
+  color: 'var(--warning-foreground)',
+};
+/** How long the flash lasts in all, and the share of it held at full strength. */
+const REFERENCE_FLASH_MS = 3000;
+const REFERENCE_FLASH_HOLD_UNTIL = 2 / 3;
+/** The share of the flash spent coming in; under reduced motion it starts at full strength. */
+const REFERENCE_FLASH_IN = 0.05;
 
 /**
- * Flashes `element` with a ring once, to draw the eye to a new book or chapter: the ring grows in,
- * holds, then fades, about 1.8 s in all. Under reduced motion the ring shows at once at its full
- * size, holds and fades, with no growth. While it runs the element carries `data-reference-flash`.
+ * Flashes the history split button once, to draw the eye to a new book or chapter: a ring around
+ * `element` and the warning colors on both its halves come in, hold for about 2 s, then fade, about
+ * 3 s in all. Under reduced motion they show at once at full strength, with no growing ring, then
+ * fade in color only. While it runs the element carries `data-reference-flash`.
  */
 function flashReference(element: HTMLElement | null) {
   if (!element) return;
-  element.getAnimations().forEach((animation) => animation.cancel());
+  // The history button and the book/chapter button inside its wrapper span.
+  const halves = [
+    ...element.querySelectorAll<HTMLElement>(':scope > button, :scope > [data-slot] > button'),
+  ];
+  [element, ...halves].forEach((target) =>
+    target.getAnimations().forEach((animation) => animation.cancel()),
+  );
   const isReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Linear overall, with the easing on each keyframe, so the hold ends exactly at its offset.
+  const timing = { duration: REFERENCE_FLASH_MS };
   const animation = element.animate(
     [
       ...(isReducedMotion
         ? [{ boxShadow: REFERENCE_FLASH_RING }]
-        : [{ boxShadow: '0 0 0 0 transparent' }, { boxShadow: REFERENCE_FLASH_RING, offset: 0.1 }]),
+        : [
+            { boxShadow: '0 0 0 0 transparent', easing: 'ease-out' },
+            { boxShadow: REFERENCE_FLASH_RING, offset: REFERENCE_FLASH_IN },
+          ]),
       { boxShadow: REFERENCE_FLASH_RING, offset: REFERENCE_FLASH_HOLD_UNTIL, easing: 'ease-in' },
       { boxShadow: REFERENCE_FLASH_RING_FADED },
     ],
-    { duration: REFERENCE_FLASH_MS, easing: 'ease-out' },
+    timing,
+  );
+  // No first or last keyframe: the halves come from and fade back to their own colors.
+  halves.forEach((half) =>
+    half.animate(
+      [
+        { ...REFERENCE_FLASH_BUTTON, offset: isReducedMotion ? 0 : REFERENCE_FLASH_IN },
+        { ...REFERENCE_FLASH_BUTTON, offset: REFERENCE_FLASH_HOLD_UNTIL, easing: 'ease-in' },
+      ],
+      timing,
+    ),
   );
   element.setAttribute('data-reference-flash', '');
   const clear = () => {
