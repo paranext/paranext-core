@@ -295,9 +295,6 @@ function CharacterStyleControl({
  */
 type CurrentPlace = { top: number; left: number; width: number; height: number; verseTop: number };
 
-/** How far the current paragraph's ring stands off its text, in pixels. */
-const RING_PADDING = { block: 4, inline: 8 };
-
 /** Extra start indent for a poetry paragraph's verses, by marker. */
 function poetryIndentClassName(marker: string) {
   if (marker === 'q1') return 'tw:block tw:ps-6';
@@ -442,6 +439,9 @@ function isDimmedVerse(verse: number, focus: EditorFocus | undefined) {
   return !!focus && focus.isOutsideDimmed !== false && !isInRange(verse, focus);
 }
 
+/** The chapter number, as a heading on its own line above the chapter's first paragraph. */
+export const CHAPTER_HEADING_CLASS_NAME = 'tw:mb-1 tw:text-2xl tw:leading-9 tw:font-bold';
+
 /**
  * A verse number's colors: the current verse's number on a pill in the selection background (as the
  * Dictionary's selected word has it), the others muted.
@@ -466,7 +466,7 @@ function UndraftedChapter({
 }) {
   return (
     <div>
-      <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{chapter}</span>
+      <div className={CHAPTER_HEADING_CLASS_NAME}>{chapter}</div>
       {Array.from({ length: verseCount }, (_, index) => index + 1).map((verse) => (
         // A verse is plain text in the editor; clicking it is clicking into the text.
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
@@ -476,11 +476,9 @@ function UndraftedChapter({
           className="tw:me-3"
           onClick={() => onVerseClick(verse)}
         >
-          {verse > 1 && (
-            <sup className={`tw:text-xs ${verseNumberClassName(verse === currentVerse)}`}>
-              {verse}
-            </sup>
-          )}
+          <sup className={`tw:text-xs ${verseNumberClassName(verse === currentVerse)}`}>
+            {verse}
+          </sup>
         </span>
       ))}
     </div>
@@ -489,9 +487,10 @@ function UndraftedChapter({
 
 /**
  * The chapter the title bar points at; Genesis 1 is the draft, with the focus applied. Its
- * paragraphs' markers stand in a gutter at the text's start. Unless a focus holds the editor, the
- * paragraph holding the current verse has a primary ring, and the character-style control stands in
- * the gutter at the text's end, level with the current verse's first line.
+ * paragraphs' markers stand in a gutter at the text's start, under the chapter number on a line of
+ * its own. The current verse's number is on a pill; unless a focus holds the editor, the
+ * character-style control stands in the gutter at the text's end, level with that verse's first
+ * line.
  */
 function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const {
@@ -534,7 +533,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // eslint-disable-next-line no-null/no-null
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const [currentPlace, setCurrentPlace] = useState<CurrentPlace>();
-  // The heading holding the insertion point, if one does: the ring goes round it instead.
+  // The heading holding the insertion point, if one does: it is measured instead of the paragraph.
   const caretHeading = useCaretHeading(column, location.verse);
   // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
@@ -554,7 +553,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const headingText = useHeadingTexts();
   const paragraphs = otherDraft?.paragraphs ?? DRAFT_GENESIS_1_PARAGRAPHS;
   const isDraftShown = isGenesisShown || !!otherDraft;
-  // A focus dims the text around its own range, so the ring and the control give way to it.
+  // A focus dims the text around its own range, so the character-style control gives way to it.
   const isCurrentMarked = isDraftShown && !focus;
   const currentParagraphIndex = paragraphs.findIndex(
     (paragraph) =>
@@ -571,9 +570,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     return () => observer.disconnect();
   }, [column]);
 
-  // The paragraphs are runs of verse spans with no element of their own, so the ring is drawn over
-  // the current one from its start (its `data-paragraph-start` break) to its last verse's last line.
-  // Measured again whenever the text can have rewrapped.
+  // The paragraphs are runs of verse spans with no element of their own, so the current one is
+  // measured from its start (its `data-paragraph-start` break) to its last verse's last line, with
+  // the current verse's first line. Measured again whenever the text can have rewrapped.
   useLayoutEffect(() => {
     const paragraph = paragraphs[currentParagraphIndex];
     const verseRange = paragraph && 'startVerse' in paragraph ? paragraph : undefined;
@@ -630,7 +629,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   ]);
 
   // Each verse paragraph's height, by its first verse, from its break to its last verse's last
-  // line: the height of its gutter marker's click area. Measured as the ring is.
+  // line: the height of its gutter marker's click area. Measured as the current paragraph is.
   const [paragraphHeights, setParagraphHeights] = useState<Record<number, number>>({});
   useLayoutEffect(() => {
     if (!column) return;
@@ -712,13 +711,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           }}
           className={poetryIndentClassName(paragraphMarker)}
         >
-          {verse > 1 && (
-            <sup
-              className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(verse === location.verse)}`}
-            >
-              {verse}
-            </sup>
-          )}
+          <sup className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(verse === location.verse)}`}>
+            {verse}
+          </sup>
           <EditableText
             isEditable={isEditable}
             editKey={`verse:${verse}`}
@@ -807,13 +802,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
               : 'tw:transition-opacity'
           } ${isOtherMatchVerse ? 'tw:text-muted-foreground tw:hover:text-foreground' : ''} ${isVerseEmphasised ? 'tw:rounded-sm tw:outline-2 tw:outline-offset-2 tw:outline-ring' : ''}`}
         >
-          {verse > 1 && (
-            <sup
-              className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(verse === location.verse)}`}
-            >
-              {verse}
-            </sup>
-          )}
+          <sup className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(verse === location.verse)}`}>
+            {verse}
+          </sup>
           <EditableText
             isEditable={isEditable}
             editKey={`verse:${verse}`}
@@ -857,6 +848,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         )}
         {isDrafted && (
           <div>
+            <div data-chapter-heading className={CHAPTER_HEADING_CLASS_NAME}>
+              {location.chapter}
+            </div>
             {paragraphs.map((paragraph, paragraphIndex) => {
               const marker = otherDraft
                 ? paragraph.marker
@@ -912,11 +906,6 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       height={paragraphHeights[paragraph.startVerse] ?? LINE_HEIGHT_PX}
                     />
                   </div>
-                  {isFirstVerseParagraph && (
-                    <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
-                      {location.chapter}
-                    </span>
-                  )}
                   {chapterVerses
                     .slice(paragraph.startVerse - 1, paragraph.endVerse)
                     .map((text, offset) =>
@@ -928,32 +917,15 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           </div>
         )}
         {currentPlace && (
-          <>
-            {/* Only in the plain text of a chapter the user can edit: a highlight's bar means
-                another view holds the text, and a read-only chapter has no insertion point. */}
-            {!editorHighlight && isEditable && (
-              <div
-                aria-hidden
-                data-current-paragraph-ring
-                className="tw:pointer-events-none tw:absolute tw:rounded-md tw:ring-2 tw:ring-primary"
-                style={{
-                  top: currentPlace.top - RING_PADDING.block,
-                  left: currentPlace.left - RING_PADDING.inline,
-                  width: currentPlace.width + 2 * RING_PADDING.inline,
-                  height: currentPlace.height + 2 * RING_PADDING.block,
-                }}
-              />
-            )}
-            <div
-              className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
-              style={{ top: currentPlace.verseTop }}
-            >
-              <CharacterStyleControl
-                characterMarker={styles.characterMarker}
-                onCharacterMarkerChange={styles.setCharacterMarker}
-              />
-            </div>
-          </>
+          <div
+            className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
+            style={{ top: currentPlace.verseTop }}
+          >
+            <CharacterStyleControl
+              characterMarker={styles.characterMarker}
+              onCharacterMarkerChange={styles.setCharacterMarker}
+            />
+          </div>
         )}
       </div>
     </div>

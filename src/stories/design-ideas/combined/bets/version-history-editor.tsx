@@ -43,7 +43,11 @@ import {
 } from '../combined-diff-style';
 import { COMBINED_BOOK } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
-import { BarStepButton, verseNumberClassName } from '../combined-project-text.component';
+import {
+  BarStepButton,
+  CHAPTER_HEADING_CLASS_NAME,
+  verseNumberClassName,
+} from '../combined-project-text.component';
 import {
   type BookChange,
   bookChangesOf,
@@ -1169,7 +1173,7 @@ function ChapterText({
   const { location } = useCombinedEditor();
   return (
     <p data-chapter={chapter} className="tw:mb-3 tw:cursor-default">
-      <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{chapter}</span>
+      <span className={`tw:block ${CHAPTER_HEADING_CLASS_NAME}`}>{chapter}</span>
       {rows.map((row, index) => {
         const previousShown = index > 0 ? rows[index - 1].verse : 0;
         const hasGapBefore = isHidingUnchanged && row.verse !== previousShown + 1;
