@@ -60,6 +60,10 @@ import {
   useOtherDraftVerses,
   useSelectedTextPlace,
 } from './combined-chapter-editing';
+import {
+  HIGHLIGHT_MARK_CLASS_NAME,
+  HIGHLIGHT_MARK_EMPHASISED_CLASS_NAME,
+} from './combined-highlight-mark';
 import { useRole } from './combined-design-options';
 import { useDiffClasses } from './combined-diff-style';
 import { LIST_STEP_SHORTCUTS, useListStepKeys } from './combined-list-steps';
@@ -295,6 +299,9 @@ function CharacterStyleControl({
  */
 type CurrentPlace = { top: number; left: number; width: number; height: number; verseTop: number };
 
+/** How far the current paragraph's ring stands off its text, in pixels. */
+const RING_PADDING = { block: 4, inline: 8 };
+
 /** Extra start indent for a poetry paragraph's verses, by marker. */
 function poetryIndentClassName(marker: string) {
   if (marker === 'q1') return 'tw:block tw:ps-6';
@@ -416,10 +423,10 @@ function renderVerse(
       run = (
         <mark
           data-match-index={matchIndex}
-          className={`tw:rounded-sm tw:px-0.5 tw:text-inherit ${matchIndex === undefined ? '' : 'tw:cursor-pointer'} ${
+          className={`tw:rounded-sm tw:px-0.5 ${matchIndex === undefined ? '' : 'tw:cursor-pointer'} ${
             coveringMarks.some((range) => range.isEmphasised)
-              ? 'tw:bg-yellow-300 tw:outline-2 tw:outline-offset-1 tw:outline-ring tw:dark:bg-yellow-600'
-              : 'tw:bg-yellow-200 tw:dark:bg-yellow-700/60'
+              ? `${HIGHLIGHT_MARK_EMPHASISED_CLASS_NAME} tw:outline-2 tw:outline-offset-1 tw:outline-ring`
+              : HIGHLIGHT_MARK_CLASS_NAME
           }`}
         >
           {run}
@@ -488,9 +495,9 @@ function UndraftedChapter({
 /**
  * The chapter the title bar points at; Genesis 1 is the draft, with the focus applied. Its
  * paragraphs' markers stand in a gutter at the text's start, under the chapter number on a line of
- * its own. The current verse's number is on a pill; unless a focus holds the editor, the
- * character-style control stands in the gutter at the text's end, level with that verse's first
- * line.
+ * its own. The current verse's number is on a pill; unless a focus holds the editor, the paragraph
+ * holding the current verse has a primary ring, and the character-style control stands in the
+ * gutter at the text's end, level with that verse's first line.
  */
 function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const {
@@ -533,7 +540,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // eslint-disable-next-line no-null/no-null
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const [currentPlace, setCurrentPlace] = useState<CurrentPlace>();
-  // The heading holding the insertion point, if one does: it is measured instead of the paragraph.
+  // The heading holding the insertion point, if one does: the ring goes round it instead.
   const caretHeading = useCaretHeading(column, location.verse);
   // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
@@ -553,7 +560,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const headingText = useHeadingTexts();
   const paragraphs = otherDraft?.paragraphs ?? DRAFT_GENESIS_1_PARAGRAPHS;
   const isDraftShown = isGenesisShown || !!otherDraft;
-  // A focus dims the text around its own range, so the character-style control gives way to it.
+  // A focus dims the text around its own range, so the ring and the control give way to it.
   const isCurrentMarked = isDraftShown && !focus;
   const currentParagraphIndex = paragraphs.findIndex(
     (paragraph) =>
@@ -570,9 +577,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     return () => observer.disconnect();
   }, [column]);
 
-  // The paragraphs are runs of verse spans with no element of their own, so the current one is
-  // measured from its start (its `data-paragraph-start` break) to its last verse's last line, with
-  // the current verse's first line. Measured again whenever the text can have rewrapped.
+  // The paragraphs are runs of verse spans with no element of their own, so the ring is drawn over
+  // the current one from its start (its `data-paragraph-start` break) to its last verse's last line.
+  // Measured again whenever the text can have rewrapped.
   useLayoutEffect(() => {
     const paragraph = paragraphs[currentParagraphIndex];
     const verseRange = paragraph && 'startVerse' in paragraph ? paragraph : undefined;
@@ -629,7 +636,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   ]);
 
   // Each verse paragraph's height, by its first verse, from its break to its last verse's last
-  // line: the height of its gutter marker's click area. Measured as the current paragraph is.
+  // line: the height of its gutter marker's click area. Measured as the ring is.
   const [paragraphHeights, setParagraphHeights] = useState<Record<number, number>>({});
   useLayoutEffect(() => {
     if (!column) return;
@@ -917,15 +924,32 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           </div>
         )}
         {currentPlace && (
-          <div
-            className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
-            style={{ top: currentPlace.verseTop }}
-          >
-            <CharacterStyleControl
-              characterMarker={styles.characterMarker}
-              onCharacterMarkerChange={styles.setCharacterMarker}
-            />
-          </div>
+          <>
+            {/* Only in the plain text of a chapter the user can edit: a highlight's bar means
+                another view holds the text, and a read-only chapter has no insertion point. */}
+            {!editorHighlight && isEditable && (
+              <div
+                aria-hidden
+                data-current-paragraph-ring
+                className="tw:pointer-events-none tw:absolute tw:rounded-md tw:ring-2 tw:ring-primary"
+                style={{
+                  top: currentPlace.top - RING_PADDING.block,
+                  left: currentPlace.left - RING_PADDING.inline,
+                  width: currentPlace.width + 2 * RING_PADDING.inline,
+                  height: currentPlace.height + 2 * RING_PADDING.block,
+                }}
+              />
+            )}
+            <div
+              className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
+              style={{ top: currentPlace.verseTop }}
+            >
+              <CharacterStyleControl
+                characterMarker={styles.characterMarker}
+                onCharacterMarkerChange={styles.setCharacterMarker}
+              />
+            </div>
+          </>
         )}
       </div>
     </div>

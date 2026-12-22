@@ -2,6 +2,7 @@
  * A verse cut down to the words around one occurrence, as an occurrence list shows it: a few words
  * before and after the occurrence, which is marked, with "…" where the verse goes on.
  */
+import { HIGHLIGHT_MARK_CLASS_NAME } from './combined-highlight-mark';
 
 /**
  * Words before and after the occurrence, unless a list asks for another number. A word keeps the
@@ -61,7 +62,7 @@ export function OccurrenceSnippet({
   }
   if (isWordOnly)
     return (
-      <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
+      <mark className={`tw:rounded-sm tw:px-0.5 ${HIGHLIGHT_MARK_CLASS_NAME}`}>
         {text.slice(start, end)}
       </mark>
     );
@@ -71,7 +72,7 @@ export function OccurrenceSnippet({
     <>
       {before.isCut && ELLIPSIS}
       {before.kept}
-      <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
+      <mark className={`tw:rounded-sm tw:px-0.5 ${HIGHLIGHT_MARK_CLASS_NAME}`}>
         {text.slice(start, end)}
       </mark>
       {after.kept}

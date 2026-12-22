@@ -401,6 +401,10 @@ export function EditableText({
       spellCheck={false}
       data-editable-text={key}
       className="tw:cursor-text tw:outline-none"
+      // The page's focus ring (`:focus-visible` in platform-bible-react's editor-overrides.css, a
+      // box-shadow) would box the verse being typed in; the current verse is marked by its number's
+      // pill and its paragraph's ring instead. Inline, as that rule outranks a class.
+      style={{ boxShadow: 'none' }}
       onKeyDown={(event) => {
         // A run stays one run of text: Enter ends the edit rather than breaking it.
         if (event.key === 'Enter') {

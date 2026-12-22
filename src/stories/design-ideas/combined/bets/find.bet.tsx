@@ -74,6 +74,7 @@ import {
   replacementFor,
   type VersePart,
 } from './find-search';
+import { HIGHLIGHT_MARK_CLASS_NAME } from '../combined-highlight-mark';
 
 type FindMode = 'find' | 'replace';
 
@@ -329,11 +330,7 @@ function wordsAfter(text: string): string {
 }
 
 function FindMark({ children }: { children: ReactNode }) {
-  return (
-    <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
-      {children}
-    </mark>
-  );
+  return <mark className={`tw:rounded-sm tw:px-0.5 ${HIGHLIGHT_MARK_CLASS_NAME}`}>{children}</mark>;
 }
 
 /** The match in context, marked, with a verse number where it crosses into the next verse. */

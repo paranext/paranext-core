@@ -65,6 +65,7 @@ import {
   ResultChip,
   useCheckingSelection,
 } from './checking-assistant-question-card';
+import { HIGHLIGHT_MARK_CLASS_NAME } from '../combined-highlight-mark';
 
 const STRINGS = {
   tabTitle: 'Checking Assistant',
@@ -142,9 +143,7 @@ function ResultSnippet({ text, mark }: { text: string; mark: string }) {
   return (
     <span className="tw:font-serif">
       {clippedBefore}
-      <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
-        {mark}
-      </mark>
+      <mark className={`tw:rounded-sm tw:px-0.5 ${HIGHLIGHT_MARK_CLASS_NAME}`}>{mark}</mark>
       {clippedAfter}
     </span>
   );
