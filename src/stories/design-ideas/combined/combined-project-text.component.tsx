@@ -450,13 +450,11 @@ function isDimmedVerse(verse: number, focus: EditorFocus | undefined) {
 export const CHAPTER_HEADING_CLASS_NAME = 'tw:mb-1 tw:text-2xl tw:leading-9 tw:font-bold';
 
 /**
- * A verse number's colors: the current verse's number on a pill in the selection background (as the
- * Dictionary's selected word has it), the others muted.
+ * A verse number's colors: the current verse's number in the result highlight (as a match or an
+ * occurrence has it), the others muted. Only the colors differ, so selecting a verse moves no text.
  */
 export function verseNumberClassName(isCurrent: boolean): string {
-  return isCurrent
-    ? 'tw:rounded-full tw:bg-primary/20 tw:px-1 tw:text-foreground'
-    : 'tw:text-muted-foreground';
+  return isCurrent ? `tw:rounded-sm ${HIGHLIGHT_MARK_CLASS_NAME}` : 'tw:text-muted-foreground';
 }
 
 /** A Genesis chapter with no draft yet: its verse numbers only, as an undrafted chapter looks. */
