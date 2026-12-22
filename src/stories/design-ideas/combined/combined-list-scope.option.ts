@@ -8,12 +8,12 @@ import { type DesignOption, useDesignOption } from './combined-design-options';
  */
 export const LIST_SCOPE_OPTION: DesignOption = {
   id: 'listScope',
-  label: 'Wider scope',
+  label: 'Scope filter',
   question:
-    'Where a tool tab’s list can show more than the current chapter (the book, the whole project): with a scope filter in the tab, or only in the tool’s expanded view, which opens from the tab’s expand button while the tab always lists the current chapter. For Biblical terms, Comments, Checking Assistant and Version history.',
+    'Where a tool tab can widen its list beyond the current chapter: in the tab, or only in its expanded view.',
   choices: [
-    { value: 'inTab', label: 'Scope filter in the tab' },
-    { value: 'expandedOnly', label: 'Wider scope only in the expanded view' },
+    { value: 'inTab', label: 'In the tab' },
+    { value: 'expandedOnly', label: 'Only in expanded view' },
   ],
   defaultValue: 'inTab',
 };
