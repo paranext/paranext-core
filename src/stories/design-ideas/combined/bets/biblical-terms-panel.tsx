@@ -734,6 +734,9 @@ export function BiblicalTermsPanel() {
   const occurrencesPlace = useOccurrencesPlace();
   const isInTextOnly = occurrencesPlace === 'textOnly';
   const isDrillDown = occurrencesPlace === 'drillDown';
+  // Drawer: the same occurrences in a drawer over the list, leaving its found column showing.
+  const isDrawer = occurrencesPlace === 'drawer';
+  const isOverList = isDrillDown || isDrawer;
   // Whether the occurrences panel is expanded over the project text, with whole verses.
   const [isOccurrencesExpanded, setIsOccurrencesExpanded] = useState(false);
   // The filters, with every filter before them to step back through.
@@ -777,11 +780,11 @@ export function BiblicalTermsPanel() {
   // The term whose occurrences the project text highlights; the editor lists them beside the text.
   const highlightedTermId =
     highlight?.owner === BIBLICAL_TERMS_OWNER ? highlight.cardId : undefined;
-  // Drilling down, the highlighted term's occurrences cover the tab's terms list until Back to term
-  // list; another term highlighted (chosen, or stepped to) shows its occurrences again.
+  // Drilling down (or in the drawer), the highlighted term's occurrences cover the tab's terms list
+  // until Back to term list (or ✕); another term highlighted (chosen, or stepped to) shows them again.
   const [isBackAtTerms, setIsBackAtTerms] = useState(false);
   useEffect(() => setIsBackAtTerms(false), [highlightedTermId]);
-  const isDrilledDown = isDrillDown && !!highlightedTermId && !isBackAtTerms;
+  const isDrilledDown = isOverList && !!highlightedTermId && !isBackAtTerms;
 
   const comparativeTexts = comparativeNames
     .map((name) => COMPARATIVE_TEXTS.find((text) => text.shortName === name))
@@ -902,7 +905,7 @@ export function BiblicalTermsPanel() {
       // As the Dictionary's: the text reads normally until an occurrence is selected.
       isUndimmedUntilSelected: true,
       stepsThroughMatches: true,
-      areMatchesClickable: isInTextOnly || isDrillDown,
+      areMatchesClickable: isInTextOnly || isOverList,
     });
   };
 
@@ -1026,8 +1029,8 @@ export function BiblicalTermsPanel() {
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);
-    // Drilling down, choosing the term always shows its occurrences, even when it is open already.
-    if (isDrillDown) {
+    // Drilling down or in the drawer, choosing the term always shows its occurrences.
+    if (isOverList) {
       setIsBackAtTerms(false);
       if (activeTermId !== termId) openTerm(termId);
     } else if (activeTermId === termId) showProjectText();
@@ -1451,6 +1454,7 @@ export function BiblicalTermsPanel() {
               filter={shownOccurrences}
               isAllBooks={isAcrossBooks}
               onBack={backToTerms}
+              isDrawer={isDrawer}
             />
           )}
         </div>
@@ -1461,7 +1465,7 @@ export function BiblicalTermsPanel() {
   return (
     <div ref={rootRef} className="tw:h-full tw:min-h-0">
       {renderTerms(false)}
-      {highlightedTermId && !isInTextOnly && !isDrillDown && (
+      {highlightedTermId && !isInTextOnly && !isOverList && (
         <HighlightPanel
           title={<OccurrencesHeading toggle={occurrencesScope} />}
           // All | Missing while the terms missing renderings are listed, and Approve guessed

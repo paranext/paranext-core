@@ -85,7 +85,28 @@ const STRINGS = {
   backToTerms: 'Back to term list',
   closeOccurrences: 'Close the occurrences list',
   closeOccurrencesTooltip: 'Close the occurrences list (Esc)',
+  closeDrawer: 'Close the occurrences drawer',
+  closeDrawerTooltip: 'Close the occurrences drawer (Esc)',
+  resizeDrawer: 'Resize the occurrences drawer',
 };
+
+/** The drawer's narrowest width, and how far an arrow key on its handle resizes it. */
+const DRAWER_MIN_WIDTH = 260;
+const DRAWER_KEY_STEP = 24;
+/** The drawer's width as last resized, kept for the session; unset, it leaves the found column. */
+let drawerWidthForSession: number | undefined;
+
+/**
+ * How much of the terms list stays showing to the left of the drawer: up to the end of the rows'
+ * leading cell (the found mark, with its count in the narrow list), measured in the list's area.
+ */
+function foundColumnEnd(area: HTMLElement): number {
+  const row = area.querySelector('[id^="biblical-terms-row-"]');
+  const cell = row?.firstElementChild;
+  if (!cell) return 72;
+  // The narrow list's leading cell is a grid column; its row's start padding is part of it.
+  return Math.ceil(cell.getBoundingClientRect().right - area.getBoundingClientRect().left) + 4;
+}
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
@@ -693,6 +714,7 @@ export function TermOccurrencesDrillDown({
   filter,
   isAllBooks,
   onBack,
+  isDrawer = false,
 }: {
   termId: string;
   /** The occurrences' scope toggle and actions, in a row under the header. */
@@ -700,6 +722,12 @@ export function TermOccurrencesDrillDown({
   filter: OccurrenceFilter;
   isAllBooks: boolean;
   onBack: () => void;
+  /**
+   * Whether the occurrences slide in from the right as a drawer over the list, resizable from its
+   * start edge, leaving the rows' found marks and counts showing (and clickable) beside it, rather
+   * than covering the whole list. ✕ or Esc closes it.
+   */
+  isDrawer?: boolean;
 }) {
   const snap = useTermsStore();
   const term = findTerm(termId);
@@ -727,6 +755,26 @@ export function TermOccurrencesDrillDown({
     document.addEventListener('keydown', handleEscape, true);
     return () => document.removeEventListener('keydown', handleEscape, true);
   }, []);
+  // The drawer's room: the list's area, less the found column it leaves showing.
+  const [room, setRoom] = useState({ areaWidth: 0, foundEnd: 0 });
+  useEffect(() => {
+    const area = sectionRef.current?.parentElement;
+    if (!isDrawer || !area) return undefined;
+    const measure = () => setRoom({ areaWidth: area.clientWidth, foundEnd: foundColumnEnd(area) });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [isDrawer]);
+  const [chosenWidth, setChosenWidth] = useState(drawerWidthForSession);
+  const maxWidth = Math.max(room.areaWidth - room.foundEnd, 0);
+  const minWidth = Math.min(DRAWER_MIN_WIDTH, maxWidth);
+  const width = Math.round(Math.min(Math.max(chosenWidth ?? maxWidth, minWidth), maxWidth));
+  const resizeTo = (next: number) => {
+    const clamped = Math.round(Math.min(Math.max(next, minWidth), maxWidth));
+    drawerWidthForSession = clamped;
+    setChosenWidth(clamped);
+  };
   if (!term) return undefined;
   const renderings = snap.renderings[termId] ?? [];
   const isGuessed = snap.guessedTermIds.includes(termId);
@@ -734,8 +782,60 @@ export function TermOccurrencesDrillDown({
     <section
       ref={sectionRef}
       aria-label={fill(STRINGS.drilledRegion, { gloss: term.gloss })}
-      className="tw:absolute tw:inset-0 tw:z-20 tw:flex tw:flex-col tw:bg-background"
+      className={`tw:absolute tw:inset-y-0 tw:end-0 tw:z-20 tw:flex tw:flex-col tw:bg-background ${
+        isDrawer
+          ? 'tw:animate-in tw:border-s tw:shadow-[-6px_0_16px_-8px_rgb(0_0_0/0.25)] tw:duration-200 tw:slide-in-from-right'
+          : 'tw:start-0'
+      }`}
+      // Until the area is measured, the drawer takes all but the found column's usual width.
+      style={isDrawer ? { width: room.areaWidth ? width : 'calc(100% - 72px)' } : undefined}
     >
+      {isDrawer && (
+        // A drag handle on the drawer's start edge; the arrow keys resize it too. It follows the
+        // WAI-ARIA window splitter pattern, a focusable separator, which jsx-a11y counts as
+        // non-interactive.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={STRINGS.resizeDrawer}
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={width}
+          // A window splitter is focusable, for its keyboard resize.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            const handle = event.currentTarget;
+            handle.setPointerCapture(event.pointerId);
+            const startX = event.clientX;
+            const startWidth = width;
+            const move = (moved: PointerEvent) => resizeTo(startWidth + startX - moved.clientX);
+            const end = () => {
+              handle.removeEventListener('pointermove', move);
+              handle.removeEventListener('pointerup', end);
+              handle.removeEventListener('pointercancel', end);
+            };
+            handle.addEventListener('pointermove', move);
+            handle.addEventListener('pointerup', end);
+            handle.addEventListener('pointercancel', end);
+          }}
+          onKeyDown={(event) => {
+            let next: number | undefined;
+            if (event.key === 'ArrowLeft') next = width + DRAWER_KEY_STEP;
+            else if (event.key === 'ArrowRight') next = width - DRAWER_KEY_STEP;
+            else if (event.key === 'Home') next = maxWidth;
+            else if (event.key === 'End') next = minWidth;
+            if (next === undefined) return;
+            event.preventDefault();
+            resizeTo(next);
+          }}
+          className="tw:group/handle tw:absolute tw:inset-y-0 tw:-start-1.5 tw:z-10 tw:flex tw:w-3 tw:cursor-col-resize tw:touch-none tw:items-center tw:justify-center tw:outline-none"
+        >
+          <span className="tw:h-10 tw:w-1 tw:rounded-full tw:bg-border tw:group-hover/handle:bg-ring tw:group-focus-visible/handle:bg-ring tw:group-focus-visible/handle:ring-2 tw:group-focus-visible/handle:ring-ring" />
+        </div>
+      )}
       {/* Narrow, Back to term list shows its arrow only. */}
       <div className="tw:@container tw:flex tw:shrink-0 tw:items-start tw:gap-1.5 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-2">
         <div className="tw:min-w-0 tw:flex-1">
@@ -748,23 +848,26 @@ export function TermOccurrencesDrillDown({
           </p>
           <div ref={(element) => setSummarySlot(element ?? undefined)} />
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="tw:shrink-0 tw:px-2 tw:@min-[20rem]:px-2.5"
-          aria-label={STRINGS.backToTerms}
-          title={STRINGS.backToTerms}
-          onClick={onBack}
-        >
-          <ArrowLeft />
-          <span className="tw:hidden tw:@min-[20rem]:inline">{STRINGS.backToTerms}</span>
-        </Button>
+        {/* The drawer leaves the list showing beside it, so it needs no way back but ✕. */}
+        {!isDrawer && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="tw:shrink-0 tw:px-2 tw:@min-[20rem]:px-2.5"
+            aria-label={STRINGS.backToTerms}
+            title={STRINGS.backToTerms}
+            onClick={onBack}
+          >
+            <ArrowLeft />
+            <span className="tw:hidden tw:@min-[20rem]:inline">{STRINGS.backToTerms}</span>
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
           className="tw:size-7 tw:shrink-0"
-          aria-label={STRINGS.closeOccurrences}
-          title={STRINGS.closeOccurrencesTooltip}
+          aria-label={isDrawer ? STRINGS.closeDrawer : STRINGS.closeOccurrences}
+          title={isDrawer ? STRINGS.closeDrawerTooltip : STRINGS.closeOccurrencesTooltip}
           onClick={onBack}
         >
           <X />
