@@ -19,7 +19,11 @@ const buttonVariants = cva(
   // 'translate', 'rotate' and 'scale' before 'transform', so those compose (a caller 'rotate-*' or
   // 'scale-*' does rotate or scale the 1px); caller 'skew-*', 'rotate-x/y/z-*', 'transform*'
   // utilities and inline style transforms still override it.
-  'pr-twp tw:group/button tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-transparent tw:bg-clip-padding tw:text-sm tw:font-medium tw:whitespace-nowrap tw:transition-all tw:outline-none tw:select-none tw:focus-visible:border-ring tw:focus-visible:ring-3 tw:focus-visible:ring-ring/50 tw:active:not-aria-[haspopup]:transform-[translateY(1px)] tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-3 tw:aria-invalid:ring-destructive/20 tw:dark:aria-invalid:border-destructive/50 tw:dark:aria-invalid:ring-destructive/40 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
+  // CUSTOM: Added the tw:not-[:where([data-quiet-focus])]: condition to the focus-visible border
+  // and ring-3, so neither shows while the button carries data-quiet-focus. That attribute marks
+  // focus returned by a menu the user closed with the pointer (see hideFocusRing in focus.util.ts).
+  // ':where' keeps the specificity of a plain focus-visible, so aria-invalid and dark styles still win.
+  'pr-twp tw:group/button tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-transparent tw:bg-clip-padding tw:text-sm tw:font-medium tw:whitespace-nowrap tw:transition-all tw:outline-none tw:select-none tw:not-[:where([data-quiet-focus])]:focus-visible:border-ring tw:not-[:where([data-quiet-focus])]:focus-visible:ring-3 tw:focus-visible:ring-ring/50 tw:active:not-aria-[haspopup]:transform-[translateY(1px)] tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-3 tw:aria-invalid:ring-destructive/20 tw:dark:aria-invalid:border-destructive/50 tw:dark:aria-invalid:ring-destructive/40 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
   {
     variants: {
       variant: {
@@ -30,8 +34,10 @@ const buttonVariants = cva(
           'tw:bg-secondary tw:text-secondary-foreground tw:hover:bg-secondary/80 tw:aria-expanded:bg-secondary tw:aria-expanded:text-secondary-foreground',
         ghost:
           'tw:hover:bg-muted tw:hover:text-foreground tw:aria-expanded:bg-muted tw:aria-expanded:text-foreground tw:dark:hover:bg-muted/50',
+        // CUSTOM: Added the same data-quiet-focus condition to the focus-visible border as the base
+        // classes above have
         destructive:
-          'tw:bg-destructive/10 tw:text-destructive tw:hover:bg-destructive/20 tw:focus-visible:border-destructive/40 tw:focus-visible:ring-destructive/20 tw:dark:bg-destructive/20 tw:dark:hover:bg-destructive/30 tw:dark:focus-visible:ring-destructive/40',
+          'tw:bg-destructive/10 tw:text-destructive tw:hover:bg-destructive/20 tw:not-[:where([data-quiet-focus])]:focus-visible:border-destructive/40 tw:focus-visible:ring-destructive/20 tw:dark:bg-destructive/20 tw:dark:hover:bg-destructive/30 tw:dark:focus-visible:ring-destructive/40',
         link: 'tw:text-primary tw:underline-offset-4 tw:hover:underline',
         // CUSTOM: Added 'subtle' variant — no background, muted color at rest, foreground on hover.
         // Use when a button should visually recede into the layout by default.

@@ -5,6 +5,8 @@ import { cn } from '@/utils/shadcn-ui/utils';
 import { IconChevronRight, IconCheck } from '@tabler/icons-react';
 // CUSTOM: Dismiss the menu when the window blurs (a click into another iframe)
 import { useDismissOnWindowBlur } from '@/hooks/use-dismiss-on-window-blur.hook';
+// CUSTOM: Hide the trigger's focus ring when a pointer close returns focus to it
+import { useQuietFocusReturn } from '@/hooks/use-quiet-focus-return.hook';
 // CUSTOM: Import shared z-index constant to ensure context menus stack above the dock
 import { Z_INDEX_ABOVE_DOCK } from '@/components/z-index';
 
@@ -76,7 +78,13 @@ function ContextMenuContent({
   // root menu. The returned ref callback also forwards the caller's ref, and the returned
   // onCloseAutoFocus also keeps focus out of another frame on close (a context menu has no trigger
   // to restore), while still calling the caller's handler.
-  const blurDismissProps = useDismissOnWindowBlur({ ref, onCloseAutoFocus });
+  // CUSTOM: Added useQuietFocusReturn so a menu closed with the pointer returns focus to where it
+  // was without showing the focus ring there. It wraps the caller's onCloseAutoFocus, which still runs.
+  const quietOnCloseAutoFocus = useQuietFocusReturn(onCloseAutoFocus);
+  const blurDismissProps = useDismissOnWindowBlur({
+    ref,
+    onCloseAutoFocus: quietOnCloseAutoFocus,
+  });
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content
