@@ -17,7 +17,14 @@ import {
 import { TooltipProvider } from 'platform-bible-react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
-import { type ComponentProps, Fragment, useCallback, useMemo, useState } from 'react';
+import {
+  type ComponentProps,
+  Fragment,
+  type ReactElement,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
 import type {
   CurrentAppShellBox,
   CurrentAppShellPanel,
@@ -45,8 +52,16 @@ import {
   useCombinedEditorConnections,
 } from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
+import { CombinedRealEditor } from './combined/combined-real-editor.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
 import { NotInStoryPlaceholder } from './combined/combined-not-in-story.component';
+import {
+  APP_PROPS_BY_SITUATION,
+  LAYOUT_SITUATION_OPTION,
+  REGISTRATION_OPTION,
+  STORY_TABS_BY_SITUATION,
+  WITH_TEAM_LAYOUT,
+} from './combined/combined-layout-and-resources';
 import {
   type DesignOption,
   useDesignOption,
@@ -180,7 +195,6 @@ function withActiveTab(
   return activeId ? { ...panel, activeId } : panel;
 }
 
-/** Adds the bets' tabs to Simple's columns and opens the given tabs. */
 /**
  * Existing tabs, by web view type, that each bet works with besides its own tabs: the project
  * editor for every bet that works on the text. A bet missing here uses none.
@@ -211,9 +225,17 @@ function isTabUsedByBet(bet: CombinedBet, tab: CurrentAppShellPanel['tabs'][numb
 
 /**
  * Puts the bets' tabs in Simple's columns. With a single bet (its own story), the tabs it does not
- * use keep their title and icon but show {@link NotInStoryPlaceholder}.
+ * use keep their title and icon but show {@link NotInStoryPlaceholder}. With `isRealEditor`, the
+ * bets' tabs show it instead and Simple's own tabs keep their own content: the bets work on the
+ * sketch's project text, not on the real editor. With `storyTabs`, the tabs it lists keep their
+ * content or take the content it gives, and every other tab shows the placeholder.
  */
-function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readonly string[]) {
+function buildLayoutTransform(
+  bets: readonly CombinedBet[],
+  activeTabIds: readonly string[],
+  isRealEditor = false,
+  storyTabs: StoryTabs | undefined = undefined,
+) {
   const ownStoryBet = bets.length === 1 ? bets[0] : undefined;
   const transform = (box: CurrentAppShellBox): CurrentAppShellBox => ({
     ...box,
@@ -225,6 +247,28 @@ function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readon
         bet.tabs.filter((betTab) => betTab.column === column),
       );
       const panel = withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
+      if (isRealEditor) {
+        // A tab of Simple's own whose content a bet replaced gets its own content back.
+        const ownTabs = new Map(child.tabs.map((tab) => [tab.id, tab]));
+        return {
+          ...panel,
+          tabs: panel.tabs.map(
+            (tab) => ownTabs.get(tab.id) ?? { ...tab, content: <NotInStoryPlaceholder /> },
+          ),
+        };
+      }
+      if (storyTabs) {
+        return {
+          ...panel,
+          tabs: panel.tabs.map((tab) => {
+            const webViewType = webViewTypeOf(tab);
+            if (!webViewType || !storyTabs.usedWebViewTypes.includes(webViewType))
+              return { ...tab, content: <NotInStoryPlaceholder /> };
+            const content = storyTabs.contentByWebViewType?.[webViewType];
+            return content ? { ...tab, content } : tab;
+          }),
+        };
+      }
       if (!ownStoryBet) return panel;
       return {
         ...panel,
@@ -237,11 +281,29 @@ function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readon
   return transform;
 }
 
+/** The tabs of a story that is about Simple's own tabs rather than a bet's. */
+export type StoryTabs = {
+  /** Web view types of the tabs the story uses; the others show {@link NotInStoryPlaceholder}. */
+  usedWebViewTypes: readonly string[];
+  /** Content in place of a used tab's own, by web view type. */
+  contentByWebViewType?: Readonly<Record<string, ReactElement>>;
+};
+
 type CombinedDesignsAppProps = ComponentProps<typeof UnifiedDesignsApp> & {
   /** The bets in the window. Defaults to all of them. */
   bets?: readonly CombinedBet[];
   /** Tabs to open on, by id. Defaults to the first bet's own. */
   activeTabIds?: readonly string[];
+  /**
+   * The project editor is the real Scripture editor under its own toolbar, instead of the sketch's
+   * project text. The bets' tabs then show {@link NotInStoryPlaceholder}.
+   */
+  isRealEditor?: boolean;
+  /**
+   * For a story about Simple's own tabs: which of them it uses, and what some of them show. Pass a
+   * constant: the layout is rebuilt whenever it changes.
+   */
+  storyTabs?: StoryTabs;
 };
 
 /** The Unified designs window with the given bets built in. */
@@ -273,16 +335,18 @@ body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .d
 export function CombinedDesignsApp({
   bets = ALL_BETS,
   activeTabIds,
+  isRealEditor = false,
+  storyTabs,
   ...unifiedProps
 }: CombinedDesignsAppProps) {
   const opened = activeTabIds ?? bets[0]?.initialActiveTabIds ?? [];
   const openedKey = opened.join('|');
   const betKey = bets.map((bet) => bet.id).join('|');
   const simpleLayoutTransform = useMemo(
-    () => buildLayoutTransform(bets, opened),
+    () => buildLayoutTransform(bets, opened, isRealEditor, storyTabs),
     // The keys stand for the arrays, which stories pass as new literals on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [betKey, openedKey],
+    [betKey, openedKey, isRealEditor, storyTabs],
   );
   return (
     <CombinedEditorProvider>
@@ -290,6 +354,7 @@ export function CombinedDesignsApp({
       <ConnectedUnifiedDesignsApp
         {...unifiedProps}
         bets={bets}
+        isRealEditor={isRealEditor}
         simpleLayoutTransform={simpleLayoutTransform}
       />
     </CombinedEditorProvider>
@@ -323,8 +388,12 @@ const toLocation = (scrRef: SerializedVerseRef): EditorLocation => ({
 /** The window, connected to the bets' shared editor state: title bar, dock and main menu. */
 function ConnectedUnifiedDesignsApp({
   bets,
+  isRealEditor,
   ...unifiedProps
-}: ComponentProps<typeof UnifiedDesignsApp> & { bets: readonly CombinedBet[] }) {
+}: ComponentProps<typeof UnifiedDesignsApp> & {
+  bets: readonly CombinedBet[];
+  isRealEditor: boolean;
+}) {
   const {
     titleBarRequest,
     setLocationFromTitleBar,
@@ -421,7 +490,7 @@ function ConnectedUnifiedDesignsApp({
             {...unifiedProps}
             renamedItems={COMBINED_PROJECT_NAMES}
             isTitleBarProjectNameShrinking
-            projectEditorBody={<CombinedProjectText />}
+            projectEditorBody={isRealEditor ? <CombinedRealEditor /> : <CombinedProjectText />}
             extraMainMenuItems={mainMenuItems}
             onMainMenuCommand={dispatchMainMenuCommand}
             scrRefRequest={scrRefRequest}
@@ -445,7 +514,10 @@ function ConnectedUnifiedDesignsApp({
             hasProjectEditorParagraphStyle={false}
             // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
             // place at the top of the editor.
-            isProjectEditorToolbarHidden={!!takeover || !!highlight || !!focus?.toolbar}
+            // The real editor draws its own toolbar.
+            isProjectEditorToolbarHidden={
+              isRealEditor || !!takeover || !!highlight || !!focus?.toolbar
+            }
             // The project plan belongs to the This verse bet: its stage filter follows the plan.
             titleBarAfterMenusSlot={
               bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
@@ -522,6 +594,16 @@ export const Default: Story = {
     ],
   },
   parameters: { combinedStoryOptions: [OCCURRENCES_PLACE_OPTION] },
+};
+
+/**
+ * The window of Default with the real Scripture editor in the project editor's place, under the
+ * editor's own toolbar, on the sketch's Hawaiʻi Pidgin Genesis 1. The bets' tabs show "Not part of
+ * this story": they work on the sketch's own project text.
+ */
+export const RealEditor: Story = {
+  name: 'Real editor',
+  args: { isRealEditor: true, activeTabIds: [...checkingAssistantBet.initialActiveTabIds] },
 };
 
 /** The first-use wizard, opening into the combined window. */
@@ -604,6 +686,39 @@ export const Comments: Story = {
 };
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
 export const VerseOverview: Story = betStory(verseOverviewBet);
+
+const NO_BETS: readonly CombinedBet[] = [];
+const NO_TAB_IDS: readonly string[] = [];
+
+/** Layout and resources in the situation the strip picks; picking another opens the window afresh. */
+function CombinedLayoutAndResources() {
+  const situation = useDesignOption(LAYOUT_SITUATION_OPTION);
+  const known = situation in STORY_TABS_BY_SITUATION ? situation : WITH_TEAM_LAYOUT;
+  return (
+    <CombinedDesignsApp
+      key={known}
+      {...APP_PROPS_BY_SITUATION[known]}
+      bets={NO_BETS}
+      activeTabIds={NO_TAB_IDS}
+      storyTabs={STORY_TABS_BY_SITUATION[known]}
+    />
+  );
+}
+
+export const LayoutAndResources: Story = {
+  name: 'Layout and resources',
+  args: { bets: NO_BETS },
+  parameters: {
+    combinedStoryOptions: [LAYOUT_SITUATION_OPTION, REGISTRATION_OPTION],
+    docs: {
+      description: {
+        story:
+          'Setting up the texts around the project. The strip’s Layout picks the situation. With an existing team layout, HPB’s texts come from it: change one with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With no existing layout, HNF’s panels start empty: pick texts for yourself, or as an Administrator make a team layout, which fills the empty panels and asks before replacing a text you picked. With no layout and only free resources, no project is open: the model text says so, and Bible texts and Commentaries offer free texts only (WEB) unless Registration is Registered; with the library unreachable they ask you to register. The reference control still moves the panels, and the picks stay when you switch situations.',
+      },
+    },
+  },
+  render: () => <CombinedLayoutAndResources />,
+};
 // The dialog stories come last: each starts in its own dialog.
 // The literal names are for Storybook's index, which can't read `betStory`'s.
 export const ExportToPdf: Story = { ...betStory(printExportBet), name: 'Export to PDF' };

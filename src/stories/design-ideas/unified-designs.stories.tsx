@@ -786,10 +786,13 @@ function usePanelPicker(
  * picker stays disabled until they choose to pick a text themselves from the empty state's menu.
  */
 function usePickerLock(isEmpty: boolean) {
-  const { currentProject } = useSelection();
+  const { currentProject, isTeamLayoutEditable } = useSelection();
   const [unlockedProjectId, setUnlockedProjectId] = useState<string>();
   const isLocked =
-    isEmpty && canStartTeamLayout(currentProject) && unlockedProjectId !== currentProject?.id;
+    isEmpty &&
+    isTeamLayoutEditable &&
+    canStartTeamLayout(currentProject) &&
+    unlockedProjectId !== currentProject?.id;
   const unlock = useCallback(() => setUnlockedProjectId(currentProject?.id), [currentProject]);
   return { isLocked, unlock };
 }
@@ -835,8 +838,9 @@ function PanelEmptyState({
   pickLabel: string;
   onPick: () => void;
 }) {
-  const { currentProject, openTeamLayout } = useSelection();
-  const isTeamLayoutOffered = canStartTeamLayout(currentProject);
+  const { currentProject, openTeamLayout, isTeamLayoutEditable } = useSelection();
+  // Only where the window lets the user edit team layouts, as the editor toolbar's entry.
+  const isTeamLayoutOffered = isTeamLayoutEditable && canStartTeamLayout(currentProject);
   // The panel's tab icon, or the team layout icon while a team layout is what is offered first.
   const MediaIcon: LucideIcon = isTeamLayoutOffered ? PanelsTopLeft : PANEL_ICONS[panel];
   return (
