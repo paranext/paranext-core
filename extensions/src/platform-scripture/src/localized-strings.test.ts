@@ -176,11 +176,15 @@ describe('Manage Books tab title with a project', () => {
 });
 
 /**
- * The comments Manage Books gives the versions it saves before it changes books. Only C#
- * (`ManageBooksService`) uses these keys, and it has an English fallback, so a dropped value fails
- * nowhere else.
+ * The comments Manage Books gives the versions it saves before it changes books, and the error it
+ * shows when it could not save one. Only C# (`ManageBooksService` and
+ * `SaveVersionBeforeBookChanges`) uses these keys, and it has an English fallback, so a dropped
+ * value fails nowhere else.
  */
 describe.each([
+  '%manageBooks_error_fileNameNotInVersions%',
+  '%manageBooks_error_roleSavesNoVersion%',
+  '%manageBooks_error_versionNotSaved%',
   '%versionHistoryCommit_beforeCopyBooks%',
   '%versionHistoryCommit_beforeDeleteBooks%',
   '%versionHistoryCommit_beforeImportBooks%',
@@ -190,6 +194,12 @@ describe.each([
     expect(localizedStrings.es[key]).toBeTruthy();
     expect(localizedStrings.es[key]).not.toBe(localizedStrings.en[key]);
   });
+});
+
+it('names the file that version history cannot save, in English and Spanish', () => {
+  const key = '%manageBooks_error_fileNameNotInVersions%';
+  expect(localizedStrings.en[key]).toContain('{0}');
+  expect(localizedStrings.es[key]).toContain('{0}');
 });
 
 describe('not-yet-available toolbar tooltip', () => {

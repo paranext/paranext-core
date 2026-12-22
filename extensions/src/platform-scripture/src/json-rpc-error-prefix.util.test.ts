@@ -4,9 +4,9 @@ describe('stripJsonRpcErrorPrefix', () => {
   it('removes the prefix the network layer puts on a backend error', () => {
     expect(
       stripJsonRpcErrorPrefix(
-        'JSON-RPC Request error (-32000): Could not obtain write lock for the project',
+        'JSON-RPC Request error (-32000): The books were not changed because a version could not be saved first.',
       ),
-    ).toBe('Could not obtain write lock for the project');
+    ).toBe('The books were not changed because a version could not be saved first.');
   });
 
   it('removes the prefix repeated by more than one process boundary', () => {

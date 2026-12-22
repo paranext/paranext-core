@@ -218,7 +218,7 @@ internal sealed class ManageBooksService : NetworkObject
         new()
         {
             ["deleteBooks"] = Create(
-                "Delete books from a project. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; if no version can be saved, the books change anyway.",
+                "Delete books from a project. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes. An application without version history changes the books without a version.",
                 [Param("request", "Delete-books request.")],
                 ResultOf("object", "Delete-books result")
             ),
@@ -251,7 +251,7 @@ internal sealed class ManageBooksService : NetworkObject
                 )
             ),
             ["copyBooks"] = Create(
-                "Copy books from a source project to a destination project. First saves a version of the destination project if the latest one lacks any of the books' text, which can take up to about 20 seconds; if no version can be saved, the books change anyway.",
+                "Copy books from a source project to a destination project. First saves a version of the destination project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes. An application without version history changes the books without a version.",
                 [Param("request", "Copy-books request.")],
                 ResultOf("object", "Copy-books result")
             ),
@@ -279,7 +279,7 @@ internal sealed class ManageBooksService : NetworkObject
                 ResultOf("object", "Validation result")
             ),
             ["importBooks"] = Create(
-                "Import books into a project from files. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; if no version can be saved, the books change anyway.",
+                "Import books into a project from files. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes. An application without version history changes the books without a version.",
                 [Param("input", "Import-books input.")],
                 ResultOf("object", "Import-books result")
             ),
@@ -379,8 +379,8 @@ internal sealed class ManageBooksService : NetworkObject
     /// Wire entry point for book deletion. Maps to data-contracts.md Section 4.6.
     /// Preconditions (checked in order): BookNumbers non-empty → INVALID_ARGUMENT;
     /// projectId resolves → NOT_FOUND; admin-on-shared-project → PERMISSION_DENIED;
-    /// every requested book present → NOT_FOUND; WriteLock obtainable → UNAVAILABLE.
-    /// Tries to save a version of the project first.
+    /// every requested book present → NOT_FOUND; version of the project saved →
+    /// FAILED_PRECONDITION; WriteLock obtainable → UNAVAILABLE.
     /// </summary>
     /// <param name="request">Project ID + book numbers to delete.</param>
     /// <returns>Result with success flag, deleted count, warnings, errors.</returns>
@@ -1046,8 +1046,8 @@ internal sealed class ManageBooksService : NetworkObject
     /// Preconditions (checked in order): BookNumbers non-empty →
     /// INVALID_ARGUMENT; From and To project IDs differ → INVALID_ARGUMENT;
     /// both projects resolve → NOT_FOUND; destination not a non-admin
-    /// shared project → PERMISSION_DENIED; orchestrator WriteLock obtainable →
-    /// UNAVAILABLE. Tries to save a version of the destination first.
+    /// shared project → PERMISSION_DENIED; version of the destination saved →
+    /// FAILED_PRECONDITION; orchestrator WriteLock obtainable → UNAVAILABLE.
     ///
     /// After a successful copy, calls
     /// <c>_pdpFactory.GetExistingProjectDataProvider(toProjectId)?.SendFullProjectUpdateEvent()</c>
@@ -1307,8 +1307,8 @@ internal sealed class ManageBooksService : NetworkObject
     /// Preconditions (checked in order): projectId resolves → NOT_FOUND;
     /// project editable → FAILED_PRECONDITION; admin-on-shared-project →
     /// PERMISSION_DENIED; no overlapping included files → FAILED_PRECONDITION;
-    /// orchestrator WriteLock obtainable → UNAVAILABLE. Tries to save a version
-    /// of the project first.
+    /// version of the project saved → FAILED_PRECONDITION; orchestrator
+    /// WriteLock obtainable → UNAVAILABLE.
     ///
     /// After a successful import, calls
     /// <c>_pdpFactory.GetExistingProjectDataProvider(projectId)?.SendFullProjectUpdateEvent()</c>

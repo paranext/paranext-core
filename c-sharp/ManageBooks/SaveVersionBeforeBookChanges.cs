@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Text;
 using Paranext.DataProvider.NetworkObjects;
 using Paranext.DataProvider.ParatextUtils;
 using Paranext.DataProvider.Projects.SendReceive;
@@ -11,14 +12,26 @@ using PtxUtils;
 namespace Paranext.DataProvider.ManageBooks;
 
 /// <summary>
-/// Tries to make sure that a version of a project has the text of the books that Manage books is
-/// about to delete, replace or import, and then changes them, so the user can get back what a book
-/// had just before. Best-effort, as the editor's snapshot before an edit
-/// (commitVersionHistorySnapshot in the scripture editor): if no version can be saved, the reason
-/// is logged and the books change anyway. Used by <see cref="ManageBooksService"/>.
+/// Makes sure that a version of a project has the text of the books that Manage books is about to
+/// delete, replace or import, and then changes them, so the user can get back what a book had just
+/// before. Used by <see cref="ManageBooksService"/>.
 /// </summary>
 internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
 {
+    // Delete, copy and import guard: a version must have the text of the books first. Says nothing of
+    // the reason, which can be Paratext itself that is using the version history.
+    internal const string VersionNotSavedKey = "%manageBooks_error_versionNotSaved%";
+    internal const string VersionNotSavedFallback =
+        "No book was changed because a version of the project could not be saved first. Try again in a moment. If this keeps happening, restart the app.";
+
+    // Trying again would not help in these two cases
+    internal const string RoleSavesNoVersionKey = "%manageBooks_error_roleSavesNoVersion%";
+    internal const string RoleSavesNoVersionFallback =
+        "No book was changed because a version of the project must be saved first, and your role in the project does not allow that. Ask someone who can edit the project.";
+    internal const string FileNameNotInVersionsKey = "%manageBooks_error_fileNameNotInVersions%";
+    internal const string FileNameNotInVersionsFallback =
+        "No book was changed because version history cannot save a book whose file name has accented or non-English letters: {0}";
+
     // One save, and one more for text that was written to the project during the first.
     private const int MaxSaves = 2;
 
@@ -38,9 +51,9 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         LocalizationService.GetLocalizedString(papiClient, key, fallback);
 
     /// <summary>
-    /// Changes books, first saving a version if the latest one lacks any of their text, so the user
-    /// can get back what a book had just before. If the version history stays locked, or the save
-    /// fails or is not done in time, logs it and changes the books without a version.
+    /// Changes books once a version has their text, so the user can get back what a book had just
+    /// before. Saves a version if the latest one lacks any of it. If that cannot be done in time, no
+    /// book is changed, then or later.
     ///
     /// <para>Runs off the thread that serves this process's requests, so waiting for the version
     /// history stalls nobody. (While ParatextData saves, it holds the project's write lock, and an
@@ -67,16 +80,17 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         using (SendReceiveWriteLock.EnterWrite(projectId))
             checkedScrText = check().ScrText;
 
-        // False once no (further) save is to be tried
-        bool trySave = true;
+        bool needsVersion = true;
 
         return Task.Run(async () =>
         {
             var elapsed = Stopwatch.StartNew();
             for (int saves = 0; ; saves++)
             {
-                if (trySave)
-                    trySave = await WaitForVersionHistoryAsync(checkedScrText, projectId, elapsed);
+                // Before the look: a save by Paratext itself holds the write lock taken below too
+                bool isHistoryLocked =
+                    needsVersion
+                    && !await WaitForVersionHistoryAsync(checkedScrText, projectId, elapsed);
 
                 WriteLock? writeLock = WriteLockManager.Default.ObtainLock(
                     WriteScope.ProjectText(checkedScrText),
@@ -93,28 +107,17 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
                         )
                     );
                 }
+                string[] unsavedFiles;
                 try
                 {
                     // Refuses if a sync has started since, and makes one that starts now wait
                     using var _ = SendReceiveWriteLock.EnterWrite(projectId);
                     // A sync can reload the project, so the role check below uses this one
                     (checkedScrText, IEnumerable<int> bookNums) = check();
-                    bool mustSave = trySave && HasBookTextInNoVersion(checkedScrText, bookNums);
-                    if (mustSave && saves == MaxSaves)
-                        mustSave = LogNoVersion(
-                            projectId,
-                            "its books had unsaved text after every save"
-                        );
-                    // ParatextData answers a commit by an Observer by discarding the project's
-                    // unsaved changes, so an Observer who is a temporary administrator (and so passes
-                    // the administrator checks) never asks for a save, even where the application
-                    // has no version history: only a save would tell.
-                    else if (mustSave && !checkedScrText.Permissions.HaveRoleNotObserver)
-                        mustSave = LogNoVersion(
-                            projectId,
-                            "the user has no editing role, so no version can be saved"
-                        );
-                    if (!mustSave)
+                    unsavedFiles = needsVersion
+                        ? GetFilesInNoVersion(checkedScrText, bookNums)
+                        : [];
+                    if (unsavedFiles.Length == 0)
                         return changeBooks(checkedScrText, writeLock);
                 }
                 finally
@@ -122,7 +125,33 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
                     writeLock.Release();
                 }
 
-                trySave = await SaveVersionAsync(projectId, comment, elapsed);
+                // ParatextData answers a commit by an Observer by discarding the project's unsaved
+                // changes. An Observer who is a temporary administrator passes the administrator
+                // checks, so is refused here, even where the application has no version history: only
+                // a save would tell.
+                if (!checkedScrText.Permissions.HaveRoleNotObserver)
+                    throw VersionNotSaved(
+                        projectId,
+                        "the user has no editing role, so no version can be saved",
+                        Loc(RoleSavesNoVersionKey, RoleSavesNoVersionFallback)
+                    );
+                if (isHistoryLocked)
+                    throw VersionNotSaved(projectId, "its version history stayed locked");
+                if (saves == MaxSaves)
+                {
+                    const string reason = "its books had unsaved text after every save";
+                    // On Windows, ParatextData leaves these files out of every version
+                    string[] neverSaved = [.. unsavedFiles.Where(file => !Ascii.IsValid(file))];
+                    throw neverSaved.Length == 0
+                        ? VersionNotSaved(projectId, reason)
+                        : VersionNotSaved(
+                            projectId,
+                            reason,
+                            Loc(FileNameNotInVersionsKey, FileNameNotInVersionsFallback)
+                                .Replace("{0}", string.Join(", ", neverSaved))
+                        );
+                }
+                needsVersion = await SaveVersionAsync(projectId, comment, elapsed);
             }
         });
     }
@@ -130,9 +159,10 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
     /// <summary>
     /// Waits until nobody holds a lock on the project's version history. A save that meets a lock
     /// waits for it about ten minutes, and can hold the project's write lock meanwhile, which refuses
-    /// everything typed in the project. Throws the gate's own error if a sync starts meanwhile.
+    /// everything typed in the project.
     /// </summary>
-    /// <returns>Whether a save may be tried: false if the history stayed locked too long.</returns>
+    /// <returns>False if the history stayed locked until <see cref="SaveVersionTimeLimit"/>. The
+    /// books may still change if the latest version has their text.</returns>
     private async Task<bool> WaitForVersionHistoryAsync(
         ScrText scrText,
         string projectId,
@@ -143,22 +173,23 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         {
             ThrowIfSyncing(projectId);
             if (elapsed.Elapsed >= SaveVersionTimeLimit)
-                return LogNoVersion(projectId, "its version history stayed locked");
+                return false;
             await Task.Delay(s_historyLockPollInterval);
         }
         return true;
     }
 
     /// <summary>
-    /// Saves a version of the project in its version history, best-effort: if that fails or is not
-    /// done by <see cref="SaveVersionTimeLimit"/>, logs it.
+    /// Saves a version of the project in its version history. Throws if that fails or is not done
+    /// by <see cref="SaveVersionTimeLimit"/>: any failure other than there being no version history
+    /// refuses the request, so no book is changed without a version.
     /// </summary>
-    /// <returns>Whether a version was saved, so whether to look again at what is saved.</returns>
+    /// <returns>Whether this application has a version history.</returns>
     private async Task<bool> SaveVersionAsync(string projectId, string comment, Stopwatch elapsed)
     {
         TimeSpan timeLeft = SaveVersionTimeLimit - elapsed.Elapsed;
         if (timeLeft <= TimeSpan.Zero)
-            return LogNoVersion(projectId, "there was no time left for a save");
+            throw VersionNotSaved(projectId, "there was no time left for a save");
 
         // forceCommit is true as in Paratext 9
         Task<bool> save = Task.Run(
@@ -184,16 +215,13 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
                 );
                 return false;
             }
-            return LogNoVersion(projectId, ex.ToString());
+            throw VersionNotSaved(projectId, ex.ToString());
         }
 
-        // The save cannot be stopped. While it saves it may hold the project's write lock, which the
-        // change then waits for as for any other.
+        // The save cannot be stopped. A version saved late does no harm; a book changed late would.
+        // The next try finds the text saved and needs no save of its own.
         ThreadingUtils.ObserveTaskLoggingErrorsToStderr(save, CommitChangesRequest);
-        return LogNoVersion(
-            projectId,
-            "saving took too long; a version saved later may already include the change"
-        );
+        throw VersionNotSaved(projectId, "saving took too long");
     }
 
     // The command's own "not implemented" error. Looked for in the message only: the text of other
@@ -206,14 +234,23 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         return ex.Message.Contains("ERROR_UNIMPLEMENTED", StringComparison.Ordinal);
     }
 
-    /// <summary>Logs that the books will change without a version that has their text.</summary>
-    /// <returns>False, so no further save is tried.</returns>
-    private static bool LogNoVersion(string projectId, string reason)
+    /// <summary>
+    /// The error to throw when no version could be saved. Throws the gate's own error instead if the
+    /// project is being synced, because the window has a message for that.
+    /// </summary>
+    /// <param name="projectId">Id of the project whose books were to change.</param>
+    /// <param name="reason">Why, for the log.</param>
+    /// <param name="message">What the user is told, if there is more to say than to try again.</param>
+    private Exception VersionNotSaved(string projectId, string reason, string? message = null)
     {
         Console.Error.WriteLine(
-            $"The books of project {projectId} will change without a version saved first: {reason}"
+            $"The books of project {projectId} were not changed, because no version was saved: {reason}"
         );
-        return false;
+        ThrowIfSyncing(projectId);
+        return PlatformErrorCodes.WithCode(
+            PlatformErrorCodes.FailedPrecondition,
+            message ?? Loc(VersionNotSavedKey, VersionNotSavedFallback)
+        );
     }
 
     private static void ThrowIfSyncing(string projectId)
@@ -226,7 +263,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
     /// <summary>
     /// Whether a lock is held on the project's version history, by Paratext or by another program.
     /// Asks Mercurial, which ignores a lock left by a program that died. Answers false when it cannot
-    /// ask: reading or saving meets the same trouble next.
+    /// ask: reading or saving meets the same trouble next, and refuses.
     /// </summary>
     private static bool IsVersionHistoryLocked(ScrText scrText)
     {
@@ -247,7 +284,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         }
         catch (Exception ex)
         {
-            // Reading or saving meets the same trouble next
+            // Reading or saving meets the same trouble next, and refuses
             Console.Error.WriteLine($"Could not ask whether a version history is locked: {ex}");
             return false;
         }
@@ -258,13 +295,13 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         Hg.Default is not null && Hg.Default.IsRepository(directory);
 
     /// <summary>
-    /// Whether the latest version lacks any text of the given books. Only a file that Mercurial calls
-    /// clean counts as saved, so a file it does not know, or a failure to ask, counts as unsaved
-    /// (answers true, so a version is saved first).
+    /// The files of the given books if the latest version lacks any of their text, otherwise none.
+    /// Only a file that Mercurial calls clean counts as saved, so a file it does not know, or a
+    /// failure to ask, counts as unsaved (so the books are not changed without a version).
     /// Other files are not looked at: they stay in the project, and ParatextData never saves some of
     /// them.
     /// </summary>
-    private static bool HasBookTextInNoVersion(ScrText scrText, IEnumerable<int> bookNums)
+    private static string[] GetFilesInNoVersion(ScrText scrText, IEnumerable<int> bookNums)
     {
         string[] files =
         [
@@ -272,7 +309,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
                 .Select(bookNum => scrText.Settings.BookFileName(bookNum, true))
                 .Where(scrText.FileManager.Exists),
         ];
-        return files.Length != 0 && HasFilesInNoVersion(scrText.Directory, files);
+        return files.Length != 0 && HasFilesInNoVersion(scrText.Directory, files) ? files : [];
     }
 
     /// <summary>
