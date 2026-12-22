@@ -35,6 +35,7 @@ import {
   ReplaceAll,
   SkipForward,
   TextSearch,
+  Undo2,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -99,18 +100,24 @@ const STRINGS = {
   skipNeedsResult: 'Select a result to skip it',
   replaceAllNeedsResults: 'No results to replace',
   cancel: 'Cancel',
-  confirmReplaceAllTitle: 'Replace all matches?',
-  confirmReplaceAll: (
-    count: number,
-    query: string,
-    replaceTerm: string,
-    scope: string,
-    readOnlyCount: number,
-  ) =>
-    (replaceTerm
-      ? `Replace all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ with ‘${replaceTerm}’ in ${scope}?`
-      : `Delete all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ in ${scope}? The replacement is empty.`) +
-    (readOnlyCount > 0 ? ` ${readOnlyCount} more in chapters you can't edit stay unchanged.` : ''),
+  confirmReplaceAllTitle: (query: string, replaceTerm: string) =>
+    replaceTerm ? `Replace “${query}” with “${replaceTerm}”?` : `Delete “${query}”?`,
+  confirmReplaceAllScope: (scope: string, replaceTerm: string) =>
+    replaceTerm
+      ? `Matches to replace in ${scope}:`
+      : `Matches to delete in ${scope} (the replacement is empty):`,
+  confirmReplaceAllTotal: 'Total',
+  confirmReplaceAllReadOnly: (readOnlyCount: number) =>
+    `${readOnlyCount} more in chapters you can't edit stay unchanged.`,
+  replaced: 'Replaced',
+  undo: 'Undo',
+  undoAll: 'Undo all',
+  dismissReplaced: 'Dismiss, keeping the replacement',
+  undoReadOnly: "You can't edit this chapter, so the replacement can't be undone",
+  replacedSummary: (count: number, query: string, replaceTerm: string) =>
+    replaceTerm
+      ? `Replaced ${count} ${count === 1 ? 'match' : 'matches'} of “${query}” with “${replaceTerm}”`
+      : `Deleted ${count} ${count === 1 ? 'match' : 'matches'} of “${query}”`,
   replacedToast: (count: number, chapters: string, readOnlyCount: number) =>
     `Replaced ${count} in ${chapters}${
       readOnlyCount > 0 ? `; ${readOnlyCount} in chapters you can't edit left unchanged` : ''
@@ -192,6 +199,122 @@ function isSameMatch(one: HighlightMatch, other: HighlightMatch): boolean {
     one.start === other.start &&
     one.text === other.text
   );
+}
+
+/** A change Replace made in one verse: `before`, at `start`, became `after`. */
+type VerseEdit = {
+  book: string;
+  chapter: number;
+  verse: number;
+  start: number;
+  before: string;
+  after: string;
+};
+
+/**
+ * What a Replace or a Replace all changed, kept in the results list so it can be undone. Each
+ * edit's `start` is where its text is in the verse now: it moves as other replaces and undos change
+ * the text before it.
+ */
+type ReplacedRecord = { id: string; edits: VerseEdit[] } & (
+  | {
+      kind: 'result';
+      ref: string;
+      contextBefore: string;
+      replacement: string;
+      contextAfter: string;
+    }
+  | { kind: 'all'; count: number; query: string; replaceTerm: string }
+);
+
+/**
+ * The edits replacing a result makes: the replacement in its first verse, and its text removed from
+ * the verses it runs on into, as `applyReplacements` does.
+ */
+function editsOf(result: FindResult, verses: readonly string[], replacement: string): VerseEdit[] {
+  return result.parts.map((part, index) => ({
+    book: result.book,
+    chapter: result.chapter,
+    verse: part.verse,
+    start: part.start,
+    before: verses[part.verse - 1].slice(part.start, part.end),
+    after: index === 0 ? replacement : '',
+  }));
+}
+
+const isSameVerse = (one: VerseEdit, other: VerseEdit) =>
+  one.book === other.book && one.chapter === other.chapter && one.verse === other.verse;
+
+/**
+ * The records with their edits moved to where their text is once `changes` are made, each change's
+ * `before` at `start` (in the text as it was) becoming its `after`.
+ */
+function shiftedRecords(
+  records: readonly ReplacedRecord[],
+  changes: readonly VerseEdit[],
+): ReplacedRecord[] {
+  return records.map((record) => ({
+    ...record,
+    edits: record.edits.map((edit) => {
+      const shift = changes
+        .filter((change) => isSameVerse(change, edit) && change.start < edit.start)
+        .reduce((sum, change) => sum + change.after.length - change.before.length, 0);
+      return shift === 0 ? edit : { ...edit, start: edit.start + shift };
+    }),
+  }));
+}
+
+/**
+ * The verses of each chapter the edits are in, with the edits undone, and which edits were: one
+ * whose replacement has since been typed over stays as it is.
+ */
+function undoneVerses(edits: readonly VerseEdit[], textOf: VersesOf) {
+  const chapters = new Map<string, { book: string; chapter: number; verses: string[] }>();
+  const undone: VerseEdit[] = [];
+  // From the end of each verse back, so each edit's offset still holds when it is undone.
+  [...edits]
+    .sort((one, other) => other.start - one.start)
+    .forEach((edit) => {
+      const key = `${edit.book} ${edit.chapter}`;
+      const chapter = chapters.get(key) ?? {
+        book: edit.book,
+        chapter: edit.chapter,
+        verses: [...textOf(edit.book, edit.chapter)],
+      };
+      chapters.set(key, chapter);
+      const text = chapter.verses[edit.verse - 1];
+      const end = edit.start + edit.after.length;
+      if (text === undefined || text.slice(edit.start, end) !== edit.after) return;
+      chapter.verses[edit.verse - 1] = text.slice(0, edit.start) + edit.before + text.slice(end);
+      undone.push(edit);
+    });
+  return { chapters: [...chapters.values()], undone };
+}
+
+/**
+ * Whether a result lies in text a Replace put there. It is not a result while the replaced row is
+ * in the list, so Replace moves past it and Replace all leaves it alone.
+ */
+function isInReplacedText(result: FindResult, records: readonly ReplacedRecord[]): boolean {
+  return records.some((record) =>
+    record.edits.some(
+      (edit) =>
+        edit.after.length > 0 &&
+        edit.book === result.book &&
+        edit.chapter === result.chapter &&
+        result.parts.some(
+          (part) =>
+            part.verse === edit.verse &&
+            part.start < edit.start + edit.after.length &&
+            part.end > edit.start,
+        ),
+    ),
+  );
+}
+
+/** Where a verse offset is in the chapter joined with a space between verses, as results count. */
+function joinedOffset(verses: readonly string[], verse: number, start: number): number {
+  return verses.slice(0, verse - 1).reduce((sum, text) => sum + text.length + 1, 0) + start;
 }
 
 function wordsBefore(text: string): string {
@@ -345,6 +468,114 @@ function FindResultCard({
   );
 }
 
+/** Undo, prominent, and ✕ on a replaced row; Undo carries why it is disabled, if it is. */
+function ReplacedRowActions({
+  undoLabel,
+  undoReason,
+  onUndo,
+  onDismiss,
+}: {
+  undoLabel: string;
+  undoReason?: string;
+  onUndo: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <span className="tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1">
+      <ReasonedButton size="sm" className="tw:h-7" onClick={onUndo} disabledReason={undoReason}>
+        <Undo2 className="tw:size-4" />
+        {undoLabel}
+      </ReasonedButton>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="tw:size-7"
+        aria-label={STRINGS.dismissReplaced}
+        title={STRINGS.dismissReplaced}
+        onClick={onDismiss}
+      >
+        <X className="tw:size-4" />
+      </Button>
+    </span>
+  );
+}
+
+const REPLACED_ROW_CLASS_NAME =
+  'tw:rounded-xl tw:border tw:border-dashed tw:bg-muted/40 tw:p-3 tw:text-muted-foreground';
+
+/**
+ * A result Replace has changed, greyed in its place in the list, with the replaced text in context.
+ * Previous and Next result step past it.
+ */
+function ReplacedResultRow({
+  record,
+  undoReason,
+  onUndo,
+  onDismiss,
+}: {
+  record: Extract<ReplacedRecord, { kind: 'result' }>;
+  undoReason?: string;
+  onUndo: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className={REPLACED_ROW_CLASS_NAME} data-replaced-row>
+      <div className="tw:mb-1 tw:flex tw:items-center tw:justify-between tw:gap-2">
+        <span className="tw:text-xs tw:font-medium">
+          {record.ref} · {STRINGS.replaced}
+        </span>
+        <ReplacedRowActions
+          undoLabel={STRINGS.undo}
+          undoReason={undoReason}
+          onUndo={onUndo}
+          onDismiss={onDismiss}
+        />
+      </div>
+      <p className="tw:font-serif tw:text-sm tw:leading-6">
+        {record.contextBefore}
+        {record.replacement ? (
+          <span className="tw:rounded-sm tw:bg-muted tw:px-0.5 tw:font-medium tw:text-foreground/70">
+            {record.replacement}
+          </span>
+        ) : (
+          <DeletionBar />
+        )}
+        {record.contextAfter}
+      </p>
+    </div>
+  );
+}
+
+/** What Replace all changed, greyed at the top of the list, with Undo all. */
+function ReplacedSummaryRow({
+  record,
+  undoReason,
+  onUndo,
+  onDismiss,
+}: {
+  record: Extract<ReplacedRecord, { kind: 'all' }>;
+  undoReason?: string;
+  onUndo: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className={`${REPLACED_ROW_CLASS_NAME} tw:flex tw:items-center tw:justify-between tw:gap-2`}
+      data-replaced-summary
+    >
+      <span className="tw:text-sm">
+        {STRINGS.replacedSummary(record.count, record.query, record.replaceTerm)}
+      </span>
+      <ReplacedRowActions
+        undoLabel={STRINGS.undoAll}
+        undoReason={undoReason}
+        onUndo={onUndo}
+        onDismiss={onDismiss}
+      />
+    </div>
+  );
+}
+
 /**
  * A button that may be disabled: the wrapper carries the reason, as a disabled button gets no
  * pointer events to show a title of its own.
@@ -417,25 +648,58 @@ function FindBarReplaceButton({
   );
 }
 
-/** Asks before Replace all changes every result at once. */
+/**
+ * Asks before Replace all changes every result at once: the search and its replacement, and how
+ * many matches it changes in each book, and in all.
+ */
 function ConfirmReplaceAllDialog({
   isOpen,
-  message,
+  query,
+  replaceTerm,
+  scope,
+  countsByBook,
+  readOnlyCount,
   onConfirm,
   onCancel,
 }: {
   isOpen: boolean;
-  message: string;
+  query: string;
+  replaceTerm: string;
+  scope: string;
+  countsByBook: readonly { book: string; count: number }[];
+  readOnlyCount: number;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const total = countsByBook.reduce((sum, { count }) => sum + count, 0);
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="tw:sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{STRINGS.confirmReplaceAllTitle}</DialogTitle>
-          <DialogDescription>{message}</DialogDescription>
+          <DialogTitle className="tw:font-serif">
+            {STRINGS.confirmReplaceAllTitle(query, replaceTerm)}
+          </DialogTitle>
+          <DialogDescription>
+            {STRINGS.confirmReplaceAllScope(scope, replaceTerm)}
+          </DialogDescription>
         </DialogHeader>
+        <dl className="tw:grid tw:grid-cols-[1fr_auto] tw:gap-x-6 tw:gap-y-1 tw:text-sm tw:tabular-nums">
+          {countsByBook.map(({ book, count }) => (
+            <div key={book} className="tw:contents">
+              <dt>{bookInfo(book)?.name ?? book}</dt>
+              <dd className="tw:text-end">{count}</dd>
+            </div>
+          ))}
+          <div className="tw:contents tw:font-semibold">
+            <dt className="tw:border-t tw:pt-1">{STRINGS.confirmReplaceAllTotal}</dt>
+            <dd className="tw:border-t tw:pt-1 tw:text-end">{total}</dd>
+          </div>
+        </dl>
+        {readOnlyCount > 0 && (
+          <p className="tw:text-sm tw:text-muted-foreground">
+            {STRINGS.confirmReplaceAllReadOnly(readOnlyCount)}
+          </p>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>
             {STRINGS.cancel}
@@ -538,6 +802,13 @@ function CombinedFindPanel() {
   const [scope, setScope] = useState<FindScope>('chapter');
   const [selectedBookIds, setSelectedBookIds] = useState<readonly string[]>(PROJECT_BOOK_IDS);
   const [isConfirmingReplaceAll, setIsConfirmingReplaceAll] = useState(false);
+  // What Replace and Replace all changed, newest last, until undone or dismissed.
+  const [replaced, setReplaced] = useState<readonly ReplacedRecord[]>([]);
+  const lastRecordId = useRef(0);
+  const newRecordId = () => {
+    lastRecordId.current += 1;
+    return `replaced-${lastRecordId.current}`;
+  };
 
   // The chapters the scope covers, in canonical order: the editor's chapter, the drafted chapters
   // of its book, or those of the chosen books. They follow the editor as it moves.
@@ -564,12 +835,13 @@ function CombinedFindPanel() {
   }));
 
   const searchKey = `${query}|${JSON.stringify(options)}|${scope}|${selectedBookIds.join(',')}`;
-  const { results: matches, isInvalidPattern } = searchChapters(
+  const { results: foundResults, isInvalidPattern } = searchChapters(
     searchedChapters,
     query,
     options,
     searchKey,
   );
+  const matches = foundResults.filter((result) => !isInReplacedText(result, replaced));
   const replaceOptions: ReplaceOptions = {
     replaceTerm,
     isRegexAllowed: options.isRegexAllowed,
@@ -674,6 +946,8 @@ function CombinedFindPanel() {
   useEffect(() => {
     if (previousSearchKey.current === searchKey) return;
     previousSearchKey.current = searchKey;
+    // A replaced row belongs to the search it was replaced in.
+    setReplaced([]);
     if (matches.length > 0) showResults(matches, versesOf, undefined);
     else if (highlight?.owner === 'find') showProjectText();
     // Only a new search calls for it; `showResults` is new on every render.
@@ -737,17 +1011,40 @@ function CombinedFindPanel() {
       else setOtherDraftVerse(book, chapter, index + 1, text);
     });
   };
-  const chapterOrder = (result: FindResult) =>
-    searchedChapters.findIndex((searchedChapter) =>
-      isInChapter(result, searchedChapter.book, searchedChapter.chapter),
+  const chapterIndexOf = (book: string, chapter: number) =>
+    searchedChapters.findIndex(
+      (searchedChapter) => searchedChapter.book === book && searchedChapter.chapter === chapter,
     );
+  const chapterOrder = (result: FindResult) => chapterIndexOf(result.book, result.chapter);
 
   /** Replaces the selected result and moves on to the next one, as the real Find does. */
   const replaceCurrent = () => {
     if (!currentMatch || !canEdit(currentMatch.book, currentMatch.chapter)) return;
     const { book, chapter } = currentMatch;
-    const nextVerses = applyReplacements(versesOf(book, chapter), [currentMatch], replaceOptions);
+    const verses = versesOf(book, chapter);
+    const replacement = replacementFor(currentMatch, replaceOptions);
+    const nextVerses = applyReplacements(verses, [currentMatch], replaceOptions);
     commit(book, chapter, nextVerses);
+    // The replaced result stays in the list, greyed, until it is undone or dismissed.
+    const edits = editsOf(currentMatch, verses, replacement);
+    const first = currentMatch.parts[0];
+    const last = currentMatch.parts[currentMatch.parts.length - 1];
+    const nextReplaced = shiftedRecords(
+      [
+        ...replaced,
+        {
+          id: newRecordId(),
+          edits,
+          kind: 'result',
+          ref: resultRef(currentMatch),
+          contextBefore: wordsBefore(verses[first.verse - 1].slice(0, first.start)),
+          replacement,
+          contextAfter: wordsAfter(verses[last.verse - 1].slice(last.end)),
+        },
+      ],
+      edits,
+    );
+    setReplaced(nextReplaced);
     const textOf: VersesOf = (otherBook, otherChapter) =>
       otherBook === book && otherChapter === chapter
         ? nextVerses
@@ -760,12 +1057,12 @@ function CombinedFindPanel() {
       query,
       options,
       searchKey,
-    ).results;
+    ).results.filter((result) => !isInReplacedText(result, nextReplaced));
     if (next.length === 0) {
       showProjectText();
       return;
     }
-    const resumeAt = currentMatch.from + replacementFor(currentMatch, replaceOptions).length;
+    const resumeAt = currentMatch.from + replacement.length;
     const order = chapterOrder(currentMatch);
     const nextIndex = next.findIndex(
       (result) =>
@@ -787,12 +1084,101 @@ function CombinedFindPanel() {
       if (inChapter.length > 0)
         commit(book, chapter, applyReplacements(verses, inChapter, replaceOptions));
     });
+    // One summary at the top of the list can undo them all.
+    const edits = editableMatches.flatMap((match) =>
+      editsOf(match, versesOf(match.book, match.chapter), replacementFor(match, replaceOptions)),
+    );
+    setReplaced(
+      shiftedRecords(
+        [
+          ...replaced,
+          {
+            id: newRecordId(),
+            edits,
+            kind: 'all',
+            count: editableMatches.length,
+            query,
+            replaceTerm,
+          },
+        ],
+        edits,
+      ),
+    );
     if (highlight?.owner === 'find') showProjectText();
     const chapters = [
       ...new Set(editableMatches.map((match) => `${match.book} ${match.chapter}`)),
     ].join(', ');
     sonner.success(STRINGS.replacedToast(editableMatches.length, chapters, readOnlyCount));
   };
+  // Matches Replace all changes, by book in canonical order, for its confirmation.
+  const countsByBook = PROJECT_BOOK_IDS.map((book) => ({
+    book,
+    count: editableMatches.filter((match) => match.book === book).length,
+  })).filter(({ count }) => count > 0);
+
+  const undoReasonOf = (record: ReplacedRecord) =>
+    record.edits.every((edit) => canEdit(edit.book, edit.chapter))
+      ? undefined
+      : STRINGS.undoReadOnly;
+  /** Puts back the text a replace changed, and takes its row out of the list. */
+  const undo = (record: ReplacedRecord) => {
+    const { chapters, undone } = undoneVerses(record.edits, versesOf);
+    chapters.forEach(({ book, chapter, verses }) => commit(book, chapter, verses));
+    setReplaced(
+      shiftedRecords(
+        replaced.filter((other) => other.id !== record.id),
+        undone.map((edit) => ({ ...edit, before: edit.after, after: edit.before })),
+      ),
+    );
+  };
+  /** Takes a replace's row out of the list, keeping the replacement. */
+  const dismiss = (record: ReplacedRecord) =>
+    setReplaced(replaced.filter((other) => other.id !== record.id));
+
+  // The list: Replace all's summaries at the top, newest first, then the results with each result
+  // Replace changed greyed in its place. A replaced result in a chapter the scope no longer covers
+  // is left out until the scope covers it again.
+  const summaries = replaced.flatMap((record) => (record.kind === 'all' ? [record] : [])).reverse();
+  const rows = [
+    ...matches.map((match, index) => ({
+      key: match.cardId,
+      chapterIndex: chapterOrder(match),
+      offset: match.from,
+      content: (
+        <FindResultCard
+          key={match.cardId}
+          verses={versesOf(match.book, match.chapter)}
+          match={match}
+          selection={selectionOf(match, index)}
+          replacement={mode === 'replace' ? replacementFor(match, replaceOptions) : undefined}
+          onSelect={select}
+        />
+      ),
+    })),
+    ...replaced.flatMap((record) => {
+      if (record.kind !== 'result') return [];
+      const [first] = record.edits;
+      const chapterIndex = chapterIndexOf(first.book, first.chapter);
+      if (chapterIndex < 0) return [];
+      return [
+        {
+          key: record.id,
+          chapterIndex,
+          offset: joinedOffset(versesOf(first.book, first.chapter), first.verse, first.start),
+          content: (
+            <ReplacedResultRow
+              key={record.id}
+              record={record}
+              undoReason={undoReasonOf(record)}
+              onUndo={() => undo(record)}
+              onDismiss={() => dismiss(record)}
+            />
+          ),
+        },
+      ];
+    }),
+  ].sort((one, other) => one.chapterIndex - other.chapterIndex || one.offset - other.offset);
+
   let replaceAllReason: string | undefined;
   if (matches.length === 0) replaceAllReason = STRINGS.replaceAllNeedsResults;
   else if (editableMatches.length === 0) replaceAllReason = STRINGS.replaceAllReadOnly;
@@ -938,32 +1324,29 @@ function CombinedFindPanel() {
         ref={resultsRef}
         className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:px-3 tw:pb-3"
       >
-        {matches.length === 0 ? (
+        {summaries.map((record) => (
+          <ReplacedSummaryRow
+            key={record.id}
+            record={record}
+            undoReason={undoReasonOf(record)}
+            onUndo={() => undo(record)}
+            onDismiss={() => dismiss(record)}
+          />
+        ))}
+        {rows.map((row) => row.content)}
+        {matches.length === 0 && (
           <p className="tw:py-8 tw:text-center tw:text-sm tw:font-light tw:text-muted-foreground">
             {emptyMessage}
           </p>
-        ) : (
-          matches.map((match, index) => (
-            <FindResultCard
-              key={match.cardId}
-              verses={versesOf(match.book, match.chapter)}
-              match={match}
-              selection={selectionOf(match, index)}
-              replacement={mode === 'replace' ? replacementFor(match, replaceOptions) : undefined}
-              onSelect={select}
-            />
-          ))
         )}
       </div>
       <ConfirmReplaceAllDialog
         isOpen={isConfirmingReplaceAll}
-        message={STRINGS.confirmReplaceAll(
-          editableMatches.length,
-          query,
-          replaceTerm,
-          scopeLabel(scope, location, selectedBookIds),
-          readOnlyCount,
-        )}
+        query={query}
+        replaceTerm={replaceTerm}
+        scope={scopeLabel(scope, location, selectedBookIds)}
+        countsByBook={countsByBook}
+        readOnlyCount={readOnlyCount}
         onConfirm={replaceAll}
         onCancel={() => setIsConfirmingReplaceAll(false)}
       />
@@ -985,8 +1368,10 @@ export const findBet: CombinedBet = {
     'Block), Show invisible characters (which also turns on a monospace font) and Display changes ' +
     'as — shared with the diffs ' +
     'in Comments and Version history. Replace sits in the bar over the project text, next to Previous and Next result, ' +
-    'and replaces the selected result, then moves on to the next. Replace all, in the tab, asks ' +
-    'for confirmation first. The filters button holds ' +
+    'and replaces the selected result, then moves on to the next; the replaced result stays in the ' +
+    'list, greyed, with Undo and ✕. Replace all, in the tab, asks for confirmation first, showing ' +
+    'how many matches it changes in each book, and leaves a summary at the top of the list with ' +
+    'Undo all. The filters button holds ' +
     'the real Find’s options — match content in, match boundaries, match case, whitespace ' +
     'flexibility and regex — and “Showing” picks the scope: Current chapter and Current book ' +
     'follow the editor as it moves to another chapter or book, and Choose books searches the ' +
