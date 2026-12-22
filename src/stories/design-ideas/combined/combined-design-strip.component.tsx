@@ -35,6 +35,7 @@ import {
   type DesignOption,
   ROLES,
   setDesignOption,
+  setOfferedDesignOptions,
   setRole,
   setWindowOs,
   useDesignOption,
@@ -408,6 +409,10 @@ export function CombinedDesignStrip({
   const role = useRole();
   const windowOs = useWindowOs();
   const options = [...storyOptions, ...bets.flatMap((bet) => bet.designOptions ?? [])];
+  const offeredIdsKey = options.map((option) => option.id).join('\n');
+  useLayoutEffect(() => {
+    setOfferedDesignOptions(offeredIdsKey ? offeredIdsKey.split('\n') : []);
+  }, [offeredIdsKey]);
   return (
     <div
       data-design-strip

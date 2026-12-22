@@ -80,6 +80,26 @@ export function useDesignOption(option: DesignOption): string {
   return useSyncExternalStore(subscribe, () => chosen[option.id] ?? option.defaultValue);
 }
 
+/** Ids of the options the current story's strip offers. */
+let offeredIds: ReadonlySet<string> = new Set();
+
+/** Called by the strip with the options it shows, so a story can tell which ones it offers. */
+export function setOfferedDesignOptions(ids: readonly string[]) {
+  if (ids.length === offeredIds.size && ids.every((id) => offeredIds.has(id))) return;
+  offeredIds = new Set(ids);
+  notify();
+}
+
+/**
+ * Like {@link useDesignOption}, but the default while the current story does not offer `option`: a
+ * choice made in another story does not carry over to one that has no say in it.
+ */
+export function useOfferedDesignOption(option: DesignOption): string {
+  const value = useDesignOption(option);
+  const isOffered = useSyncExternalStore(subscribe, () => offeredIds.has(option.id));
+  return isOffered ? value : option.defaultValue;
+}
+
 export function setDesignOption(id: string, value: string) {
   if (chosen[id] === value) return;
   chosen = { ...chosen, [id]: value };

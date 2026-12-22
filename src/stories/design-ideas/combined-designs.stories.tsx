@@ -667,7 +667,7 @@ export const Default: Story = {
     ],
   },
   parameters: {
-    combinedStoryOptions: [OCCURRENCES_PLACE_OPTION, LIST_SCOPE_OPTION, LEFT_COLUMN_SETUP_OPTION],
+    combinedStoryOptions: [OCCURRENCES_PLACE_OPTION, LIST_SCOPE_OPTION],
   },
 };
 

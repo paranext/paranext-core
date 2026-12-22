@@ -55,7 +55,7 @@ import {
   useModelTextShortName,
 } from '../unified-designs.stories';
 import { useCombinedEditor } from './combined-editor.context';
-import { type DesignOption, useDesignOption } from './combined-design-options';
+import { type DesignOption, useOfferedDesignOption } from './combined-design-options';
 import { BaseTextPanel, TextLabel } from './bets/exegetical-base-text-panel';
 import { BASE_TEXTS } from './bets/exegetical-base-text.data';
 import { sourceChapter } from './bets/exegetical-chapters';
@@ -122,7 +122,8 @@ export const LEFT_COLUMN_SETUP_OPTION: DesignOption = {
   defaultValue: LEFT_COLUMN_SETUP_CURRENT,
 };
 
-const useIsReduced = () => useDesignOption(LEFT_COLUMN_SETUP_OPTION) === LEFT_COLUMN_SETUP_REDUCED;
+const useIsReduced = () =>
+  useOfferedDesignOption(LEFT_COLUMN_SETUP_OPTION) === LEFT_COLUMN_SETUP_REDUCED;
 
 /** Which source text: MACULA Hebrew and Greek following the book, or one of them. */
 type SourceTextId = 'macula' | 'maculaHebrew' | 'maculaGreek';
