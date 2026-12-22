@@ -20,16 +20,16 @@
       "fallbackKey": "%manageBooks_delete_confirmBodyAllShared%"
     },
     "%manageBooks_delete_confirmBodyAllSharedVersionHistory%": {
-      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} is the project's short name."
     },
     "%manageBooks_delete_confirmBodyAllVersionHistory%": {
-      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} is the project's short name."
     },
     "%manageBooks_delete_confirmBodyPartialVersionHistory%": {
-      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} is the number of books, {1} the project's short name."
     },
     "%manageBooks_delete_confirmBodySharedVersionHistory%": {
-      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} is the number of books, {1} the project's short name."
     },
     "%manageBooks_delete_confirmBodySharedSendReceive%": {
       "deprecationInfo": {

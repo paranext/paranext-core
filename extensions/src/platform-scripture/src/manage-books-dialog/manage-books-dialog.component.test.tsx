@@ -478,6 +478,9 @@ describe('ManageBooksDialog delete confirmation', () => {
       const isGone = 'This cannot be undone.';
       expect(prompt).toHaveTextContent(canBringBooksBack ? comesBack : isGone);
       expect(prompt).not.toHaveTextContent(canBringBooksBack ? isGone : comesBack);
+      expect(prompt).toHaveTextContent(
+        books.length === 1 ? '1 book(s) will be deleted from' : 'All books will be deleted from',
+      );
       if (isSharedProject) expect(prompt).toHaveTextContent('deleted for all users');
       else expect(prompt).not.toHaveTextContent('all users');
     },
