@@ -1055,6 +1055,19 @@ export function useCurrentProjectShortName(): string | undefined {
   return useSelection().currentProject?.shortName;
 }
 
+/**
+ * The catalogue, the model text the window shows and its setter, for a design story's own control
+ * that picks the model text.
+ */
+export function useModelTextChoice(): {
+  items: readonly UnifiedItem[];
+  modelTextId: string | undefined;
+  setModelTextId: (id: string) => void;
+} {
+  const { catalog, modelTextId, setModelTextId } = useSelection();
+  return { items: catalog.items, modelTextId, setModelTextId };
+}
+
 /** The short name of the model text the window shows, such as "ESV"; undefined while none is picked. */
 export function useModelTextShortName(): string | undefined {
   const { catalog, modelTextId } = useSelection();

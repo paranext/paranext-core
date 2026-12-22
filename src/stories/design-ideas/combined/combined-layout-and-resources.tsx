@@ -11,7 +11,6 @@
  */
 import {
   Button,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -26,58 +25,20 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
-  Label,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Spinner,
-  ToggleGroup,
-  ToggleGroupItem,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
 } from 'platform-bible-react';
 import {
   ResourcePickerDialog,
   RESOURCE_PICKER_DIALOG_STRING_KEYS,
 } from 'platform-bible-react/experimental';
 import type { DblResourceData } from 'platform-bible-utils';
-import { BookOpen, ChevronDown, Columns2, Layers, PanelTop, Rows2 } from 'lucide-react';
-import {
-  type ComponentProps,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { BookOpen, ChevronDown } from 'lucide-react';
+import { type ComponentProps, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import { getLocalizedStrings } from '../../../../.storybook/localization.utils';
 import { BASE_TEXTS } from './bets/exegetical-base-text.data';
-import { TextLabel } from './bets/exegetical-base-text-panel';
-import {
-  ExegeticalSourceTextPanel,
-  type Shown,
-  type SourceViewOptions,
-  useSourceViewOptions,
-} from './bets/exegetical-source-text.component';
+import { LeftColumn } from './combined-left-column';
 import { type DesignOption } from './combined-design-options';
-import {
-  LayoutArrivalGate,
-  ModelTextPanel,
-  ModelTextPanelOptionsContext,
-  useCurrentProjectId,
-  useHasTeamLayout,
-} from '../unified-designs.stories';
 import { FULL_CATALOG } from '../unified-items.data';
 import type { UnifiedItem } from '../home-unified.component';
 import { getItemBookIds } from './combined-project-books';
@@ -110,36 +71,7 @@ const STRINGS = {
   commentariesBookNotAvailable: 'This book does not exist in this commentary.',
   downloadResources: 'Download resources…',
   selecting: 'Selecting resource…',
-  // The sketch's own.
-  leftColumnShows: 'Left column shows',
-  texts: 'Texts',
-  alsoShow: 'Also show',
-  sourceLanguageText: 'Source language text (Hebrew or Greek)',
-  enhancedResource: 'Enhanced Resource',
-  arrangement: 'Arrangement',
-  arrangementNeeds: 'Show the source text or the Enhanced Resource to arrange them.',
-  sourceTab: {
-    source: 'Source text',
-    english: 'Enhanced Resource',
-    both: 'Source and Enhanced',
-  } satisfies Record<Shown, string>,
-  customLayout: 'Custom layout',
-  pickedForYouOnly: 'Picked for you only. A team layout for this project would replace it.',
-  teamLayoutSetsLeftColumn:
-    'Everyone on the project sees this kind of text in the left column, with the text picked above.',
 };
-
-/** What the left column shows: a source language text, or a reference text used as Model or Base. */
-type LeftColumnKind = 'source' | 'model' | 'base';
-
-const LEFT_COLUMN_KINDS: readonly { value: LeftColumnKind; label: string }[] = [
-  { value: 'source', label: 'Source text' },
-  { value: 'model', label: 'Model text' },
-  { value: 'base', label: 'Base text' },
-];
-
-const isLeftColumnKind = (value: string): value is LeftColumnKind =>
-  LEFT_COLUMN_KINDS.some((kind) => kind.value === value);
 
 export const WITH_TEAM_LAYOUT = 'teamLayout';
 export const CUSTOM_LAYOUT = 'customLayout';
@@ -497,451 +429,6 @@ function MoreInfo({ body }: { body: string }) {
   );
 }
 
-/** How the source text and the Enhanced Resource line up with the Base or Model text. */
-type Arrangement = 'sideBySide' | 'stacked' | 'tabs';
-
-const ARRANGEMENTS: readonly { value: Arrangement; label: string; Icon: typeof Columns2 }[] = [
-  { value: 'sideBySide', label: 'Side by side', Icon: Columns2 },
-  { value: 'stacked', label: 'Stacked', Icon: Rows2 },
-  { value: 'tabs', label: 'Tabs', Icon: PanelTop },
-];
-
-const isArrangement = (value: string): value is Arrangement =>
-  ARRANGEMENTS.some((each) => each.value === value);
-
-/** The text the left column reads beside the project when no team layout sets it. */
-type ReferenceKind = 'model' | 'base';
-
-/** The left column a user sets up for themselves, for a project without a team layout. */
-type PersonalLeftColumn = {
-  reference: ReferenceKind;
-  isSourceShown: boolean;
-  isEnhancedShown: boolean;
-  arrangement: Arrangement;
-};
-
-const DEFAULT_PERSONAL_LEFT_COLUMN: PersonalLeftColumn = {
-  reference: 'model',
-  isSourceShown: false,
-  isEnhancedShown: false,
-  arrangement: 'sideBySide',
-};
-
-/**
- * The kind each sample project's team layout gives the left column, so switching projects shows a
- * different one. A team layout that arrives or is saved without one shows the Model text.
- */
-const TEAM_LEFT_COLUMN_KINDS: Readonly<Record<string, LeftColumnKind>> = {
-  'p-nnb': 'model',
-  'p-mrsyr': 'source',
-  'p-sw-obt': 'base',
-};
-
-/**
- * The left column per situation and project: the kind a team layout set, the user's own set-up, and
- * the kind the Team layout dialog is editing. Kept for the session, so it stays when the strip
- * switches; each situation keeps its own, as each opens its window afresh.
- */
-type LeftColumnState = {
-  teamKinds: Readonly<Record<string, LeftColumnKind>>;
-  personal: Readonly<Record<string, PersonalLeftColumn>>;
-  draft?: { key: string; kind: LeftColumnKind };
-};
-
-let leftColumnState: LeftColumnState = { teamKinds: {}, personal: {} };
-const leftColumnListeners = new Set<() => void>();
-const subscribeLeftColumn = (listener: () => void) => {
-  leftColumnListeners.add(listener);
-  return () => leftColumnListeners.delete(listener);
-};
-const getLeftColumnState = () => leftColumnState;
-const useLeftColumnState = () => useSyncExternalStore(subscribeLeftColumn, getLeftColumnState);
-
-function updateLeftColumnState(update: (state: LeftColumnState) => LeftColumnState) {
-  leftColumnState = update(leftColumnState);
-  leftColumnListeners.forEach((listener) => listener());
-}
-
-const keyOf = (situation: string, projectId: string) => `${situation}:${projectId}`;
-const projectIdOf = (key: string) => key.slice(key.indexOf(':') + 1);
-
-/** The kind the team layout set, or the sample project's, if either is known. */
-const knownTeamKind = (state: LeftColumnState, key: string): LeftColumnKind | undefined =>
-  state.teamKinds[key] ?? TEAM_LEFT_COLUMN_KINDS[projectIdOf(key)];
-
-const teamKindOf = (state: LeftColumnState, key: string): LeftColumnKind =>
-  knownTeamKind(state, key) ?? 'model';
-
-const personalOf = (state: LeftColumnState, key: string): PersonalLeftColumn =>
-  state.personal[key] ?? DEFAULT_PERSONAL_LEFT_COLUMN;
-
-function updatePersonal(key: string, change: Partial<PersonalLeftColumn>) {
-  updateLeftColumnState((state) => ({
-    ...state,
-    personal: { ...state.personal, [key]: { ...personalOf(state, key), ...change } },
-  }));
-}
-
-/** Whether the Team layout dialog changed the left column's kind, so the layout can be saved. */
-export function useHasLeftColumnDraft(situation: string): boolean {
-  const state = useLeftColumnState();
-  const { draft } = state;
-  return (
-    draft !== undefined &&
-    draft.key.startsWith(`${situation}:`) &&
-    draft.kind !== teamKindOf(state, draft.key)
-  );
-}
-
-/** Saving a team layout makes the dialog's kind the team's. */
-export function commitLeftColumnDraft(situation: string, projectId: string) {
-  const key = keyOf(situation, projectId);
-  updateLeftColumnState((state) =>
-    state.draft?.key === key
-      ? { ...state, teamKinds: { ...state.teamKinds, [key]: state.draft.kind }, draft: undefined }
-      : state,
-  );
-}
-
-/**
- * The Team layout dialog's setting for the left column's kind, under its Base or Model text picker,
- * which picks the text itself. Each opening of the dialog starts from the team's kind, or for a new
- * team layout from the kind of text the user reads there now.
- */
-export function TeamLayoutLeftColumnSetting({
-  situation,
-  projectId,
-}: {
-  situation: string;
-  projectId: string;
-}) {
-  const key = keyOf(situation, projectId);
-  const state = useLeftColumnState();
-  const id = useId();
-  useEffect(() => {
-    updateLeftColumnState((current) => ({
-      ...current,
-      draft: { key, kind: knownTeamKind(current, key) ?? personalOf(current, key).reference },
-    }));
-  }, [key]);
-  return (
-    <div className="tw:flex tw:flex-col tw:gap-1">
-      <Label htmlFor={id} className="tw:text-sm tw:font-medium">
-        {STRINGS.leftColumnShows}
-      </Label>
-      <span className="tw:text-xs tw:text-muted-foreground">
-        {STRINGS.teamLayoutSetsLeftColumn}
-      </span>
-      <Select
-        value={state.draft?.key === key ? state.draft.kind : teamKindOf(state, key)}
-        onValueChange={(value) => {
-          if (isLeftColumnKind(value))
-            updateLeftColumnState((current) => ({ ...current, draft: { key, kind: value } }));
-        }}
-      >
-        <SelectTrigger id={id} className="tw:w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {LEFT_COLUMN_KINDS.map((kind) => (
-            <SelectItem key={kind.value} value={kind.value}>
-              {kind.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-/** The custom-layout marking: the column's icon, with what a choice of the user's own means. */
-function CustomLayoutMark() {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          // Focusable, so the tooltip also opens from the keyboard.
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          aria-label={STRINGS.customLayout}
-          className="tw:flex tw:shrink-0 tw:items-center tw:text-muted-foreground"
-        >
-          <BookOpen className="tw:size-4" aria-hidden />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        <div className="tw:flex tw:flex-col tw:gap-0.5">
-          <span className="tw:font-medium">{STRINGS.customLayout}</span>
-          <span className="tw:opacity-80">{STRINGS.pickedForYouOnly}</span>
-        </div>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** The Model or Base text: the model text panel and its picker, labelled with its kind. */
-function ReferenceTextPanel({ kind }: { kind: ReferenceKind }) {
-  const options = useMemo(() => ({ rowEnd: <TextLabel kind={kind} /> }), [kind]);
-  return (
-    <ModelTextPanelOptionsContext.Provider value={options}>
-      <ModelTextPanel />
-    </ModelTextPanelOptionsContext.Provider>
-  );
-}
-
-/** Which of the source panel's texts show, from the user's set-up; undefined for neither. */
-function sourceShownOf({ isSourceShown, isEnhancedShown }: PersonalLeftColumn): Shown | undefined {
-  if (isSourceShown && isEnhancedShown) return 'both';
-  if (isSourceShown) return 'source';
-  return isEnhancedShown ? 'english' : undefined;
-}
-
-const TAB_CLASS = 'tw:h-8 tw:truncate tw:rounded-md tw:px-2.5 tw:text-sm';
-const SELECTED_TAB_CLASS = 'tw:bg-muted tw:font-medium tw:text-foreground';
-const OTHER_TAB_CLASS = 'tw:text-muted-foreground tw:hover:bg-muted/50 tw:hover:text-foreground';
-
-/**
- * The user's own left column: the Base or Model text, and with it the source text and the Enhanced
- * Resource if the user shows them, side by side, stacked, or as tabs.
- */
-function PersonalLeftColumnBody({
-  personalKey,
-  personal,
-  sourceOptions,
-}: {
-  personalKey: string;
-  personal: PersonalLeftColumn;
-  sourceOptions: SourceViewOptions;
-}) {
-  const [isSourceTabActive, setIsSourceTabActive] = useState(true);
-  const sourceShown = sourceShownOf(personal);
-  const referencePanel = <ReferenceTextPanel kind={personal.reference} />;
-  if (!sourceShown) return referencePanel;
-  const sourcePanel = (
-    <ExegeticalSourceTextPanel
-      options={sourceOptions}
-      shown={sourceShown}
-      onShownChange={(shown) =>
-        updatePersonal(personalKey, {
-          isSourceShown: shown !== 'english',
-          isEnhancedShown: shown !== 'source',
-        })
-      }
-    />
-  );
-  if (personal.arrangement === 'tabs') {
-    const tabs = [
-      { id: 'source', label: STRINGS.sourceTab[sourceShown], panel: sourcePanel },
-      {
-        id: 'reference',
-        label: LEFT_COLUMN_KINDS.find((each) => each.value === personal.reference)?.label,
-        panel: referencePanel,
-      },
-    ];
-    const activeId = isSourceTabActive ? 'source' : 'reference';
-    return (
-      <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden">
-        <div
-          role="tablist"
-          aria-label={STRINGS.texts}
-          className="tw:flex tw:h-[42px] tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2"
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`left-column-tab-${tab.id}`}
-              aria-selected={tab.id === activeId}
-              aria-controls={`left-column-tabpanel-${tab.id}`}
-              onClick={() => setIsSourceTabActive(tab.id === 'source')}
-              className={`${TAB_CLASS} ${tab.id === activeId ? SELECTED_TAB_CLASS : OTHER_TAB_CLASS}`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        {/* Both tabs stay mounted, so each text keeps its own options while the other shows. */}
-        {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            role="tabpanel"
-            id={`left-column-tabpanel-${tab.id}`}
-            aria-labelledby={`left-column-tab-${tab.id}`}
-            hidden={tab.id !== activeId}
-            className="tw:min-h-0 tw:flex-1"
-          >
-            {tab.panel}
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return (
-    // A new arrangement starts from its default sizes.
-    <ResizablePanelGroup
-      key={personal.arrangement}
-      orientation={personal.arrangement === 'sideBySide' ? 'horizontal' : 'vertical'}
-    >
-      <ResizablePanel id="left-column-source" defaultSize={50} minSize={20}>
-        {sourcePanel}
-      </ResizablePanel>
-      <ResizableHandle withHandle />
-      <ResizablePanel id="left-column-reference" defaultSize={50} minSize={20}>
-        {referencePanel}
-      </ResizablePanel>
-    </ResizablePanelGroup>
-  );
-}
-
-/**
- * The user's choice of what reads beside the Base or Model text, and how it lines up with it. The
- * column changes as the user chooses, with the popover still open.
- */
-function LeftColumnTextsPopover({
-  personalKey,
-  personal,
-}: {
-  personalKey: string;
-  personal: PersonalLeftColumn;
-}) {
-  const sourceId = useId();
-  const enhancedId = useId();
-  const hasOtherTexts = personal.isSourceShown || personal.isEnhancedShown;
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="tw:ms-auto tw:h-7 tw:gap-1 tw:px-2">
-          <Layers className="tw:size-4" aria-hidden />
-          {STRINGS.texts}
-          <ChevronDown className="tw:size-3.5" aria-hidden />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="tw:flex tw:w-72 tw:flex-col tw:gap-3">
-        <span className="tw:text-sm tw:font-medium">{STRINGS.alsoShow}</span>
-        <div className="tw:flex tw:items-center tw:gap-2">
-          <Checkbox
-            id={sourceId}
-            checked={personal.isSourceShown}
-            onCheckedChange={(checked) =>
-              updatePersonal(personalKey, { isSourceShown: checked === true })
-            }
-          />
-          <Label htmlFor={sourceId} className="tw:font-normal">
-            {STRINGS.sourceLanguageText}
-          </Label>
-        </div>
-        <div className="tw:flex tw:items-center tw:gap-2">
-          <Checkbox
-            id={enhancedId}
-            checked={personal.isEnhancedShown}
-            onCheckedChange={(checked) =>
-              updatePersonal(personalKey, { isEnhancedShown: checked === true })
-            }
-          />
-          <Label htmlFor={enhancedId} className="tw:font-normal">
-            {STRINGS.enhancedResource}
-          </Label>
-        </div>
-        <span className="tw:text-sm tw:font-medium">{STRINGS.arrangement}</span>
-        <ToggleGroup
-          type="single"
-          size="sm"
-          variant="outline"
-          aria-label={STRINGS.arrangement}
-          className="tw:w-full"
-          disabled={!hasOtherTexts}
-          value={personal.arrangement}
-          onValueChange={(value) => {
-            if (isArrangement(value)) updatePersonal(personalKey, { arrangement: value });
-          }}
-        >
-          {ARRANGEMENTS.map(({ value, label, Icon }) => (
-            <ToggleGroupItem
-              key={value}
-              value={value}
-              className="tw:flex-1 tw:gap-1 tw:text-xs tw:data-[state=on]:bg-primary/20"
-            >
-              <Icon className="tw:size-4" aria-hidden />
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        {!hasOtherTexts && (
-          <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.arrangementNeeds}</span>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/**
- * Column 1 with a project open. A team layout sets its kind of text as it sets the text, for
- * everyone; as with the team's model text, a member does not override it. Without one, the user
- * picks a Model or Base text for themselves and may show the source text and the Enhanced Resource
- * beside it, arranged as they choose.
- */
-function LayoutLeftColumn({ situation }: { situation: string }) {
-  const hasTeamLayout = useHasTeamLayout();
-  const key = keyOf(situation, useCurrentProjectId() ?? '');
-  const state = useLeftColumnState();
-  const sourceOptions = useSourceViewOptions();
-  if (hasTeamLayout) {
-    const kind = teamKindOf(state, key);
-    return (
-      <div className="tw:h-full tw:overflow-hidden tw:bg-background">
-        <LayoutArrivalGate panel="modelText">
-          {kind === 'source' ? (
-            <ExegeticalSourceTextPanel options={sourceOptions} />
-          ) : (
-            <ReferenceTextPanel kind={kind} />
-          )}
-        </LayoutArrivalGate>
-      </div>
-    );
-  }
-  const personal = personalOf(state, key);
-  return (
-    <TooltipProvider>
-      <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background">
-        <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-2">
-          <CustomLayoutMark />
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label={STRINGS.leftColumnShows}
-            value={personal.reference}
-            onValueChange={(value) => {
-              if (value === 'model' || value === 'base') updatePersonal(key, { reference: value });
-            }}
-          >
-            {LEFT_COLUMN_KINDS.filter((each) => each.value !== 'source').map((each) => (
-              <ToggleGroupItem
-                key={each.value}
-                value={each.value}
-                className="tw:px-2 tw:text-xs tw:data-[state=on]:bg-primary/20"
-              >
-                {each.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <LeftColumnTextsPopover personalKey={key} personal={personal} />
-        </div>
-        <div className="tw:min-h-0 tw:flex-1">
-          <LayoutArrivalGate panel="modelText">
-            <PersonalLeftColumnBody
-              personalKey={key}
-              personal={personal}
-              sourceOptions={sourceOptions}
-            />
-          </LayoutArrivalGate>
-        </div>
-      </div>
-    </TooltipProvider>
-  );
-}
-
 const MODEL_TEXT_WEB_VIEW_TYPE = 'platformScriptureEditor.modelText';
 const COMMENTARIES_WEB_VIEW_TYPE = 'platformScriptureEditor.commentaries';
 
@@ -954,11 +441,11 @@ const LAYOUT_WEB_VIEW_TYPES: readonly string[] = [
   COMMENTARIES_WEB_VIEW_TYPE,
 ];
 
-/** A situation with a project open: Simple's layout tabs, the left column's kind pickable. */
+/** A situation with a project open: Simple's layout tabs, the left column set up as in Texts. */
 const layoutStoryTabs = (situation: string): StoryTabs => ({
   usedWebViewTypes: LAYOUT_WEB_VIEW_TYPES,
   contentByWebViewType: {
-    [MODEL_TEXT_WEB_VIEW_TYPE]: <LayoutLeftColumn situation={situation} />,
+    [MODEL_TEXT_WEB_VIEW_TYPE]: <LeftColumn scope={situation} />,
   },
 });
 
@@ -974,7 +461,7 @@ export const STORY_TABS_BY_SITUATION: Readonly<Record<string, StoryTabs>> = {
   [FREE_RESOURCES_ONLY]: {
     usedWebViewTypes: LAYOUT_WEB_VIEW_TYPES,
     contentByWebViewType: {
-      [MODEL_TEXT_WEB_VIEW_TYPE]: <LayoutLeftColumn situation={FREE_RESOURCES_ONLY} />,
+      [MODEL_TEXT_WEB_VIEW_TYPE]: <LeftColumn scope={FREE_RESOURCES_ONLY} />,
       [BIBLE_TEXTS_WEB_VIEW_TYPE]: <ReadingPanel type="ScriptureResource" />,
       [COMMENTARIES_WEB_VIEW_TYPE]: <ReadingPanel type="CommentaryResource" />,
     },

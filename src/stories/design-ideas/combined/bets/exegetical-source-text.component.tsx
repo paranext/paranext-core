@@ -551,44 +551,57 @@ export function useSourceViewOptions(): SourceViewOptions {
   );
 }
 
-/** The ⋮ menu entries for the source text: its layout, then role colours and the legend. */
-export function SourceViewItems({ options }: { options: SourceViewOptions }) {
+/**
+ * The ⋮ menu entries for the source text: its layout, then role colours and the legend. With
+ * `isLayoutFixed`, the column keeps the side-by-side layout, so the layout entry is left out.
+ */
+export function SourceViewItems({
+  options,
+  isLayoutFixed = false,
+}: {
+  options: SourceViewOptions;
+  isLayoutFixed?: boolean;
+}) {
   const isSideBySide = options.layout === 'sideBySide';
   let legendDisabledReason: string | undefined;
   if (!isSideBySide) legendDisabledReason = STRINGS.needsSideBySide;
   else if (!options.isColouredByRole) legendDisabledReason = STRINGS.needsColourByRole;
   return (
     <>
-      <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
-      {/* A control, not a menu item: choosing a layout leaves the menu open. */}
-      <div className="tw:px-2 tw:py-1">
-        <ToggleGroup
-          onKeyDown={keepKeysInGroup}
-          type="single"
-          size="sm"
-          variant="outline"
-          aria-label={STRINGS.layout}
-          className="tw:w-full"
-          value={options.layout}
-          onValueChange={(value) => {
-            if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
-          }}
-        >
-          <ToggleGroupItem
-            value="sideBySide"
-            className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
-          >
-            {STRINGS.sideBySide}
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="inline"
-            className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
-          >
-            {STRINGS.inline}
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-      <DropdownMenuSeparator />
+      {!isLayoutFixed && (
+        <>
+          <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
+          {/* A control, not a menu item: choosing a layout leaves the menu open. */}
+          <div className="tw:px-2 tw:py-1">
+            <ToggleGroup
+              onKeyDown={keepKeysInGroup}
+              type="single"
+              size="sm"
+              variant="outline"
+              aria-label={STRINGS.layout}
+              className="tw:w-full"
+              value={options.layout}
+              onValueChange={(value) => {
+                if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
+              }}
+            >
+              <ToggleGroupItem
+                value="sideBySide"
+                className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              >
+                {STRINGS.sideBySide}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="inline"
+                className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              >
+                {STRINGS.inline}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <DropdownMenuSeparator />
+        </>
+      )}
       {/* Each span carries its item's reason while the item is disabled. */}
       <span className="tw:block" title={isSideBySide ? undefined : STRINGS.needsSideBySide}>
         <DropdownMenuCheckboxItem
@@ -639,6 +652,12 @@ type ExegeticalSourceTextPanelProps = {
   shown?: Shown;
   /** With `shown`: the panel's Show buttons ask the column to change it. */
   onShownChange?: (shown: Shown) => void;
+  /**
+   * When the column's own set-up picks the source text and the Enhanced Resource: the Show choices
+   * it allows (the buttons hide when it allows one), and whether it keeps the side-by-side layout.
+   * The panel's Choose texts menu is left out, as the column picks the texts.
+   */
+  columnTexts?: { showChoices: readonly Shown[]; isLayoutFixed: boolean };
 };
 
 export function ExegeticalSourceTextPanel({
@@ -646,6 +665,7 @@ export function ExegeticalSourceTextPanel({
   menu,
   shown: columnShown,
   onShownChange,
+  columnTexts,
 }: ExegeticalSourceTextPanelProps) {
   const [ownShown, setOwnShown] = useState<Shown>('both');
   const shown = columnShown ?? ownShown;
@@ -660,81 +680,89 @@ export function ExegeticalSourceTextPanel({
   const englishLabel = labels?.english.label ?? '';
   const pickedWord = isSameChapter(selectedWord, chapter) ? selectedWord : undefined;
   const { isColouredByRole, isLegendShown, setIsLegendShown } = options;
-  const isSideBySide = options.layout === 'sideBySide';
+  const isSideBySide = columnTexts?.isLayoutFixed || options.layout === 'sideBySide';
+  const isShowChoiceDisabled = (choice: Shown) => !columnTexts?.showChoices.includes(choice);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <style>{ROLE_CSS}</style>
       <div className="tw:flex tw:h-[42px] tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2">
-        <ToggleGroup
-          type="single"
-          size="sm"
-          variant="outline"
-          aria-label={STRINGS.show}
-          value={shown}
-          onValueChange={(value) => {
-            if (value === 'source' || value === 'both' || value === 'english') setShown(value);
-          }}
-        >
-          <ToggleGroupItem
-            className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
-            value="source"
-            aria-label={STRINGS.sourceLabel}
+        {(!columnTexts || columnTexts.showChoices.length > 1) && (
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            aria-label={STRINGS.show}
+            value={shown}
+            onValueChange={(value) => {
+              if (value === 'source' || value === 'both' || value === 'english') setShown(value);
+            }}
           >
-            {STRINGS.source}
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
-            value="both"
-            aria-label={STRINGS.bothLabel}
-          >
-            {STRINGS.both}
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
-            value="english"
-            aria-label={STRINGS.englishLabel(englishLabel)}
-          >
-            {englishLabel}
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="tw:size-7"
-              aria-label={STRINGS.chooseTexts}
-              title={STRINGS.chooseTexts}
+            <ToggleGroupItem
+              className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              value="source"
+              disabled={isShowChoiceDisabled('source')}
+              aria-label={STRINGS.sourceLabel}
             >
-              <ChevronDown className="tw:size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuLabel>{STRINGS.sourceTextHeading}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value="macula">
-              <DropdownMenuRadioItem value="macula">
-                {labels ? STRINGS.macula(labels) : ''}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>{STRINGS.enhancedResourceHeading}</DropdownMenuLabel>
-            {/* Only one English resource has sample data, so the other cannot be picked. */}
-            <DropdownMenuRadioGroup value="english">
-              <DropdownMenuRadioItem value="english">
-                {labels ? STRINGS.englishResource(labels) : ''}
-              </DropdownMenuRadioItem>
-              <span className="tw:block" title={STRINGS.notInSketch(englishLabel)}>
-                <DropdownMenuRadioItem value="esv" disabled>
-                  {STRINGS.esv}
+              {STRINGS.source}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              value="both"
+              disabled={isShowChoiceDisabled('both')}
+              aria-label={STRINGS.bothLabel}
+            >
+              {STRINGS.both}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              value="english"
+              disabled={isShowChoiceDisabled('english')}
+              aria-label={STRINGS.englishLabel(englishLabel)}
+            >
+              {englishLabel}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        {!columnTexts && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="tw:size-7"
+                aria-label={STRINGS.chooseTexts}
+                title={STRINGS.chooseTexts}
+              >
+                <ChevronDown className="tw:size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuLabel>{STRINGS.sourceTextHeading}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value="macula">
+                <DropdownMenuRadioItem value="macula">
+                  {labels ? STRINGS.macula(labels) : ''}
                 </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{STRINGS.enhancedResourceHeading}</DropdownMenuLabel>
+              {/* Only one English resource has sample data, so the other cannot be picked. */}
+              <DropdownMenuRadioGroup value="english">
+                <DropdownMenuRadioItem value="english">
+                  {labels ? STRINGS.englishResource(labels) : ''}
+                </DropdownMenuRadioItem>
+                <span className="tw:block" title={STRINGS.notInSketch(englishLabel)}>
+                  <DropdownMenuRadioItem value="esv" disabled>
+                    {STRINGS.esv}
+                  </DropdownMenuRadioItem>
+                </span>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <span className="tw:block" title={STRINGS.notInSketch(englishLabel)}>
+                <DropdownMenuItem disabled>{STRINGS.moreResources}</DropdownMenuItem>
               </span>
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <span className="tw:block" title={STRINGS.notInSketch(englishLabel)}>
-              <DropdownMenuItem disabled>{STRINGS.moreResources}</DropdownMenuItem>
-            </span>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {menu && (
           <DropdownMenu open={menu.menuOpen.open} onOpenChange={menu.menuOpen.onOpenChange}>
             <DropdownMenuTrigger asChild>
@@ -750,7 +778,7 @@ export function ExegeticalSourceTextPanel({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {menu.topItems}
-              <SourceViewItems options={options} />
+              <SourceViewItems options={options} isLayoutFixed={columnTexts?.isLayoutFixed} />
               {menu.bottomItems}
               <CopyrightItem onOpen={menu.onCopyright} />
             </DropdownMenuContent>

@@ -4,14 +4,31 @@
  * design questions of the story and its bets. Styled apart from the app on purpose, so it never
  * reads as part of the design under review.
  */
-import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { Monitor, Moon, MoreVertical, Sun } from 'lucide-react';
+import { Z_INDEX_FIRST_RUN } from 'platform-bible-react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { WindowSizeContext } from '../../platform/current-app-window-controls';
 import { toggleWindowMaximized, useIsWindowMaximized } from './combined-window-size';
-import { ThemeMockContext } from '../../../../.storybook/mocks/theme-mock-channel';
+import {
+  ThemeMockContext,
+  type ThemeMockColorScheme,
+} from '../../../../.storybook/mocks/theme-mock-channel';
 import { useFullAppDialogArea } from './combined-full-app-dialog';
 import { useCombinedThemeMock } from './combined-theme';
 import { LOGO_THEME_CSS } from './combined-logo-theme';
+import { DARK_SELECTION_CSS } from './combined-selection-tint';
+import { CAPPUCCINO_THEME_CSS } from './combined-cappuccino-theme';
 import { PANEL_COLOURS_CSS, PANEL_COLOURS_OPTION, usePanelColours } from './combined-panel-colours';
 import type { CombinedBet } from './combined-bet.model';
 import {
@@ -128,29 +145,230 @@ function DesignOptionSelect({ option }: { option: DesignOption }) {
   );
 }
 
+/** The strip's menus' own look, in the strip's neutral colours. */
+const STRIP_MENU_CSS = `
+[data-strip-menu-trigger] { display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; padding: 0; font: inherit; color: #d4d4d8; background: #27272a; border: 1px solid #52525b; border-radius: 6px; cursor: pointer; }
+[data-strip-menu-trigger]:hover, [data-strip-menu-trigger][aria-expanded='true'] { color: #fff; background: #3f3f46; }
+[data-strip-menu-trigger]:focus-visible, [data-strip-menu] [role='menuitemradio']:focus-visible { outline: 2px solid #a1a1aa; outline-offset: 1px; }
+[data-strip-menu] { position: fixed; min-width: 160px; padding: 4px; font: 12px/1.2 system-ui, sans-serif; color: #e4e4e7; background: #18181b; border: 1px solid #3f3f46; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); }
+[data-strip-menu] [data-strip-menu-heading] { display: block; padding: 6px 8px 4px; color: #a1a1aa; }
+[data-strip-menu] [role='menuitemradio'] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; font: inherit; color: inherit; text-align: start; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+[data-strip-menu] [role='menuitemradio']:hover, [data-strip-menu] [role='menuitemradio']:focus { background: #27272a; outline: none; }
+[data-strip-menu] [data-strip-menu-check] { display: inline-block; width: 8px; height: 8px; border: 1px solid #a1a1aa; border-radius: 50%; }
+[data-strip-menu] [role='menuitemradio'][aria-checked='true'] [data-strip-menu-check] { background: #e4e4e7; border-color: #e4e4e7; }
+`;
+
+/** One choice in a {@link StripRadioMenu}. */
+type StripMenuChoice = { value: string; label: string; icon?: ReactNode };
+
 /**
- * The panel colours, a question for every story, as a select. In the artifact build it shows in the
- * picker, right after the Theme select; in plain Storybook, where there is no picker, it shows in
- * the strip after the role. It reads and sets the same option store either way.
+ * An icon button with a menu of radio items, the current one checked. A plain menu of the strip's
+ * own, not the app's, so it opens over the strip wherever the strip sits, also while the window is
+ * not maximized and the strip is outside `<body>`. Escape, a click outside and a pick close it; the
+ * arrow keys move between its items.
  */
-function PanelColoursControl() {
-  const [pickerHost] = useState(findPickerAfterTheme);
-  if (pickerHost)
-    return createPortal(
-      <span
-        slot={STORY_PICKER_AFTER_THEME_SLOT}
-        className="tw:inline-flex tw:items-center tw:gap-1.5"
-      >
-        <span>{PANEL_COLOURS_OPTION.label}</span>
-        <DesignOptionSelect option={PANEL_COLOURS_OPTION} />
-      </span>,
-      pickerHost,
-    );
+function StripRadioMenu({
+  label,
+  trigger,
+  groupLabel,
+  choices,
+  value,
+  onChange,
+}: {
+  /** The button's and the menu's accessible name. */
+  label: string;
+  trigger: ReactNode;
+  /** A heading over the choices, when the menu's name does not say what they are. */
+  groupLabel?: string;
+  choices: readonly StripMenuChoice[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [position, setPosition] = useState<{ left: number; top: number }>();
+  const isOpen = !!position;
+  // React refs start as null until the elements mount.
+  // eslint-disable-next-line no-null/no-null
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // As above: null until the menu mounts.
+  // eslint-disable-next-line no-null/no-null
+  const menuRef = useRef<HTMLDivElement>(null);
+  const close = (shouldFocusTrigger: boolean) => {
+    setPosition(undefined);
+    if (shouldFocusTrigger) triggerRef.current?.focus();
+  };
+  const items = () => [
+    ...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []),
+  ];
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    (items().find((item) => item.getAttribute('aria-checked') === 'true') ?? items()[0])?.focus();
+    const onPointerDown = (event: PointerEvent) => {
+      const path = event.composedPath();
+      if (menuRef.current && path.includes(menuRef.current)) return;
+      if (triggerRef.current && path.includes(triggerRef.current)) return;
+      setPosition(undefined);
+    };
+    // Escape is taken before the window's own key handlers see it, some of which stop it.
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPosition(undefined);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onEscape, true);
+    };
+  }, [isOpen]);
+  const onMenuKeyDown = (event: KeyboardEvent) => {
+    const all = items();
+    const index = all.findIndex((item) => item.matches(':focus'));
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      close(true);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      all[(index + step + all.length) % all.length]?.focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      all[event.key === 'Home' ? 0 : all.length - 1]?.focus();
+    }
+  };
+  const radioItems = choices.map((choice) => (
+    <button
+      key={choice.value}
+      type="button"
+      role="menuitemradio"
+      aria-checked={choice.value === value}
+      tabIndex={-1}
+      onClick={() => {
+        onChange(choice.value);
+        close(true);
+      }}
+    >
+      <span aria-hidden data-strip-menu-check="" />
+      {choice.icon}
+      <span>{choice.label}</span>
+    </button>
+  ));
   return (
-    <Labelled label={PANEL_COLOURS_OPTION.label}>
-      <DesignOptionSelect option={PANEL_COLOURS_OPTION} />
-    </Labelled>
+    <>
+      <style>{STRIP_MENU_CSS}</style>
+      <button
+        ref={triggerRef}
+        type="button"
+        data-strip-menu-trigger=""
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        onClick={() => {
+          if (isOpen) return close(false);
+          const rect = triggerRef.current?.getBoundingClientRect();
+          if (rect) setPosition({ left: rect.left, top: rect.bottom + 4 });
+          return undefined;
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' || isOpen) return;
+          event.preventDefault();
+          triggerRef.current?.click();
+        }}
+      >
+        {trigger}
+      </button>
+      {position && (
+        <div
+          ref={menuRef}
+          role="menu"
+          tabIndex={-1}
+          aria-label={label}
+          data-strip-menu=""
+          style={{ left: position.left, top: position.top, zIndex: Z_INDEX_FIRST_RUN }}
+          onKeyDown={onMenuKeyDown}
+        >
+          {groupLabel ? (
+            <div role="group" aria-label={groupLabel}>
+              <span aria-hidden data-strip-menu-heading="">
+                {groupLabel}
+              </span>
+              {radioItems}
+            </div>
+          ) : (
+            radioItems
+          )}
+        </div>
+      )}
+    </>
   );
+}
+
+const ICON_CLASS_NAME = 'tw:size-3.5';
+
+/** The appearances, with the icons the app's user menu gives them. */
+const APPEARANCES: readonly (StripMenuChoice & { value: ThemeMockColorScheme })[] = [
+  { value: 'light', label: 'Light', icon: <Sun aria-hidden className={ICON_CLASS_NAME} /> },
+  { value: 'dark', label: 'Dark', icon: <Moon aria-hidden className={ICON_CLASS_NAME} /> },
+  { value: 'system', label: 'System', icon: <Monitor aria-hidden className={ICON_CLASS_NAME} /> },
+];
+
+/**
+ * Light, dark or system, as the app's user menu sets it: both read and set the window's theme mock,
+ * so they always agree.
+ */
+function AppearanceMenu() {
+  const theme = useContext(ThemeMockContext);
+  if (!theme) return undefined;
+  const current = APPEARANCES.find((each) => each.value === theme.colorScheme) ?? APPEARANCES[0];
+  return (
+    <StripRadioMenu
+      label="Appearance"
+      trigger={current.icon}
+      choices={APPEARANCES}
+      value={current.value}
+      onChange={(next) => {
+        const appearance = APPEARANCES.find((each) => each.value === next);
+        if (appearance) theme.setColorScheme(appearance.value);
+      }}
+    />
+  );
+}
+
+/** The ⋮ menu of settings for every story: the banner color. */
+function DesignSettingsMenu() {
+  const value = useDesignOption(PANEL_COLOURS_OPTION);
+  return (
+    <StripRadioMenu
+      label="More design settings"
+      trigger={<MoreVertical aria-hidden className={ICON_CLASS_NAME} />}
+      groupLabel={PANEL_COLOURS_OPTION.label}
+      choices={PANEL_COLOURS_OPTION.choices}
+      value={value}
+      onChange={(next) => setDesignOption(PANEL_COLOURS_OPTION.id, next)}
+    />
+  );
+}
+
+/**
+ * The appearance and the ⋮ settings menu, for every story. In the artifact build they show in the
+ * picker, right after the Theme select; in plain Storybook, where there is no picker, in the strip
+ * after the role.
+ */
+function DesignSettingsControl() {
+  const [pickerHost] = useState(findPickerAfterTheme);
+  const menus = (
+    <span
+      slot={pickerHost ? STORY_PICKER_AFTER_THEME_SLOT : undefined}
+      className="tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1.5"
+    >
+      <AppearanceMenu />
+      <DesignSettingsMenu />
+    </span>
+  );
+  return pickerHost ? createPortal(menus, pickerHost) : menus;
 }
 
 function DesignOptionControl({ option }: { option: DesignOption }) {
@@ -222,7 +440,7 @@ export function CombinedDesignStrip({
       <Labelled label="Role">
         <Segments label="Role" choices={ROLES} value={role} onChange={setRole} />
       </Labelled>
-      <PanelColoursControl />
+      <DesignSettingsControl />
       {options.length > 0 && <Divider />}
       {options.map((option) => (
         <DesignOptionControl key={option.id} option={option} />
@@ -405,6 +623,8 @@ export function WithCombinedDesignStrip({
             <style>{FRAME_CSS}</style>
             <style>{PANEL_COLOURS_CSS}</style>
             <style>{LOGO_THEME_CSS}</style>
+            <style>{CAPPUCCINO_THEME_CSS}</style>
+            <style>{DARK_SELECTION_CSS}</style>
             {children}
           </div>
         </div>

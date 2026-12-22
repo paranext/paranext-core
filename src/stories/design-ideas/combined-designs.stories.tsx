@@ -64,13 +64,18 @@ import {
 import {
   APP_PROPS_BY_SITUATION,
   arrivingTeamLayoutFor,
-  commitLeftColumnDraft,
   LAYOUT_SITUATION_OPTION,
   STORY_TABS_BY_SITUATION,
-  TeamLayoutLeftColumnSetting,
-  useHasLeftColumnDraft,
   WITH_TEAM_LAYOUT,
 } from './combined/combined-layout-and-resources';
+import {
+  commitCombinedLeftColumnDraft,
+  commitLeftColumnDraft,
+  LEFT_COLUMN_SETUP_OPTION,
+  renderCombinedLeftColumnSetting,
+  TeamLayoutLeftColumnSetting,
+  useHasLeftColumnDraft,
+} from './combined/combined-left-column';
 import {
   type DesignOption,
   useDesignOption,
@@ -405,10 +410,15 @@ export function CombinedDesignsApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [betKey, openedKey, isRealEditor, storyTabs],
   );
+  const hasLeftColumnDraft = useHasLeftColumnDraft();
   return (
     <CombinedEditorProvider>
       <style>{TABS_SHARE_SPACE_CSS}</style>
       <ConnectedUnifiedDesignsApp
+        // The Team layout dialog sets up the left column too; a story may set up its own.
+        renderTeamLayoutDialogSettings={renderCombinedLeftColumnSetting}
+        hasTeamLayoutDialogSettingsChanges={hasLeftColumnDraft}
+        onTeamLayoutSaved={commitCombinedLeftColumnDraft}
         {...unifiedProps}
         bets={bets}
         isRealEditor={isRealEditor}
@@ -656,7 +666,9 @@ export const Default: Story = {
       ...exegeticalBet.initialActiveTabIds,
     ],
   },
-  parameters: { combinedStoryOptions: [OCCURRENCES_PLACE_OPTION, LIST_SCOPE_OPTION] },
+  parameters: {
+    combinedStoryOptions: [OCCURRENCES_PLACE_OPTION, LIST_SCOPE_OPTION, LEFT_COLUMN_SETUP_OPTION],
+  },
 };
 
 /**
@@ -690,10 +702,12 @@ const FIRST_USE_USERS: readonly StoryUser[] = ['paratext9Import', 'prefilled', '
 function CombinedFirstUse() {
   const choice = useDesignOption(FIRST_USE_USER_OPTION);
   const user = FIRST_USE_USERS.find((each) => each === choice) ?? 'prefilled';
+  const windowOs = useWindowOs();
   return (
     <FirstUseExperience
       key={user}
       user={user}
+      windowOs={windowOs}
       renamedItems={COMBINED_PROJECT_NAMES}
       renderApp={({ firstRun, startTour }) => (
         <CombinedDesignsApp
@@ -734,15 +748,10 @@ function withStoryOptions(story: Story, options: readonly DesignOption[]): Story
 export const CheckingAssistant: Story = withStoryOptions(betStory(checkingAssistantBet), [
   LIST_SCOPE_OPTION,
 ]);
-/** A bet's story with the Biblical terms occurrences switch in the strip. */
-function withOccurrencesPlace(story: Story): Story {
-  return {
-    ...story,
-    parameters: { ...story.parameters, combinedStoryOptions: [OCCURRENCES_PLACE_OPTION] },
-  };
-}
-
-export const ExegeticalResearch: Story = withOccurrencesPlace(betStory(exegeticalBet));
+export const ExegeticalResearch: Story = withStoryOptions(betStory(exegeticalBet), [
+  OCCURRENCES_PLACE_OPTION,
+  LEFT_COLUMN_SETUP_OPTION,
+]);
 export const BiblicalTerms: Story = withStoryOptions(betStory(biblicalTermsBet), [
   OCCURRENCES_PLACE_OPTION,
   LIST_SCOPE_OPTION,
@@ -779,7 +788,7 @@ function CombinedLayoutAndResources() {
       storyTabs={STORY_TABS_BY_SITUATION[known]}
       arrivingTeamLayout={arrivingTeamLayoutFor(known)}
       renderTeamLayoutDialogSettings={(projectId) => (
-        <TeamLayoutLeftColumnSetting situation={known} projectId={projectId} />
+        <TeamLayoutLeftColumnSetting scope={known} projectId={projectId} />
       )}
       hasTeamLayoutDialogSettingsChanges={hasLeftColumnDraft}
       onTeamLayoutSaved={(projectId) => commitLeftColumnDraft(known, projectId)}
@@ -791,11 +800,11 @@ export const LayoutAndResources: Story = {
   name: 'Layout and resources',
   args: { bets: NO_BETS },
   parameters: {
-    combinedStoryOptions: [LAYOUT_SITUATION_OPTION],
+    combinedStoryOptions: [LAYOUT_SITUATION_OPTION, LEFT_COLUMN_SETUP_OPTION],
     docs: {
       description: {
         story:
-          'Setting up the texts around the project. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker shows the layout it has: the team layout icon, the custom layout icon (texts you picked, no team layout), or nothing. HPB’s team layout sets the Model text in the left column, MRSYR’s the source text, SW-OBT’s a Base text, each with its own texts. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary), yours to change. With a custom layout and a team layout arrived, the panels it would change are blurred and ask to Apply now or Postpone until next sync: postponed, your own layout stays yours to change until the next sync, and HNF has the team layout once every panel has applied it. With no existing layout, HNF has none and its panels start empty: pick texts for yourself, and set up the left column with Texts in its bar, a Model or Base text with the source text and the Enhanced Resource beside it if you like, side by side, stacked or as tabs; or as an Administrator make a team layout, which gives HNF the icon, sets the left column’s kind from the Team layout dialog, fills the empty panels and asks before replacing a text you picked. With only free resources, MYDRAFT opens: your own project, on this computer only, so it has no team and can have no team layout. Its text is empty, and you pick every text; Bible texts and Commentaries pick from the whole catalogue in the resource picker, each pick joining the panel’s dropdown above “Download resources…”.',
+          'Setting up the texts around the project. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker shows the layout it has: the team layout icon, the custom layout icon (texts you picked, no team layout), or nothing. Each team layout sets up the left column for everyone: HPB’s the source text with its Enhanced Resource, KJV as Base text and its Model text, as tabs; MRSYR’s the source text alone; SW-OBT’s a Base text. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary), yours to change. With a custom layout and a team layout arrived, the panels it would change are blurred and ask to Apply now or Postpone until next sync: postponed, your own layout stays yours to change until the next sync, and HNF has the team layout once every panel has applied it. With no existing layout, HNF has none and its panels start empty, the left column with only the Model text’s picker: pick texts for yourself, and set up the left column with Texts in its bar (the source text and an Enhanced Resource, which you pick, showing the source, both or the Enhanced Resource; Base and Model text, both or one, each picked; side by side, vertical or as tabs; labelled or not); or as an Administrator make a team layout, whose dialog sets up the left column the same way for everyone, gives HNF the icon, fills the empty panels and asks before replacing a text you picked. The strip’s Left column setup offers the reduced set-up instead. With only free resources, MYDRAFT opens: your own project, on this computer only, so it has no team and can have no team layout. Its text is empty, and you pick every text; Bible texts and Commentaries pick from the whole catalogue in the resource picker, each pick joining the panel’s dropdown above “Download resources…”.',
       },
     },
   },

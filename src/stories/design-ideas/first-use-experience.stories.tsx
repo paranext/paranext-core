@@ -88,6 +88,7 @@ import {
   UnifiedDesignsApp,
 } from './unified-designs.stories';
 import { ParatextProjectLogo } from './paratext-project-logo.component';
+import { WindowControls, type WindowControlsOs } from '../platform/current-app-window-controls';
 import { Paratext9Logo } from './paratext-9-logo.component';
 
 const STRINGS = {
@@ -1534,6 +1535,14 @@ const WINDOW_CONTROLS = [
   { id: 'close', Icon: X },
 ] as const;
 
+/**
+ * The height of setup's title bar with an operating system's window buttons: on Windows as tall as
+ * its caption buttons (47 px, as the app's title bar draws them), on macOS the plain bar's.
+ */
+const OS_TITLE_BAR_HEIGHT_PX: Record<WindowControlsOs, number> = { windows: 47, macos: 32 };
+/** The plain title bar's height, `tw:h-8`. */
+const PLAIN_TITLE_BAR_HEIGHT_PX = 32;
+
 /** Setup's window: small, as a setup window is, beside the app window it opens into. */
 // The registration step is the tallest without a list that scrolls: its column needs 472px while
 // it is edited, with the format hint wrapping beside the edit button.
@@ -1567,29 +1576,62 @@ function Desktop({ children }: { children: ReactNode }) {
 function AppWindow({
   size,
   style,
+  os,
   children,
 }: {
   size: { width: string; height: string };
   style?: CSSProperties;
+  /**
+   * The operating system whose window buttons the title bar carries, as the app's title bar draws
+   * them. Without it, plain controls drawn only, as on a screenshot.
+   */
+  os?: WindowControlsOs;
   children: ReactNode;
 }) {
+  const titleBarHeight = os ? OS_TITLE_BAR_HEIGHT_PX[os] : PLAIN_TITLE_BAR_HEIGHT_PX;
+  const title = (
+    <>
+      <ParatextProjectLogo isEditable size={14} />
+      <span className="tw:flex-1">{STRINGS.windowTitle}</span>
+    </>
+  );
   return (
     <div
       className="tw:absolute tw:top-1/2 tw:left-1/2 tw:flex tw:-translate-x-1/2 tw:-translate-y-1/2 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:bg-background tw:shadow-2xl tw:ring-1 tw:ring-black/30"
-      style={{ ...size, ...style }}
+      // The bar's extra height over the plain one is added, so the content keeps its height.
+      style={{
+        ...size,
+        height: `calc(${size.height} + ${titleBarHeight - PLAIN_TITLE_BAR_HEIGHT_PX}px)`,
+        ...style,
+      }}
     >
-      <div className="tw:flex tw:h-8 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted tw:ps-3 tw:text-xs tw:text-muted-foreground">
-        <ParatextProjectLogo isEditable size={14} />
-        <span className="tw:flex-1">{STRINGS.windowTitle}</span>
-        {/* The window's controls: drawn only, as on a screenshot. */}
-        <span className="tw:flex tw:h-full" aria-hidden>
-          {WINDOW_CONTROLS.map(({ id, Icon }) => (
-            <span key={id} className="tw:flex tw:w-11 tw:items-center tw:justify-center">
-              <Icon className="tw:size-3.5" />
-            </span>
-          ))}
-        </span>
-      </div>
+      {os ? (
+        // The wrapper `WindowControls` expects: it keeps the bar's first div clear of the buttons.
+        <div
+          data-window-controls-os={os}
+          className="tw:relative tw:shrink-0 tw:border-b tw:bg-muted"
+        >
+          <div
+            className="tw:flex tw:items-center tw:gap-2 tw:ps-3 tw:text-xs tw:text-muted-foreground"
+            style={{ height: titleBarHeight }}
+          >
+            {title}
+          </div>
+          <WindowControls os={os} />
+        </div>
+      ) : (
+        <div className="tw:flex tw:h-8 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted tw:ps-3 tw:text-xs tw:text-muted-foreground">
+          {title}
+          {/* The window's controls: drawn only, as on a screenshot. */}
+          <span className="tw:flex tw:h-full" aria-hidden>
+            {WINDOW_CONTROLS.map(({ id, Icon }) => (
+              <span key={id} className="tw:flex tw:w-11 tw:items-center tw:justify-center">
+                <Icon className="tw:size-3.5" />
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
       <div
         data-window-body
         className="tw:relative tw:min-h-0 tw:flex-1"
@@ -1597,6 +1639,26 @@ function AppWindow({
       >
         {children}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Around the app once setup opens it: its own window on the desktop, or, given the operating
+ * system, nothing, so the app fills the story with its own title bar, as a design story's window
+ * does.
+ */
+function AppFrame({
+  windowOs,
+  children,
+}: {
+  windowOs: WindowControlsOs | undefined;
+  children: ReactNode;
+}) {
+  if (!windowOs) return <AppWindow size={APP_WINDOW_SIZE}>{children}</AppWindow>;
+  return (
+    <div data-window-body className="tw:absolute tw:inset-0">
+      {children}
     </div>
   );
 }
@@ -1620,6 +1682,11 @@ type FirstUseExperienceProps = {
    * `renderApp` draws gives them (see `UnifiedDesignsApp`'s `renamedItems`).
    */
   renamedItems?: RenamedItems;
+  /**
+   * The operating system whose window buttons setup's window carries. With one, the app's window is
+   * not drawn around what `renderApp` draws: the app fills the story, with its own title bar.
+   */
+  windowOs?: WindowControlsOs;
 };
 
 export function FirstUseExperience({
@@ -1628,6 +1695,7 @@ export function FirstUseExperience({
   speed = 1,
   renderApp,
   renamedItems = NO_RENAMED_ITEMS,
+  windowOs,
 }: FirstUseExperienceProps) {
   const [phase, setPhase] = useState<Phase>(() => {
     if (startAt === 'app') return 'app';
@@ -1871,7 +1939,7 @@ export function FirstUseExperience({
       {/* The app's window opens as setup's starts to fade, under the opening screen, so it never
           shows before its project is ready. The tour starts once the opening screen is gone. */}
       {isWindowShown && (
-        <AppWindow size={APP_WINDOW_SIZE}>
+        <AppFrame windowOs={windowOs}>
           <div ref={hostRef} className="tw:relative tw:h-full tw:w-full tw:overflow-hidden">
             {renderApp ? (
               renderApp({ firstRun: handoff, startTour: phase === 'app' })
@@ -1890,11 +1958,12 @@ export function FirstUseExperience({
               />
             )}
           </div>
-        </AppWindow>
+        </AppFrame>
       )}
       {/* Setup's own small window, in front of the app's while both show. */}
       {isWizardShown && (
         <AppWindow
+          os={windowOs}
           size={SETUP_WINDOW_SIZE}
           style={{
             opacity: phase === 'closing' ? 0 : 1,
