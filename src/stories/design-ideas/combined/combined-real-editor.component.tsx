@@ -7,8 +7,11 @@
  * reads its project, its chapter and its settings through PAPI. This puts together the same parts
  * it renders and wires them to the live editor the way it does:
  *
- * - The toolbar's ☰ menu is the editor's own menu contribution. Its Insert entries (comment,
- *   footnote, cross-reference, endnote) run here; its other entries have no command behind them.
+ * - The toolbar's ☰ menu is the editor's own menu contribution, as the sketch's other editor menus
+ *   show it: without Tools and resources or Copy selection, its view options in the ⋮ menu, and
+ *   Find at the end of Edit. Its Insert entries (comment, footnote, cross-reference, endnote) and
+ *   Find run here; its other entries, and the ⋮ menu's zoom and footnote entries, have no command
+ *   behind them.
  * - Undo and Redo and the paragraph-style trigger act on the editor, and the structure lock switches
  *   the editor between guarded and protected.
  * - The character-marker bar beside the caret's line is the web view's own `CharacterMarkerBar`.
@@ -21,8 +24,8 @@
  *   opens the new note's editor; this does not.
  * - A comment opens the app's `CommentEditor` over the selection, which stays marked; a saved comment
  *   keeps its mark for the session and goes nowhere else.
- * - The view menu next to the lock switches between Simple's view and Power's two views, Standard
- *   view and Preview. The app offers only one of those sets at a time, by interface mode.
+ * - The ⋮ menu starts with a choice between Simple's view and Power's two views, Standard view and
+ *   Preview. The app offers only one of those sets at a time, by interface mode.
  *
  * The text is held per chapter for the story's session; nothing is saved.
  */
@@ -43,17 +46,11 @@ import {
   VALID_BOOK_CODES,
 } from '@eten-tech-foundation/scripture-utilities';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
-import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
-import { Eye } from 'lucide-react';
 import {
-  Button,
   CommentEditor,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuTrigger,
   leftEdgeRect,
   measureBox,
   MarkerMenu,
@@ -62,13 +59,18 @@ import {
   PopoverAnchor,
   PopoverContent,
   TabToolbar,
+  TooltipProvider,
   UndoRedoButtons,
   useLivePopoverAnchor,
 } from 'platform-bible-react';
-import type { LanguageStrings } from 'platform-bible-utils';
+import type { LanguageStrings, ReferencedItem } from 'platform-bible-utils';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getLocalizationMap } from '../../../../.storybook/localization.utils';
-import { getCurrentAppWebViewTopMenu } from '../../platform/current-app-menus';
+import {
+  getEditorToolbarMenus,
+  OPEN_FIND_COMMAND,
+  ViewMenu,
+} from '../simple-editor-toolbar.component';
 import { getEditorViewOptions } from '../../../../extensions/src/platform-scripture-editor/src/editor-view-options.util';
 import { CharacterMarkerBar } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-bar/character-marker-bar.component';
 import { CharacterMarkerBarOverlay } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-bar/character-marker-bar-overlay.component';
@@ -175,6 +177,55 @@ const COMMENT_MARK_CSS = `
   border-bottom: 2px solid var(--primary);
 }
 `;
+
+/**
+ * Columns the sketch's editor menus leave out: Tools and resources (the sketch's tools are tabs of
+ * their own) and the read-only text's Edit column with Copy selection.
+ */
+const HIDDEN_MENU_COLUMNS: readonly ReferencedItem[] = [
+  'platformScriptureEditor.simpleTools',
+  'platformScriptureEditor.edit',
+];
+
+/**
+ * Find in the Edit menu. The Find tab is not part of the Real editor story, so this selects the
+ * next place in the text that matches the selected text, starting after the selection and going
+ * round from the top. Without a selection it does nothing.
+ */
+function selectNextOccurrence(focusEditor: () => void) {
+  const selection = window.getSelection();
+  const text = selection?.toString();
+  const container = document.querySelector('.editor-input');
+  if (!selection || !text || selection.rangeCount === 0 || !container) return;
+  const current = selection.getRangeAt(0);
+  const isAfterCurrent = (range: Range) =>
+    current.comparePoint(range.startContainer, range.startOffset) > 0 ||
+    (range.startContainer === current.endContainer && range.startOffset === current.endOffset);
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const found: Range[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const value = node.nodeValue ?? '';
+    for (let at = value.indexOf(text); at >= 0; at = value.indexOf(text, at + 1)) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      found.push(range);
+    }
+  }
+  const next = found.find(isAfterCurrent) ?? found[0];
+  if (!next) return;
+  // After the menu has closed and given focus back, and after the editor has put back its own
+  // selection on focus, so the editor takes this one as its selection.
+  window.setTimeout(() => {
+    focusEditor();
+    window.setTimeout(() => {
+      const live = window.getSelection();
+      live?.removeAllRanges();
+      live?.addRange(next);
+      next.startContainer.parentElement?.scrollIntoView({ block: 'nearest' });
+    }, 50);
+  }, 150);
+}
 
 /** The comment shortcut, as the web view reads it on Windows and Linux. */
 const isInsertCommentChord = (event: KeyboardEvent) =>
@@ -478,13 +529,15 @@ export function CombinedRealEditor() {
   const handleProjectMenuCommand = useCallback(
     (command: string) => {
       if (command === INSERT_COMMENT_COMMAND) insertComment();
+      if (command === OPEN_FIND_COMMAND) selectNextOccurrence(focusEditor);
       const kind = NOTE_KIND_BY_COMMAND[command];
       if (kind) insertNote(kind);
     },
-    [insertComment, insertNote],
+    [insertComment, insertNote, focusEditor],
   );
-  const projectMenu = useMemo(
-    () => getCurrentAppWebViewTopMenu(SCRIPTURE_EDITOR_WEBVIEW_TYPE, 'simple'),
+  const [projectMenu, viewMenu] = useMemo(
+    () =>
+      getEditorToolbarMenus({ interfaceMode: 'simple', hiddenMenuColumns: HIDDEN_MENU_COLUMNS }),
     [],
   );
 
@@ -533,19 +586,9 @@ export function CombinedRealEditor() {
         }
         endAreaChildren={
           <>
-            {/* The end area is flex-row-reverse: the view menu comes first to render last. */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="tw:h-8"
-                  aria-label={STRINGS.viewMenuLabel}
-                >
-                  <Eye />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+            {/* The end area is flex-row-reverse: the View menu comes first to render last. */}
+            <TooltipProvider>
+              <ViewMenu menu={viewMenu}>
                 <DropdownMenuLabel>{STRINGS.viewMenuLabel}</DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                   value={view}
@@ -560,8 +603,8 @@ export function CombinedRealEditor() {
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </ViewMenu>
+            </TooltipProvider>
             {!isPower && (
               <LockToggleButtonView
                 isLocked={isStructureProtected}

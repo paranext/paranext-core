@@ -64,6 +64,7 @@ import {
 import { CHECKING_ASSISTANT_TAB_ID } from './checking-assistant-question-card';
 import { FindViewOptionsMenu } from './find-view-options';
 import { DiffText } from './comments-thread';
+import { OPEN_FIND_COMMAND } from '../../simple-editor-toolbar.component';
 import {
   applyReplacements,
   type FindMatch,
@@ -1347,6 +1348,29 @@ function CombinedFindPanel() {
   );
 }
 
+/**
+ * Find in an Edit menu (the editor's, or a tool's view options) brings the Find tab to the front
+ * and puts the cursor in its search box, once the menu has closed and given focus back.
+ */
+function OpenFindFromMenus() {
+  const { onMainMenuCommand, activateTab } = useCombinedEditor();
+  useEffect(
+    () =>
+      onMainMenuCommand(OPEN_FIND_COMMAND, () => {
+        activateTab(FIND_TAB_ID);
+        window.setTimeout(() => {
+          const search = document
+            .getElementById(FIND_TAB_ID)
+            ?.querySelector<HTMLInputElement>(`input[placeholder="${STRINGS.searchPlaceholder}"]`);
+          search?.focus();
+          search?.select();
+        }, 150);
+      }),
+    [onMainMenuCommand, activateTab],
+  );
+  return undefined;
+}
+
 export const findBet: CombinedBet = {
   id: 'find',
   name: 'Find',
@@ -1387,4 +1411,5 @@ export const findBet: CombinedBet = {
     },
   ],
   initialActiveTabIds: [FIND_TAB_ID],
+  overlay: <OpenFindFromMenus />,
 };

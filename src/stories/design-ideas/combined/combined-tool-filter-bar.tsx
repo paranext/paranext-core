@@ -18,6 +18,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -35,6 +36,7 @@ import {
   Maximize2,
   Pencil,
   Search,
+  TextSearch,
   X,
 } from 'lucide-react';
 import {
@@ -46,6 +48,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { OPEN_FIND_COMMAND } from '../simple-editor-toolbar.component';
+import { useCombinedEditorConnections } from './combined-editor.context';
 
 const STRINGS = {
   filters: 'Filters',
@@ -53,6 +57,7 @@ const STRINGS = {
   backToPreviousFilter: 'Back to previous filter',
   closeBackRow: 'Close',
   edit: 'Edit',
+  find: 'Find',
 };
 
 // #region Filter history
@@ -162,15 +167,26 @@ export function FilterChoice({
   );
 }
 
-/** The Edit flyout in the view options: undo, redo, copy and the like. */
+/**
+ * The Edit flyout in the view options: undo, redo, copy and the like, then Find, which opens the
+ * Find tab as the editor's Edit menu does.
+ */
 export function EditFlyout({ children }: { children: ReactNode }) {
+  const { dispatchMainMenuCommand } = useCombinedEditorConnections();
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <Pencil className="tw:size-4" />
         {STRINGS.edit}
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent collisionPadding={8}>{children}</DropdownMenuSubContent>
+      <DropdownMenuSubContent collisionPadding={8}>
+        {children}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => dispatchMainMenuCommand(OPEN_FIND_COMMAND)}>
+          <TextSearch className="tw:size-4" />
+          {STRINGS.find}
+        </DropdownMenuItem>
+      </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
 }

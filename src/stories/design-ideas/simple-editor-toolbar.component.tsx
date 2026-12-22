@@ -49,7 +49,7 @@ import {
   UNDO_REDO_BUTTONS_STRING_KEYS,
   UndoRedoButtons,
 } from 'platform-bible-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   GroupsInMultiColumnMenu,
   Localized,
@@ -61,6 +61,7 @@ import type {
 } from 'platform-bible-utils';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
+import { getShortcutHintForCommand } from '@shared/utils/keyboard-shortcut-hint.util';
 import { getCurrentAppWebViewTopMenu } from '../platform/current-app-menus';
 import { getLocalizedStrings } from '../../../.storybook/localization.utils';
 import {
@@ -175,6 +176,50 @@ function withPanelIcons(menu: Localized<MultiColumnMenu>): Localized<MultiColumn
   };
 }
 
+/** The command of the Edit submenu's Find entry, as the app's menus name it. */
+export const OPEN_FIND_COMMAND = 'platformScripture.openFind';
+const EDIT_SUBMENU: ReferencedItem = 'platformScriptureEditor.editSubmenu';
+const EDIT_FIND_GROUP: ReferencedItem = 'platformScriptureEditor.editFind';
+const FIND_LABEL = getLocalizedStrings(['%webView_platformScriptureEditor_openFind%'])[
+  '%webView_platformScriptureEditor_openFind%'
+];
+
+/**
+ * `menu` with Find at the end of the Edit submenu, in a group of its own so a separator comes
+ * before it. Power's menu has it already; Simple's leaves it out, so it is added here.
+ */
+function withEditFind(menu: Localized<MultiColumnMenu>): Localized<MultiColumnMenu> {
+  const hasEditSubmenu = menu.items.some((item) => 'id' in item && item.id === EDIT_SUBMENU);
+  const hasFind = menu.items.some(
+    (item) =>
+      item.group === EDIT_FIND_GROUP && 'command' in item && item.command === OPEN_FIND_COMMAND,
+  );
+  if (!hasEditSubmenu || hasFind) return menu;
+  const lastOrder = Math.max(
+    0,
+    ...Object.values(menu.groups).map((group) =>
+      'menuItem' in group && group.menuItem === EDIT_SUBMENU ? group.order : 0,
+    ),
+  );
+  const shortcut = getShortcutHintForCommand(OPEN_FIND_COMMAND, 'win32');
+  const find: Localized<MenuItemContainingCommand> = {
+    label: FIND_LABEL,
+    localizeNotes: 'Scripture editor menu > Edit > Find',
+    group: EDIT_FIND_GROUP,
+    order: 1,
+    command: OPEN_FIND_COMMAND,
+  };
+  return {
+    ...menu,
+    groups: {
+      ...menu.groups,
+      [EDIT_FIND_GROUP]: { menuItem: EDIT_SUBMENU, order: lastOrder + 1 },
+    },
+    // The menus show an entry's `shortcut` as its hint, as the app's menu data service sets it.
+    items: [...menu.items, shortcut ? { ...find, shortcut } : find],
+  };
+}
+
 /** `menu` with a separator after Redo: the Edit submenu's clipboard items in a group of their own. */
 function separateUndoRedo(menu: Localized<MultiColumnMenu>): Localized<MultiColumnMenu> {
   const editActions = menu.groups[EDIT_ACTIONS_GROUP];
@@ -208,14 +253,20 @@ type TeamLayoutMenuItem = {
  * narrow panel, it starts with Edit team layout and the lock, and its button shows the lock's
  * state: red while the structure is editable, as the lock button is.
  */
-function ViewMenu({
+export function ViewMenu({
   menu,
   structureLock,
   teamLayout,
+  children,
+  onSelectItem = doNothing,
 }: {
   menu: Localized<MultiColumnMenu>;
   structureLock?: { isLocked: boolean; onToggle: () => void };
   teamLayout?: TeamLayoutMenuItem;
+  /** Entries before the rest, such as a choice of view. */
+  children?: ReactNode;
+  /** Runs with the command of a view item that was chosen. */
+  onSelectItem?: (command: string) => void;
 }) {
   const isEditable = structureLock && !structureLock.isLocked;
   const tooltip = isEditable ? `${VIEW_MENU_LABEL} · ${STRUCTURE_EDITABLE_LABEL}` : VIEW_MENU_LABEL;
@@ -247,6 +298,10 @@ function ViewMenu({
         <TooltipContent>{tooltip}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" style={{ zIndex: Z_INDEX_ABOVE_DOCK }}>
+        {children}
+        {children && (teamLayout || structureLock || groups.length > 0) && (
+          <DropdownMenuSeparator />
+        )}
         {teamLayout && (
           <DropdownMenuItem onSelect={teamLayout.onSelect} className="tw:relative">
             <PanelsTopLeft aria-hidden />
@@ -275,7 +330,12 @@ function ViewMenu({
               const Icon = typeof iconName === 'string' ? VIEW_MENU_ICONS[iconName] : undefined;
               const shortcut = 'shortcut' in item ? item.shortcut : undefined;
               return (
-                <DropdownMenuItem key={item.label} onSelect={doNothing}>
+                <DropdownMenuItem
+                  key={item.label}
+                  onSelect={() => {
+                    if ('command' in item) onSelectItem(item.command);
+                  }}
+                >
                   {Icon && <Icon aria-hidden />}
                   {item.label}
                   {typeof shortcut === 'string' && (
@@ -366,6 +426,45 @@ function useIsNarrow() {
   return { ref, isNarrow };
 }
 
+/**
+ * The toolbar's two menus, from the menus the app combines: the Project menu (hamburger), with Find
+ * at the end of its Edit submenu, and the View menu (vertical ellipsis) with the Project menu's
+ * view options. Call it on render, not at module load: the menus read the shortcut catalog, which
+ * may not have finished loading by then.
+ */
+export function getEditorToolbarMenus({
+  interfaceMode,
+  hiddenMenuColumns,
+  extraMenuItems,
+  extraMenuGroups,
+}: {
+  interfaceMode: 'simple' | 'power';
+  /** Columns of the Project menu to leave out, such as Tools and resources. */
+  hiddenMenuColumns?: readonly ReferencedItem[];
+  /** Entries a design story adds to the Project menu, in the menu's existing groups. */
+  extraMenuItems?: readonly Localized<MenuItemContainingCommand | MenuItemContainingSubmenu>[];
+  /** Groups a design story adds to the Project menu, such as the groups of its own flyouts. */
+  extraMenuGroups?: GroupsInMultiColumnMenu;
+}): [projectMenu: Localized<MultiColumnMenu>, viewMenu: Localized<MultiColumnMenu>] {
+  const [rest, view] = splitMenuColumn(
+    getCurrentAppWebViewTopMenu(SCRIPTURE_EDITOR_WEBVIEW_TYPE, interfaceMode),
+    VIEW_COLUMN,
+  );
+  const shown = (hiddenMenuColumns ?? []).reduce(
+    (menu, column) => splitMenuColumn(menu, column)[0],
+    rest,
+  );
+  const menu = withEditFind(withPanelIcons(separateUndoRedo(shown)));
+  return [
+    {
+      ...menu,
+      groups: { ...menu.groups, ...extraMenuGroups },
+      items: [...menu.items, ...(extraMenuItems ?? [])],
+    },
+    view,
+  ];
+}
+
 export function SimpleEditorToolbar({
   interfaceMode = 'simple',
   isReadOnly = false,
@@ -444,23 +543,11 @@ export function SimpleEditorToolbar({
   // The editor's Project menu in Simple, from the menus the app combines. Built on render, not at
   // module load: the menus read the shortcut catalog, which may not have finished loading by then.
   // Its view options are the View menu's instead.
-  const [projectMenu, viewMenu] = useMemo(() => {
-    const [rest, view] = splitMenuColumn(
-      getCurrentAppWebViewTopMenu(SCRIPTURE_EDITOR_WEBVIEW_TYPE, interfaceMode),
-      VIEW_COLUMN,
-    );
-    const shown = (hiddenMenuColumns ?? []).reduce(
-      (menu, column) => splitMenuColumn(menu, column)[0],
-      rest,
-    );
-    const menu = withPanelIcons(separateUndoRedo(shown));
-    const withExtras: Localized<MultiColumnMenu> = {
-      ...menu,
-      groups: { ...menu.groups, ...extraMenuGroups },
-      items: [...menu.items, ...(extraMenuItems ?? [])],
-    };
-    return [withExtras, view];
-  }, [interfaceMode, extraMenuItems, extraMenuGroups, hiddenMenuColumns]);
+  const [projectMenu, viewMenu] = useMemo(
+    () =>
+      getEditorToolbarMenus({ interfaceMode, hiddenMenuColumns, extraMenuItems, extraMenuGroups }),
+    [interfaceMode, extraMenuItems, extraMenuGroups, hiddenMenuColumns],
+  );
   const teamLayoutLabel = hasTeamLayout ? TEAM_LAYOUT_LABEL : NEW_TEAM_LAYOUT_LABEL;
 
   return (
