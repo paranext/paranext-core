@@ -58,6 +58,18 @@ export const ALL_USFM_MARKER_DESCRIPTION_KEYS = Object.values(usfmMarkers)
 const BLOCK_MARKERS_WITHOUT_CHARACTER_MARKERS: ReadonlySet<string> = new Set(['id']);
 
 /**
+ * Glossary (wordlist) markers. They link a word to its glossary entry rather than style it, and can
+ * carry attributes such as `lemma`, so another character marker is added around or inside one
+ * instead of replacing it, which would lose the link.
+ */
+const GLOSSARY_MARKERS: ReadonlySet<string> = new Set(['w', 'wa', 'wg', 'wh']);
+
+/** Whether `marker` can be added while `currentCharacterMarker` is applied, keeping both. */
+function canNestWithAppliedMarker(marker: string, currentCharacterMarker: string): boolean {
+  return GLOSSARY_MARKERS.has(currentCharacterMarker) && !GLOSSARY_MARKERS.has(marker);
+}
+
+/**
  * Whether a marker row's action would do nothing, so the row must render unavailable rather than
  * silently swallowing the click.
  *
@@ -92,6 +104,7 @@ function isMarkerRowInert(
   if (selectionState === 'all') return !canRemove;
   // Nothing applied: picking a marker adds it, which always works.
   if (!currentCharacterMarker) return false;
+  if (canNestWithAppliedMarker(marker, currentCharacterMarker)) return false;
   // A marker IS applied: picking the same one again has no defined meaning, and picking a different
   // one needs the replace operation.
   return marker === currentCharacterMarker || !canChange;
@@ -153,9 +166,10 @@ export function generateCharacterMarkerMenuListItems(
     /**
      * Replaces the applied character marker with the picked one. `EditorRef` exposes a
      * replace-character-marker operation, but no caller wires this to it; while this is absent,
-     * every marker row is inert whenever a character marker is applied. It does **not** fall back
-     * to `insertMarker`, because inserting over an existing character marker nests it rather than
-     * replacing it (verified against the editor package — see the comment at the call site).
+     * every marker row is inert whenever a character marker other than a glossary marker is
+     * applied. It does **not** fall back to `insertMarker`, because inserting over an existing
+     * character marker nests it rather than replacing it (verified against the editor package — see
+     * the comment at the call site).
      *
      * TODO(PT-4394): wire this to `EditorRef.replaceCharacterMarker`. Note that operation throws in
      * readonly mode and on unsupported markers, so the caller needs the same error handling the
@@ -260,15 +274,19 @@ export function generateCharacterMarkerMenuListItems(
             // `removeCharacterMarker` (the option is typed optional) it would otherwise fall through
             // here and nest a duplicate marker.
             else if (selectionState === 'none' || selectionState === undefined) {
-              // Never `insertMarker` while a character marker is already applied: it *nests* rather
-              // than replaces. Verified 2026-08-04 against the editor package by driving
+              // Except over a glossary marker, never `insertMarker` while a character marker is
+              // already applied: it *nests* rather than replaces. Verified 2026-08-04 against the
+              // editor package by driving
               // `getUsjMarkerAction('bd')` over a selection inside an existing `\nd` CharNode, which
               // produced `char:nd > char:bd > "LORD"` — and `char:nd > char:nd` for the same marker
               // picked twice. `$charNodeTransform`
               // (`libs/shared-react/src/plugins/usj/CharNodePlugin.tsx`) only coalesces *sibling*
               // CharNodes, so the nesting survives into the saved USJ. So when a marker is applied,
               // change it if the editor can, and otherwise stay inert.
-              if (currentCharacterMarker) {
+              if (
+                currentCharacterMarker &&
+                !canNestWithAppliedMarker(marker, currentCharacterMarker)
+              ) {
                 if (marker !== currentCharacterMarker)
                   changeCharacterMarker?.(currentCharacterMarker, marker);
               } else editorRef.current?.insertMarker(marker);

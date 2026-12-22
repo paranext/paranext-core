@@ -197,6 +197,40 @@ describe('generateCharacterMarkerMenuListItems', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['the caret is in a glossary word', { markerStates: { w: 'all' }, hasUncovered: false }],
+    ['the selection spans a glossary word', { markerStates: { w: 'partial' }, hasUncovered: true }],
+  ] as const)('adds another marker and keeps the glossary link when %s', (_, coverage) => {
+    const { ref, insertMarker } = makeMockEditorRef();
+    const changeCharacterMarker = vi.fn();
+    const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      currentCharacterMarker: 'w',
+      coverage,
+      changeCharacterMarker,
+      removeCharacterMarker: vi.fn(),
+    });
+    const nd = items.find((item) => item.marker === 'nd');
+
+    expect(nd?.isDisabled).toBe(false);
+    nd?.action();
+    expect(insertMarker).toHaveBeenCalledWith('nd');
+    expect(changeCharacterMarker).not.toHaveBeenCalled();
+  });
+
+  it('does not nest one glossary marker in another', () => {
+    const { ref, insertMarker } = makeMockEditorRef();
+    const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      currentCharacterMarker: 'w',
+      coverage: { markerStates: { w: 'all' }, hasUncovered: false },
+      removeCharacterMarker: vi.fn(),
+    });
+    const wg = items.find((item) => item.marker === 'wg');
+
+    expect(wg?.isDisabled).toBe(true);
+    wg?.action();
+    expect(insertMarker).not.toHaveBeenCalled();
+  });
+
   it('does nothing but close when the picked marker is already applied', () => {
     // Applying the same marker again would nest an identical character marker. What a second pick
     // should do instead (toggle off, or extend over the whole selection) is an unmade UX decision,

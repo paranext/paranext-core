@@ -410,7 +410,6 @@
   "%markerMenu_marker_mte2_description%": "Título secundario en sección final",
   "%markerMenu_marker_nb_description%": "Párrafo sin salto en límite de capítulo",
   "%markerMenu_marker_nd_description%": "Nombre de deidad",
-  "%markerMenu_marker_ndx_description%": "Entrada del índice temático",
   "%markerMenu_marker_no_description%": "Estilo de carácter normal",
   "%markerMenu_marker_ord_description%": "Texto de número ordinal",
   "%markerMenu_marker_p_description%": "Párrafo con sangría inicial",

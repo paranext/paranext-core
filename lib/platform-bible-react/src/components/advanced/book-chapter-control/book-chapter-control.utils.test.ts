@@ -283,6 +283,15 @@ describe('book-chapter-control.utils', () => {
         });
       });
 
+      test('Prefers an exact book name over a partial match that includes the chapter', () => {
+        // PS3 is named "Psalms 152-155", which contains "Psalms 1"
+        expect(calculateTopMatch('Psalms 1 12', ['PSA', 'PS2', 'PS3'])).toEqual({
+          book: 'PSA',
+          chapterNum: 1,
+          verseNum: 12,
+        });
+      });
+
       test('Parses a localized book name that contains a period', () => {
         const names = new Map([
           ['GEN', { localizedId: '1MO', localizedName: '1. Mose' }],

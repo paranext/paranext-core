@@ -77,6 +77,24 @@ export function fetchEndChapter(bookId: string) {
   return getChaptersForBook(Canon.bookIdToNumber(bookId));
 }
 
+/** Finds the available book whose English or localized id or full name is exactly `book`. */
+function findExactBook(
+  book: string,
+  availableBooks: string[],
+  localizedBookNames?: Map<string, { localizedId: string; localizedName: string }>,
+): string | undefined {
+  const query = book.toLowerCase();
+  const localizedBooks = Array.from(localizedBookNames?.entries() ?? []);
+  return [
+    Canon.isBookIdValid(book) ? book.toUpperCase() : undefined,
+    localizedBooks.find(([, { localizedId }]) => localizedId.toLowerCase() === query)?.[0],
+    Object.keys(ALL_ENGLISH_BOOK_NAMES).find(
+      (bookId) => ALL_ENGLISH_BOOK_NAMES[bookId].toLowerCase() === query,
+    ),
+    localizedBooks.find(([, { localizedName }]) => localizedName.toLowerCase() === query)?.[0],
+  ].find((bookId) => bookId !== undefined && availableBooks.includes(bookId));
+}
+
 export function calculateTopMatch(
   query: string,
   availableBooks: string[],
@@ -93,6 +111,18 @@ export function calculateTopMatch(
       if (matches) {
         const [book, chapter = undefined, verse = undefined] = matches.slice(1);
 
+        // `Psalms 1 12` also reads as chapter 12 of a book called "Psalms 1", which partly matches
+        // "Psalms 152-155". Leave it to the verse format when only that reading names a book exactly.
+        if (format === SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER) {
+          const verseMatch = SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER_VERSE.exec(query.trim());
+          if (
+            verseMatch &&
+            findExactBook(verseMatch[1], availableBooks, localizedBookNames) &&
+            !findExactBook(book, availableBooks, localizedBookNames)
+          )
+            return undefined;
+        }
+
         let validBookId: string | undefined;
 
         // Match for partial book name or id
@@ -106,60 +136,12 @@ export function calculateTopMatch(
           [validBookId] = allPotentialMatches;
         }
 
-        // Match for exact book id (English or localized)
-        // This is only performed when a chapter number is provided, to prevent edge cases where
-        // a search for e.g. `jud` would generate a top match for 'Jude', even though 'Judges' would
-        // also be a valid match
-        if (!validBookId && chapter) {
-          // Check exact English book ID
-          if (Canon.isBookIdValid(book)) {
-            const bookIdUpperCase = book.toUpperCase();
-            if (availableBooks.includes(bookIdUpperCase)) {
-              validBookId = bookIdUpperCase;
-            }
-          }
-
-          // Check exact localized book ID
-          if (!validBookId && localizedBookNames) {
-            const matchingLocalizedBookId = Array.from(localizedBookNames.entries()).find(
-              ([, localizedBook]) => localizedBook.localizedId.toLowerCase() === book.toLowerCase(),
-            );
-            if (matchingLocalizedBookId && availableBooks.includes(matchingLocalizedBookId[0])) {
-              [validBookId] = matchingLocalizedBookId;
-            }
-          }
-        }
-
-        // Match for exact full book name (English or localized)
-        // This is only performed when a chapter number is provided, to prevent edge cases where
-        // a search for e.g. `john` only matches `John` but not `1 John`, `2 John` and `3 John`
-        if (!validBookId && chapter) {
-          // Check exact English book name
-          const getBookIdFromEnglishName = (bookName: string): string | undefined => {
-            return Object.keys(ALL_ENGLISH_BOOK_NAMES).find(
-              (bookId) => ALL_ENGLISH_BOOK_NAMES[bookId].toLowerCase() === bookName.toLowerCase(),
-            );
-          };
-
-          const matchingBookIdForFullName = getBookIdFromEnglishName(book);
-          if (matchingBookIdForFullName && availableBooks.includes(matchingBookIdForFullName)) {
-            validBookId = matchingBookIdForFullName;
-          }
-
-          // Check exact localized book name
-          if (!validBookId && localizedBookNames) {
-            const matchingLocalizedBookName = Array.from(localizedBookNames.entries()).find(
-              ([, localizedBook]) =>
-                localizedBook.localizedName.toLowerCase() === book.toLowerCase(),
-            );
-            if (
-              matchingLocalizedBookName &&
-              availableBooks.includes(matchingLocalizedBookName[0])
-            ) {
-              [validBookId] = matchingLocalizedBookName;
-            }
-          }
-        }
+        // Match for exact book id or name. This is only performed when a chapter number is provided,
+        // to prevent edge cases where a search for e.g. `jud` would generate a top match for 'Jude',
+        // even though 'Judges' would also be a valid match, or `john` only matches `John` but not
+        // `1 John`, `2 John` and `3 John`
+        if (!validBookId && chapter)
+          validBookId = findExactBook(book, availableBooks, localizedBookNames);
 
         if (validBookId) {
           let chapterNum = chapter ? parseInt(chapter, 10) : undefined;

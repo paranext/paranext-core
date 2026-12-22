@@ -72,15 +72,12 @@ describe('isCharacterMarker', () => {
   });
 });
 
-describe('glossary and index markers', () => {
-  it.each(['w', 'wa', 'wg', 'wh', 'ndx'])(
-    'offers \\%s in body text, notes and references',
-    (marker) => {
-      ['p', 'q1', 's1', 'li1', 'f', 'x'].forEach((parent) => {
-        expect(Object.values(usfmMarkers[parent].children ?? {}).flat()).toContain(marker);
-      });
-    },
-  );
+describe('glossary markers', () => {
+  it.each(['w', 'wa', 'wg', 'wh'])('offers \\%s in body text, notes and references', (marker) => {
+    ['p', 'q1', 's1', 'li1', 'f', 'x'].forEach((parent) => {
+      expect(Object.values(usfmMarkers[parent].children ?? {}).flat()).toContain(marker);
+    });
+  });
 });
 
 describe('isCharacterMarker and isBlockMarker invariants', () => {

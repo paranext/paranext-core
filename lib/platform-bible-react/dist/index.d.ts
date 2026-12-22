@@ -138,8 +138,9 @@ export type BookChapterControlProps = {
 	/**
 	 * Optional callback returning the number of verses for a given book and chapter. When provided,
 	 * the control enables verse selection: clicking a chapter transitions to a verse selection
-	 * sub-screen, and typing a reference with a chapter:verse separator shows a verse grid. When
-	 * omitted, the control selects `verseNum: 1` after a chapter is chosen (current behavior).
+	 * sub-screen, and typing a chapter and verse (`MAT 1:1`, `MAT 1.1` or `MAT 1 1`) shows a verse
+	 * grid. When omitted, the control selects `verseNum: 1` after a chapter is chosen (current
+	 * behavior).
 	 */
 	getEndVerse?: (bookId: string, chapterNum: number) => number;
 	/**
