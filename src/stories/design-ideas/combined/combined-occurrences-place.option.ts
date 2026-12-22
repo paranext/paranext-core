@@ -13,10 +13,10 @@ export const OCCURRENCES_PLACE_OPTION: DesignOption = {
   question:
     'Where the occurrences of a Biblical term or a Dictionary sense show: listed in a panel beside the project text; only highlighted in the text (step with the bar’s arrows or click one); over the terms list or the Dictionary’s entry, with Back; or in a drawer that slides in from the right over that list, leaving each row’s found mark and count showing to click another (drag its edge to resize). Biblical terms also lists them in its full view.',
   choices: [
-    { value: 'textOnly', label: 'In the text only' },
-    { value: 'panel', label: 'Panel beside text' },
-    { value: 'drillDown', label: 'Drill down in the list' },
-    { value: 'drawer', label: 'Drawer over the list' },
+    { value: 'textOnly', label: 'iv) In the text only' },
+    { value: 'panel', label: 'i) Middle column list' },
+    { value: 'drillDown', label: 'ii) Right column drilldown' },
+    { value: 'drawer', label: 'vi) Right column drawer' },
   ],
   defaultValue: 'panel',
 };
