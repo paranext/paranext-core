@@ -23,6 +23,11 @@ const fill = (template: string, values: Record<string, string | number>) =>
 /** The drawer's narrowest width, and how far an arrow key on its handle resizes it. */
 const DRAWER_MIN_WIDTH = 260;
 const DRAWER_KEY_STEP = 24;
+/**
+ * Below this width the drawer's found occurrences show their found words alone, with no verse
+ * around them; those with nothing found keep their whole verse, to decide on.
+ */
+const WORD_ONLY_BELOW = 320;
 /** The drawer's width as last resized, kept for the session; unset, it leaves the strip showing. */
 let drawerWidthForSession: number | undefined;
 
@@ -45,7 +50,9 @@ function stripEnd(area: HTMLElement): number {
  * The list stays mounted underneath, so going back finds it as it was left.
  *
  * The header has the `title`, a `subtitle` line and the summary, which the occurrences portal into
- * the element `children` is given; the `toolbar` (scope and actions) is a row under it.
+ * the element `children` is given; the `toolbar` (scope and actions) is a row under it. A narrow
+ * drawer tells `children` to show found occurrences by their words alone (`isWordOnly`), measured
+ * live as it is resized.
  */
 export function OccurrencesOverList({
   label,
@@ -66,8 +73,14 @@ export function OccurrencesOverList({
   backLabel: string;
   isDrawer?: boolean;
   onBack: () => void;
-  /** The occurrences, given the header's element to show their summary in. */
-  children: (summaryContainer: HTMLElement | undefined) => ReactNode;
+  /**
+   * The occurrences, given the header's element to show their summary in, and whether found ones
+   * show their words alone.
+   */
+  children: (slots: {
+    summaryContainer: HTMLElement | undefined;
+    isWordOnly: boolean;
+  }) => ReactNode;
 }) {
   const [summarySlot, setSummarySlot] = useState<HTMLElement | undefined>(undefined);
   // React refs start as null until the element mounts.
@@ -104,6 +117,16 @@ export function OccurrencesOverList({
     observer.observe(area);
     return () => observer.disconnect();
   }, [isDrawer]);
+  // The drawer's own width as it shows, for its found occurrences' words alone while narrow.
+  const [shownWidth, setShownWidth] = useState(0);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!isDrawer || !section) return undefined;
+    const observer = new ResizeObserver(() => setShownWidth(section.offsetWidth));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [isDrawer]);
+  const isWordOnly = isDrawer && shownWidth > 0 && shownWidth < WORD_ONLY_BELOW;
   const [chosenWidth, setChosenWidth] = useState(drawerWidthForSession);
   const maxWidth = Math.max(room.areaWidth - room.stripEnd, 0);
   const minWidth = Math.min(DRAWER_MIN_WIDTH, maxWidth);
@@ -208,7 +231,9 @@ export function OccurrencesOverList({
           {toolbar}
         </div>
       )}
-      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">{children(summarySlot)}</div>
+      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+        {children({ summaryContainer: summarySlot, isWordOnly })}
+      </div>
     </section>
   );
 }

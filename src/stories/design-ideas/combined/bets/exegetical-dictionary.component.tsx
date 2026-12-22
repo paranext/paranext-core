@@ -778,7 +778,7 @@ export function ExegeticalDictionaryPanel() {
               isDrawer={place === 'drawer'}
               onBack={() => setIsBackAtEntry(true)}
             >
-              {(summaryContainer) => (
+              {({ summaryContainer, isWordOnly }) => (
                 <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">
                   <OccurrenceList
                     lemmaId={listed.lemmaId}
@@ -787,6 +787,7 @@ export function ExegeticalDictionaryPanel() {
                     isWholeVerse
                     isReferenceBeside
                     isStatusLeading
+                    isWordOnly={isWordOnly}
                     summaryContainer={summaryContainer}
                   />
                 </div>

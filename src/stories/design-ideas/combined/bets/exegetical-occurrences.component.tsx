@@ -209,7 +209,13 @@ function StatusIcon({ status }: { status: OccurrenceStatus }) {
 }
 
 /** How a list's rows show: whole verses, references beside, and statuses leading. */
-type RowLook = { isWholeVerse: boolean; isReferenceBeside: boolean; isStatusLeading: boolean };
+type RowLook = {
+  isWholeVerse: boolean;
+  isReferenceBeside: boolean;
+  isStatusLeading: boolean;
+  /** Whether a translated occurrence shows its draft's words alone, without its verse around them. */
+  isWordOnly: boolean;
+};
 
 /**
  * A row the editor can go to: a click selects it as the highlight's match `index`, which moves the
@@ -285,10 +291,13 @@ function LiveRow({
 function TaggedOccurrence({
   occurrence,
   isWholeVerse,
+  isWordOnly = false,
 }: {
   occurrence: ChapterOccurrence;
   /** Whether the whole verse shows, rather than a few words around the occurrence. */
   isWholeVerse: boolean;
+  /** Whether a translated occurrence shows its draft's words alone. */
+  isWordOnly?: boolean;
 }) {
   const verses = useDraftVerses(occurrence.book, occurrence.chapter);
   const text = verses[occurrence.verse - 1] ?? '';
@@ -300,6 +309,7 @@ function TaggedOccurrence({
         start={range?.start}
         end={range?.end}
         wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : undefined}
+        isWordOnly={isWordOnly}
       />
       {!occurrence.word.draft && (
         <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
@@ -372,7 +382,11 @@ function SenseOccurrences({
         {rows.map((row, at) => {
           const body =
             row.kind === 'tagged' ? (
-              <TaggedOccurrence occurrence={row.occurrence} isWholeVerse={look.isWholeVerse} />
+              <TaggedOccurrence
+                occurrence={row.occurrence}
+                isWholeVerse={look.isWholeVerse}
+                isWordOnly={look.isWordOnly}
+              />
             ) : (
               <ElsewhereVerse text={row.text} />
             );
@@ -464,6 +478,7 @@ export function OccurrenceList({
   isWholeVerse = false,
   isReferenceBeside = false,
   isStatusLeading = false,
+  isWordOnly = false,
   summaryContainer,
 }: {
   lemmaId: string;
@@ -473,6 +488,8 @@ export function OccurrenceList({
   isWholeVerse?: boolean;
   isReferenceBeside?: boolean;
   isStatusLeading?: boolean;
+  /** Whether translated occurrences show their draft's words alone, as in a narrow drawer. */
+  isWordOnly?: boolean;
   summaryContainer?: HTMLElement;
 }) {
   const { highlight } = useCombinedEditor();
@@ -510,7 +527,7 @@ export function OccurrenceList({
       })}
     </p>
   );
-  const look = { isWholeVerse, isReferenceBeside, isStatusLeading };
+  const look = { isWholeVerse, isReferenceBeside, isStatusLeading, isWordOnly };
   return (
     <div className="tw:@container tw:mx-auto tw:max-w-[48rem] tw:space-y-2 tw:px-3 tw:py-3">
       {summaryContainer && createPortal(summary, summaryContainer)}

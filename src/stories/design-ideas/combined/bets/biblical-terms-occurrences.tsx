@@ -300,8 +300,11 @@ export function BiblicalTermOccurrences({
   bookOnly,
   verseOnly,
   isStatusLeading = false,
+  isWordOnly = false,
 }: {
   termId: string;
+  /** Whether a found occurrence shows its found words alone, without its verse around them. */
+  isWordOnly?: boolean;
   /** With `isAllBooks`, only this book's occurrences. */
   bookOnly?: string;
   /** Only this verse's occurrences, in the term's chapter. */
@@ -626,6 +629,7 @@ export function BiblicalTermOccurrences({
                   start={occurrence.start}
                   end={occurrence.end}
                   wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : undefined}
+                  isWordOnly={isWordOnly && status === 'found'}
                 />
               );
             const group = groupOf(occurrence);
@@ -818,7 +822,7 @@ export function TermOccurrencesDrillDown({
       isDrawer={isDrawer}
       onBack={onBack}
     >
-      {(summaryContainer) => (
+      {({ summaryContainer, isWordOnly }) => (
         <BiblicalTermOccurrences
           key={termId}
           termId={termId}
@@ -827,6 +831,7 @@ export function TermOccurrencesDrillDown({
           isWholeVerse
           isReferenceBeside
           isStatusLeading
+          isWordOnly={isWordOnly}
           bookOnly={bookOnly}
           verseOnly={verseOnly}
           summaryContainer={summaryContainer}

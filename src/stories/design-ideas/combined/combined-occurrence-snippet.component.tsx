@@ -39,12 +39,15 @@ export function OccurrenceSnippet({
   start,
   end,
   wordsAround = WORDS_AROUND,
+  isWordOnly = false,
 }: {
   text: string;
   start?: number;
   end?: number;
   /** Words kept before and after the occurrence; without one, the verse's first words. */
   wordsAround?: number;
+  /** Whether only the occurrence's own words show, marked, with none around them. */
+  isWordOnly?: boolean;
 }) {
   if (start === undefined || end === undefined) {
     // As many words as an occurrence with the words around it.
@@ -56,6 +59,12 @@ export function OccurrenceSnippet({
       </>
     );
   }
+  if (isWordOnly)
+    return (
+      <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
+        {text.slice(start, end)}
+      </mark>
+    );
   const before = lastWords(text.slice(0, start), wordsAround);
   const after = firstWords(text.slice(end), wordsAround);
   return (
