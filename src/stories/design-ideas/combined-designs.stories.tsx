@@ -68,7 +68,8 @@ import {
   LAYOUT_SITUATION_OPTION,
   STORY_TABS_BY_SITUATION,
   WITH_TEAM_LAYOUT,
-} from './combined/combined-layout-and-resources';
+} from './combined/combined-layout-and-project-settings';
+import { projectSettingsBet } from './combined/combined-project-settings';
 import {
   commitCombinedLeftColumnDraft,
   commitLeftColumnDraft,
@@ -94,6 +95,7 @@ import { commentsBet } from './combined/bets/comments.bet';
 import { CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION } from './combined/bets/comments-data';
 import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
+import { syncBet } from './combined/bets/sync.bet';
 import { AutoUpdateOverlay, ClosedDesktop } from './combined/bets/auto-update-overlay';
 import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
 import { getItemBookIds } from './combined/combined-project-books';
@@ -146,6 +148,7 @@ const ALL_BETS: readonly CombinedBet[] = [
   printExportBet,
   newProjectBet,
   verseOverviewBet,
+  syncBet,
 ];
 
 /**
@@ -630,6 +633,8 @@ function ConnectedUnifiedDesignsApp({
               isRealEditor || !!takeover || !!highlight || !!focus?.toolbar
             }
             // The project plan belongs to the This verse bet: its stage filter follows the plan.
+            // The Sync bet draws the title bar's Sync button.
+            titleBarSyncSlot={bets.find((bet) => bet.titleBarSync)?.titleBarSync}
             titleBarAfterMenusSlot={
               bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
             }
@@ -667,7 +672,7 @@ const meta: Meta<typeof CombinedDesignsApp> = {
         component:
           '⚠️ **Prototype only.** The Unified designs window with the current bets built in: Find, ' +
           'Checking Assistant, Exegetical research in the source languages, Biblical terms, ' +
-          'Version history, Comments, Export to PDF, Automatic updates and New project. ' +
+          'Version history, Comments, Export to PDF, Automatic updates, New project and Sync. ' +
           'Clicking a card in a bet’s tab dims the project text around it or shows the bet’s ' +
           'content in the project editor; once the project text is back, the card keeps a muted ' +
           'background as the last one selected. The title bar’s book, chapter and verse control ' +
@@ -808,13 +813,18 @@ export const Comments: Story = {
   },
 };
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
+export const Sync: Story = betStory(syncBet);
 export const VerseOverview: Story = betStory(verseOverviewBet);
 
 const NO_BETS: readonly CombinedBet[] = [];
 const NO_TAB_IDS: readonly string[] = [];
+const PROJECT_SETTINGS_BETS: readonly CombinedBet[] = [projectSettingsBet];
 
-/** Layout and resources in the situation the strip picks; picking another opens the window afresh. */
-function CombinedLayoutAndResources() {
+/**
+ * Layout and project settings in the situation the strip picks; picking another opens the window
+ * afresh.
+ */
+function CombinedLayoutAndProjectSettings() {
   const situation = useDesignOption(LAYOUT_SITUATION_OPTION);
   const known = situation in STORY_TABS_BY_SITUATION ? situation : WITH_TEAM_LAYOUT;
   const hasLeftColumnDraft = useHasLeftColumnDraft(known);
@@ -822,7 +832,7 @@ function CombinedLayoutAndResources() {
     <CombinedDesignsApp
       key={known}
       {...APP_PROPS_BY_SITUATION[known]}
-      bets={NO_BETS}
+      bets={PROJECT_SETTINGS_BETS}
       activeTabIds={NO_TAB_IDS}
       storyTabs={STORY_TABS_BY_SITUATION[known]}
       arrivingTeamLayout={arrivingTeamLayoutFor(known)}
@@ -835,19 +845,19 @@ function CombinedLayoutAndResources() {
   );
 }
 
-export const LayoutAndResources: Story = {
-  name: 'Layout and resources',
+export const LayoutAndProjectSettings: Story = {
+  name: 'Layout and project settings',
   args: { bets: NO_BETS },
   parameters: {
     combinedStoryOptions: [LAYOUT_SITUATION_OPTION, LEFT_COLUMN_SETUP_OPTION],
     docs: {
       description: {
         story:
-          'Setting up the texts around the project. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker shows the layout it has: the team layout icon, the custom layout icon (texts you picked, no team layout), or nothing. Each team layout sets up the left column for everyone: HPB’s the source text with its Enhanced Resource, KJV as Base text and its Model text, as tabs; MRSYR’s the source text alone; SW-OBT’s a Base text. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary), yours to change. With a custom layout and a team layout arrived, the panels it would change are blurred and ask to Apply now or Postpone until next sync: postponed, your own layout stays yours to change until the next sync, and HNF has the team layout once every panel has applied it. With no existing layout, HNF has none and its panels start empty, the left column with only the Model text’s picker: pick texts for yourself, and set up the left column with Texts in its bar (the source text and an Enhanced Resource, which you pick, showing the source, both or the Enhanced Resource; Base and Model text, both or one, each picked; side by side, vertical or as tabs; labelled or not); or as an Administrator make a team layout, whose dialog sets up the left column the same way for everyone, gives HNF the icon, fills the empty panels and asks before replacing a text you picked. The strip’s Left column setup offers the reduced set-up instead. With only free resources, MYDRAFT opens: your own project, on this computer only, so it has no team and can have no team layout. Its text is empty, and you pick every text; Bible texts and Commentaries pick from the whole catalogue in the resource picker, each pick joining the panel’s dropdown above “Download resources…”.',
+          'Setting up the texts around the project, and the project’s settings. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker shows the layout it has: the team layout icon, the custom layout icon (texts you picked, no team layout), or nothing. Each team layout sets up the left column for everyone: HPB’s the source text with its Enhanced Resource, KJV as Base text and its Model text, as tabs; MRSYR’s the source text alone; SW-OBT’s a Base text. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary), yours to change. With a custom layout and a team layout arrived, the panels it would change are blurred and ask to Apply now or Postpone until next sync: postponed, your own layout stays yours to change until the next sync, and HNF has the team layout once every panel has applied it. With no existing layout, HNF has none and its panels start empty, the left column with only the Model text’s picker: pick texts for yourself, and set up the left column with Texts in its bar (the source text and an Enhanced Resource, which you pick, showing the source, both or the Enhanced Resource; Base and Model text, both or one, each picked; side by side, vertical or as tabs; labelled or not); or as an Administrator make a team layout, whose dialog sets up the left column the same way for everyone, gives HNF the icon, fills the empty panels and asks before replacing a text you picked. The strip’s Left column setup offers the reduced set-up instead. With only free resources, MYDRAFT opens: your own project, on this computer only, so it has no team and can have no team layout. Its text is empty, and you pick every text; Bible texts and Commentaries pick from the whole catalogue in the resource picker, each pick joining the panel’s dropdown above “Download resources…”. The project editor’s ☰ menu, Project ▸ Project settings, opens the Project Settings tab for the open project, floating as in the app: its settings groups, each setting’s control and which ones are locked are the app’s own; changes last the session.',
       },
     },
   },
-  render: () => <CombinedLayoutAndResources />,
+  render: () => <CombinedLayoutAndProjectSettings />,
 };
 // The dialog stories come last: each starts in its own dialog.
 // The literal names are for Storybook's index, which can't read `betStory`'s.

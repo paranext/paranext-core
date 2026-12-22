@@ -434,8 +434,8 @@ const CONFIGURE_AREA_FULL_WIDTH_CSS = `
 const HISTORY_MENU_RECENT_LIMIT = 8;
 
 /**
- * The ring the history split button flashes when the book or chapter changes: Tailwind's
- * yellow-400, a step deeper than the highlight yellow its halves take on.
+ * The ring the history split button flashes when the reference changes: Tailwind's yellow-400, a
+ * step deeper than the highlight yellow its halves take on.
  */
 const REFERENCE_FLASH_RING = '0 0 0 3px oklch(85.2% 0.199 91.936)';
 /** The same ring fully transparent, so fading to it changes only the color, never the size. */
@@ -456,7 +456,7 @@ const REFERENCE_FLASH_HOLD_UNTIL = 2 / 3;
 const REFERENCE_FLASH_IN = 0.05;
 
 /**
- * Flashes the history split button once, to draw the eye to a new book or chapter: a ring around
+ * Flashes the history split button once, to draw the eye to a new reference: a ring around
  * `element` and the highlight colors on both its halves come in, hold for about 2 s, then fade,
  * about 3 s in all. Under reduced motion they show at once at full strength, with no growing ring,
  * then fade in color only. While it runs the element carries `data-reference-flash`.
@@ -686,6 +686,7 @@ export function CurrentAppToolbar({
   isUserMenuIconPerMode = false,
   referenceControlsSlot,
   afterMenusSlot,
+  syncSlot,
   extraMainMenuItems,
   onSelectMainMenuItem,
   scrRefRequest,
@@ -728,6 +729,8 @@ export function CurrentAppToolbar({
   referenceControlsSlot?: ReactNode;
   /** Design-story content right after the title bar's main menus, such as a status badge. */
   afterMenusSlot?: ReactNode;
+  /** Design-story content in place of the Simple-mode Sync button, such as a sync status sketch. */
+  syncSlot?: ReactNode;
   /** Design-story entries added to the title bar's main menu, after the app's own. */
   extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
   /** Runs when a main menu entry is chosen; the story decides which commands do anything. */
@@ -891,9 +894,10 @@ export function CurrentAppToolbar({
     // None rather than an empty list, so the control offers no "Show more books" button.
     return moreBookIds && moreBookIds.length > 0 ? () => [...moreBookIds] : undefined;
   }, [bookIds]);
-  // The split button flashes when the book or chapter changes, unless the control itself made the
-  // change: its own popover and step buttons all go through `handleSubmit`, which notes the
-  // reference they asked for. A change within the chapter does not flash.
+  // The split button flashes when the book or chapter changes, and whenever the control itself
+  // changes the reference, the verse included: its own popover, typed references and step buttons
+  // all go through `handleSubmit`, which notes the reference they asked for. Any other change within
+  // the chapter does not flash.
   // React refs start as null until the group mounts.
   // eslint-disable-next-line no-null/no-null
   const referenceGroupRef = useRef<HTMLDivElement>(null);
@@ -913,7 +917,8 @@ export function CurrentAppToolbar({
     referenceFromControl.current = undefined;
     const isSamePlace = (place: { book: string; chapterNum: number } | undefined) =>
       place?.book === scrRef.book && place.chapterNum === scrRef.chapterNum;
-    if (!historySplitButton || isSamePlace(previous) || isSamePlace(fromControl)) return;
+    const isFromControl = isSamePlace(fromControl) && fromControl?.verseNum === scrRef.verseNum;
+    if (!historySplitButton || (isSamePlace(previous) && !isFromControl)) return;
     flashReference(referenceGroupRef.current);
     // Only a new reference flashes; the favorites changing does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -990,7 +995,7 @@ export function CurrentAppToolbar({
         configAreaChildren={
           <>
             <div data-testid="toolbar-sync-area" className="tw:min-w-0 tw:shrink tw:empty:hidden">
-              {!isPowerMode && <SyncStatusButton />}
+              {!isPowerMode && (syncSlot ?? <SyncStatusButton />)}
             </div>
             {versionLabel && (
               <Badge
@@ -1132,6 +1137,8 @@ export type CurrentAppShellProps = {
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   toolbarAfterMenusSlot?: ReactNode;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  toolbarSyncSlot?: ReactNode;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isBookChapterControlBookmarked?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isHistoryButtonsPowerStyle?: boolean;
@@ -1218,6 +1225,7 @@ function ShellBody({
   toolbarProjectPickerSlot,
   toolbarAppLogo,
   toolbarAfterMenusSlot,
+  toolbarSyncSlot,
   isBookChapterControlBookmarked = false,
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
@@ -1329,6 +1337,7 @@ function ShellBody({
             mode={mode}
             projectPickerSlot={toolbarProjectPickerSlot}
             afterMenusSlot={toolbarAfterMenusSlot}
+            syncSlot={toolbarSyncSlot}
             appLogo={toolbarAppLogo}
             versionLabel={versionLabel}
             onOpenHome={onOpenHome}

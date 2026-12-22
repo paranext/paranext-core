@@ -5,13 +5,13 @@
  * labelled. A project with a team layout shows the team's set-up to everyone; one without shows the
  * user's own, which starts with only the Model text's picker.
  *
- * The strip's "Left column setup" offers the full set-up ("Current") or a reduced one: the source
- * text and the Enhanced Resource always side by side, the Base and Model texts as tabs or one below
- * the other, and no labels switch.
+ * The set-up asks a few questions in turn, each with its choices in view (see `LeftColumnForm`).
+ * The strip's "Left column setup" offers all of them ("Current") or a reduced set that is little
+ * more than picking texts: the MACULA source text, the source text and the Enhanced Resource side
+ * by side, every text one below the other, and Base and Model labelled whenever both are used.
  */
 import {
   Button,
-  Checkbox,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
@@ -30,20 +30,19 @@ import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  RadioGroup,
+  RadioGroupItem,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
-  ToggleGroup,
-  ToggleGroupItem,
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { BookOpen, ChevronDown, Columns2, Layers, PanelTop, Rows2 } from 'lucide-react';
+import { BookOpen, ChevronDown, Layers } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   LayoutArrivalGate,
@@ -65,40 +64,49 @@ import {
   type Shown,
   useSourceViewOptions,
 } from './bets/exegetical-source-text.component';
-import { TOGGLE_SELECTION_CLASS_NAME } from './combined-selection';
+import { CARD_SELECTION_CLASS_NAME } from './combined-selection';
 
 const STRINGS = {
   texts: 'Texts',
+  preview: 'Your left column',
+  previewSource: 'Source',
+  previewEnhanced: 'ER',
+  originalQuestion: 'What to show from the original language?',
+  originalHelp: 'The source text, an Enhanced Resource that explains it, or both side by side.',
+  originalNone: 'Nothing',
+  originalNoneHint: 'Only reference texts',
+  originalSourceHint: 'Hebrew and Greek',
+  originalBoth: 'Source text and ER',
+  originalBothHint: 'Side by side',
+  originalEnhanced: 'Enhanced Resource only',
+  originalEnhancedHint: 'Without the source text',
+  whichSourceText: 'Which source text',
+  whichEnhancedResource: 'Which Enhanced Resource',
+  referenceQuestion: 'Which reference texts?',
+  referenceHelp:
+    'A Base text (a literal translation) and your Model text, to read beside your project.',
+  whichBaseText: 'Which Base text',
+  whichModelText: 'Which Model text',
+  arrangementQuestion: 'How to arrange them?',
+  arrangementHelp: 'The source text stays on top; tabs show one text at a time.',
+  labelsQuestion: 'Label Base and Model?',
+  labelsHelp: 'A “Base text” or “Model text” tag on each panel.',
+  labelled: 'Labelled',
+  notLabelled: 'No labels',
+  reducedFixed:
+    'Your texts show one below the other, the source text and the Enhanced Resource side by side. Base and Model are labelled when both are used.',
   setUpColumn: 'Set up the left column',
   customLayout: 'Custom layout',
   pickedForYouOnly: 'Picked for you only. A team layout for this project would replace it.',
-  sourceSection: 'Source text and Enhanced Resource',
-  useSource: 'Show the source text and an Enhanced Resource',
-  show: 'Show',
-  showSource: 'Source',
-  showBoth: 'Both',
-  showEnhanced: 'ER',
-  showSourceLabel: 'The source text only',
-  showBothLabel: 'The source text and the Enhanced Resource',
-  showEnhancedLabel: 'The Enhanced Resource only',
-  needsEnhancedResource: 'Pick an Enhanced Resource first',
   sourceText: 'Source text',
   enhancedResource: 'Enhanced Resource',
   pickEnhancedResource: 'Pick an Enhanced Resource…',
-  sideBySideAlways: 'The source text and the Enhanced Resource show side by side.',
   notInSketch: 'Not available in this sketch',
-  referenceSection: 'Base and Model text',
-  use: 'Use',
   baseText: 'Base text',
   modelText: 'Model text',
   pickBaseText: 'Pick a Base text…',
   pickModelText: 'Pick a Model text…',
   modelTextInDialog: 'The Model text is the one picked above.',
-  arrangement: 'Arrangement',
-  needsBothTexts: 'Use both Base and Model text to put them side by side',
-  needsTwoTexts: 'Show at least two texts to show them as tabs',
-  labels: 'Label them “Base text” and “Model text”',
-  labelsShownForBoth: 'With both texts, each is labelled Base or Model.',
   sourceTab: (language: string) => `Source (${language})`,
   teamSetting: 'Everyone on the project sees the left column set up this way.',
   leftColumn: 'Left column',
@@ -115,7 +123,7 @@ export const LEFT_COLUMN_SETUP_OPTION: DesignOption = {
   id: 'leftColumn.setup',
   label: 'Left column setup',
   question:
-    'How much the left column’s set-up offers, in Texts in its bar and in the Team layout dialog. Current: whether to show the source text and an Enhanced Resource, and then Source, Both or the Enhanced Resource, the source text (MACULA Hebrew and Greek preselected) and the Enhanced Resource (picked, none by default); whether to use Base and Model text, one or the other, each text, side by side, one above the other or as tabs, and whether to label them. Reduced: the source text and the Enhanced Resource always side by side, the source text preselected; Base and Model as tabs or one below the other; labelled whenever both are used.',
+    'How much the left column’s set-up asks, in Texts in its bar and in the Team layout dialog; each question shows its choices as cards, over a drawing of the column. Current: 1. What to show from the original language: nothing, the source text, the source text and an Enhanced Resource, or the Enhanced Resource only, then which source text (MACULA Hebrew and Greek preselected) and which Enhanced Resource; 2. Which reference texts: Model, Base, both or none, then which of each; 3. With two texts or more, how to arrange them: stacked, side by side (Base and Model, when both) or tabs; 4. With Base or Model, whether to label them. Reduced: only 1 (nothing, the source text, or the source text and an Enhanced Resource side by side, then which Enhanced Resource) and 2; the MACULA source text, every text one below the other, labelled whenever both Base and Model are used.',
   choices: [
     { value: LEFT_COLUMN_SETUP_CURRENT, label: 'Current' },
     { value: LEFT_COLUMN_SETUP_REDUCED, label: 'Reduced' },
@@ -141,29 +149,20 @@ const SAMPLE_ENHANCED_RESOURCE_ID = 'sample';
 /** Which of the Base and Model texts the column uses; none only beside the source text. */
 type ReferenceTexts = 'both' | 'model' | 'base' | 'none';
 
-const REFERENCE_TEXTS: readonly { value: ReferenceTexts; label: string }[] = [
-  { value: 'both', label: 'Both' },
-  { value: 'model', label: 'Model' },
-  { value: 'base', label: 'Base' },
-  { value: 'none', label: 'Neither' },
+const REFERENCE_TEXTS: readonly { value: ReferenceTexts; label: string; hint: string }[] = [
+  { value: 'model', label: 'Model text', hint: 'The translation you follow' },
+  { value: 'base', label: 'Base text', hint: 'A literal translation' },
+  { value: 'both', label: 'Both', hint: 'Base and Model' },
+  { value: 'none', label: 'None', hint: 'Only the original language' },
 ];
 
 /** How the column's texts line up: Base and Model side by side, all one above the other, or tabs. */
 type Arrangement = 'sideBySide' | 'stacked' | 'tabs';
 
-const ARRANGEMENTS: readonly { value: Arrangement; label: string; Icon: typeof Columns2 }[] = [
-  { value: 'sideBySide', label: 'Side by side', Icon: Columns2 },
-  { value: 'stacked', label: 'Vertical', Icon: Rows2 },
-  { value: 'tabs', label: 'Tabs', Icon: PanelTop },
-];
-
-const REDUCED_ARRANGEMENTS: readonly {
-  value: Arrangement;
-  label: string;
-  Icon: typeof Columns2;
-}[] = [
-  { value: 'tabs', label: 'Tabs', Icon: PanelTop },
-  { value: 'stacked', label: 'Below', Icon: Rows2 },
+const ARRANGEMENTS: readonly { value: Arrangement; label: string }[] = [
+  { value: 'stacked', label: 'Stacked' },
+  { value: 'sideBySide', label: 'Side by side' },
+  { value: 'tabs', label: 'Tabs' },
 ];
 
 /** The left column's set-up: the user's own for a project, or the team's. */
@@ -223,7 +222,7 @@ function effectiveConfig(config: LeftColumnConfig, isReduced: boolean): LeftColu
     ...config,
     sourceShown: hasEnhancedResource ? 'both' : 'source',
     sourceTextId: 'macula',
-    arrangement: config.arrangement === 'tabs' ? 'tabs' : 'stacked',
+    arrangement: 'stacked',
     areLabelsShown: config.referenceTexts === 'both',
   };
 }
@@ -254,7 +253,7 @@ function updateLeftColumnState(update: (state: LeftColumnState) => LeftColumnSta
   leftColumnListeners.forEach((listener) => listener());
 }
 
-/** The combined window's scope, for every story but Layout and resources. */
+/** The combined window's scope, for every story but Layout and project settings. */
 const COMBINED_SCOPE = 'combined';
 
 const keyOf = (scope: string, projectId: string) => `${scope}:${projectId}`;
@@ -330,35 +329,223 @@ function useModelTextItems() {
   return { items: usable, modelTextId, setModelTextId };
 }
 
-/** A setting's heading, and the control under it. */
-function Setting({
+/** One choice of a question: a card with a radio button, its label, and a line on what it means. */
+function ChoiceCard({
+  id,
+  value,
   label,
-  htmlFor,
+  hint,
+  isPicked,
+  diagram,
+}: {
+  id: string;
+  value: string;
+  label: string;
+  hint?: string;
+  isPicked: boolean;
+  diagram?: ReactNode;
+}) {
+  return (
+    <Label
+      htmlFor={`${id}-${value}`}
+      className={`tw:flex tw:min-w-0 tw:cursor-pointer tw:flex-col tw:items-stretch tw:gap-1 tw:rounded-lg tw:border tw:p-2 tw:text-start tw:font-normal ${
+        isPicked ? `tw:border-primary ${CARD_SELECTION_CLASS_NAME}` : 'tw:hover:bg-muted/40'
+      }`}
+    >
+      <span className="tw:flex tw:items-center tw:gap-2">
+        <RadioGroupItem value={value} id={`${id}-${value}`} />
+        <span className="tw:text-sm tw:font-medium">{label}</span>
+      </span>
+      {hint && <span className="tw:text-xs tw:text-muted-foreground">{hint}</span>}
+      {diagram}
+    </Label>
+  );
+}
+
+/** A numbered question: its heading, a line of help, its choices and what follows from them. */
+function Question({
+  id,
+  number,
+  title,
+  help,
   children,
 }: {
-  label: string;
-  htmlFor?: string;
+  id: string;
+  number: number;
+  title: string;
+  help: string;
   children: ReactNode;
 }) {
   return (
-    <div className="tw:flex tw:flex-col tw:gap-1.5">
-      {htmlFor ? (
-        <Label htmlFor={htmlFor} className="tw:text-xs tw:text-muted-foreground">
-          {label}
-        </Label>
-      ) : (
-        <span className="tw:text-xs tw:text-muted-foreground">{label}</span>
-      )}
+    <section className="tw:flex tw:flex-col tw:gap-2" aria-labelledby={id}>
+      <div className="tw:flex tw:flex-col tw:gap-0.5">
+        <span id={id} className="tw:font-medium">
+          {number}. {title}
+        </span>
+        <span className="tw:text-xs tw:text-muted-foreground">{help}</span>
+      </div>
       {children}
+    </section>
+  );
+}
+
+/** A follow-up pick under a question's choices: which text. */
+function TextPick({
+  id,
+  label,
+  placeholder,
+  value,
+  onChange,
+  children,
+}: {
+  id: string;
+  label: string;
+  placeholder: string;
+  value: string | undefined;
+  onChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-1">
+      <Label htmlFor={id} className="tw:text-xs tw:text-muted-foreground">
+        {label}
+      </Label>
+      <Select value={value ?? ''} onValueChange={onChange}>
+        <SelectTrigger id={id} className="tw:w-full">
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>{children}</SelectContent>
+      </Select>
     </div>
   );
 }
 
-const TOGGLE_ITEM_CLASS = `tw:flex-1 tw:gap-1 tw:text-xs tw:data-[state=off]:bg-background ${TOGGLE_SELECTION_CLASS_NAME}`;
+/** A block of the column preview: one text's panel, named. */
+function PreviewBlock({ label }: { label: string }) {
+  return (
+    <span className="tw:flex tw:min-h-5 tw:min-w-0 tw:flex-1 tw:items-center tw:justify-center tw:truncate tw:rounded-sm tw:border tw:bg-background tw:px-1 tw:text-[10px] tw:leading-none tw:text-muted-foreground">
+      {label}
+    </span>
+  );
+}
+
+/** A small drawing of the column `config` sets up: which panels, and where each sits. */
+function ColumnPreview({ config }: { config: LeftColumnConfig }) {
+  const usesBase = config.referenceTexts === 'both' || config.referenceTexts === 'base';
+  const usesModel = config.referenceTexts === 'both' || config.referenceTexts === 'model';
+  const hasEnhancedResource = !!config.enhancedResourceId;
+  const sourceRow = config.isSourceUsed && (
+    <span className="tw:flex tw:flex-1 tw:gap-1">
+      {config.sourceShown !== 'english' && <PreviewBlock label={STRINGS.previewSource} />}
+      {config.sourceShown !== 'source' && hasEnhancedResource && (
+        <PreviewBlock label={STRINGS.previewEnhanced} />
+      )}
+    </span>
+  );
+  const base = <PreviewBlock label={STRINGS.baseText} />;
+  const model = <PreviewBlock label={STRINGS.modelText} />;
+  const count = [config.isSourceUsed, usesBase, usesModel].filter(Boolean).length;
+  let body: ReactNode;
+  if (config.arrangement === 'tabs' && count > 1) {
+    const tabs = [
+      config.isSourceUsed && STRINGS.previewSource,
+      usesBase && STRINGS.baseText,
+      usesModel && STRINGS.modelText,
+    ].filter((tab): tab is string => !!tab);
+    body = (
+      <>
+        <span className="tw:flex tw:gap-1">
+          {tabs.map((tab, index) => (
+            <span
+              key={tab}
+              className={`tw:rounded-sm tw:px-1 tw:text-[10px] ${index === 0 ? 'tw:bg-muted tw:text-foreground' : 'tw:text-muted-foreground'}`}
+            >
+              {tab}
+            </span>
+          ))}
+        </span>
+        {sourceRow || (usesBase ? base : model)}
+      </>
+    );
+  } else {
+    const isSideBySide = config.arrangement === 'sideBySide' && usesBase && usesModel;
+    body = (
+      <>
+        {sourceRow}
+        {isSideBySide ? (
+          <span className="tw:flex tw:flex-1 tw:gap-1">
+            {base}
+            {model}
+          </span>
+        ) : (
+          <>
+            {usesBase && base}
+            {usesModel && model}
+          </>
+        )}
+      </>
+    );
+  }
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-1">
+      <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.preview}</span>
+      <div
+        role="img"
+        aria-label={STRINGS.preview}
+        className="tw:flex tw:h-24 tw:flex-col tw:gap-1 tw:rounded-md tw:border tw:bg-muted/40 tw:p-1"
+      >
+        {body}
+      </div>
+    </div>
+  );
+}
+
+/** A tiny drawing of an arrangement, for its choice card. */
+function ArrangementDiagram({ arrangement }: { arrangement: Arrangement }) {
+  const cell = 'tw:min-h-2 tw:flex-1 tw:rounded-[2px] tw:bg-muted-foreground/30';
+  if (arrangement === 'tabs')
+    return (
+      <span aria-hidden className="tw:flex tw:h-8 tw:w-full tw:flex-col tw:gap-0.5">
+        <span className="tw:flex tw:gap-0.5">
+          <span className="tw:h-1.5 tw:w-3 tw:rounded-[2px] tw:bg-muted-foreground/60" />
+          <span className="tw:h-1.5 tw:w-3 tw:rounded-[2px] tw:bg-muted-foreground/30" />
+          <span className="tw:h-1.5 tw:w-3 tw:rounded-[2px] tw:bg-muted-foreground/30" />
+        </span>
+        <span className={cell} />
+      </span>
+    );
+  return (
+    <span aria-hidden className="tw:flex tw:h-8 tw:w-full tw:flex-col tw:gap-0.5">
+      <span className={cell} />
+      {arrangement === 'sideBySide' ? (
+        <span className="tw:flex tw:flex-1 tw:gap-0.5">
+          <span className={cell} />
+          <span className={cell} />
+        </span>
+      ) : (
+        <>
+          <span className={cell} />
+          <span className={cell} />
+        </>
+      )}
+    </span>
+  );
+}
+
+/** What question 1 picks: nothing from the original language, or which of its texts. */
+type OriginalChoice = 'none' | Shown;
 
 /**
- * The left column's set-up, as Texts and the Team layout dialog offer it. The column shows each
+ * The left column's set-up, as Texts and the Team layout dialog offer it: a few questions, each
+ * with its choices in view, and a drawing of the column they give. The column itself shows each
  * change as it is made. In the dialog the Model text is the dialog's own pick, so it is not here.
+ *
+ * Current asks what to show from the original language (nothing, the source text, the source text
+ * and an Enhanced Resource, or the Enhanced Resource alone; then which source text and which
+ * Enhanced Resource), which reference texts (Model, Base, both or none; then which), how to arrange
+ * them once there are two or more texts, and whether to label Base and Model. Reduced asks only the
+ * first two, without the Enhanced Resource alone or a choice of source text: the arrangement is
+ * fixed (see {@link effectiveConfig}).
  */
 function LeftColumnForm({
   config,
@@ -374,246 +561,224 @@ function LeftColumnForm({
   const id = useId();
   const enhancedResourceName = useEnhancedResourceName();
   const modelText = useModelTextItems();
-  const hasEnhancedResource = !!config.enhancedResourceId;
+  const shown = effectiveConfig(config, isReduced);
   const usesBase = config.referenceTexts === 'both' || config.referenceTexts === 'base';
   const usesModel = config.referenceTexts === 'both' || config.referenceTexts === 'model';
   const textCount = [config.isSourceUsed, usesBase, usesModel].filter(Boolean).length;
-  const arrangements = isReduced ? REDUCED_ARRANGEMENTS : ARRANGEMENTS;
-  const { arrangement } = effectiveConfig(config, isReduced);
-  const arrangementDisabledReason = (value: Arrangement) => {
-    if (value === 'sideBySide') return config.referenceTexts !== 'both' && STRINGS.needsBothTexts;
-    if (value === 'tabs') return textCount < 2 && STRINGS.needsTwoTexts;
-    return false;
+  let original: OriginalChoice = 'none';
+  if (config.isSourceUsed)
+    original = isReduced && config.sourceShown === 'english' ? 'both' : config.sourceShown;
+  const usesEnhancedResource = config.isSourceUsed && original !== 'source';
+
+  const originalChoices: readonly { value: OriginalChoice; label: string; hint: string }[] = [
+    { value: 'none', label: STRINGS.originalNone, hint: STRINGS.originalNoneHint },
+    { value: 'source', label: STRINGS.sourceText, hint: STRINGS.originalSourceHint },
+    { value: 'both', label: STRINGS.originalBoth, hint: STRINGS.originalBothHint },
+    ...(isReduced
+      ? []
+      : [
+          {
+            value: 'english' as const,
+            label: STRINGS.originalEnhanced,
+            hint: STRINGS.originalEnhancedHint,
+          },
+        ]),
+  ];
+  const referenceChoices = REFERENCE_TEXTS.filter(
+    (each) => each.value !== 'none' || config.isSourceUsed,
+  );
+  // Side by side puts Base and Model next to each other, so it is offered only with both.
+  const arrangements = ARRANGEMENTS.filter(
+    (each) => each.value !== 'sideBySide' || config.referenceTexts === 'both',
+  );
+  let number = 0;
+  const next = () => {
+    number += 1;
+    return number;
   };
   return (
     <div className="tw:flex tw:flex-col tw:gap-4 tw:text-sm">
-      <section className="tw:flex tw:flex-col tw:gap-3" aria-labelledby={`${id}-source`}>
-        <span id={`${id}-source`} className="tw:font-medium">
-          {STRINGS.sourceSection}
-        </span>
-        <div className="tw:flex tw:items-center tw:gap-2">
-          <Switch
-            id={`${id}-use-source`}
-            checked={config.isSourceUsed}
-            onCheckedChange={(checked) => onChange({ isSourceUsed: checked })}
-          />
-          <Label htmlFor={`${id}-use-source`} className="tw:font-normal">
-            {STRINGS.useSource}
-          </Label>
-        </div>
-        {config.isSourceUsed && (
-          <>
-            {!isReduced && (
-              <Setting label={STRINGS.show}>
-                <ToggleGroup
-                  type="single"
-                  size="sm"
-                  variant="outline"
-                  aria-label={STRINGS.show}
-                  className="tw:w-full"
-                  value={hasEnhancedResource ? config.sourceShown : 'source'}
-                  onValueChange={(value) => {
-                    if (value === 'source' || value === 'both' || value === 'english')
-                      onChange({ sourceShown: value });
-                  }}
-                >
-                  {(
-                    [
-                      ['source', STRINGS.showSource, STRINGS.showSourceLabel],
-                      ['both', STRINGS.showBoth, STRINGS.showBothLabel],
-                      ['english', STRINGS.showEnhanced, STRINGS.showEnhancedLabel],
-                    ] as const
-                  ).map(([value, text, label]) => {
-                    const disabledReason =
-                      value !== 'source' && !hasEnhancedResource && STRINGS.needsEnhancedResource;
-                    return (
-                      <span
-                        key={value}
-                        title={disabledReason || label}
-                        className="tw:flex tw:flex-1"
-                      >
-                        <ToggleGroupItem
-                          value={value}
-                          aria-label={label}
-                          disabled={!!disabledReason}
-                          className={TOGGLE_ITEM_CLASS}
-                        >
-                          {text}
-                        </ToggleGroupItem>
-                      </span>
-                    );
-                  })}
-                </ToggleGroup>
-              </Setting>
-            )}
-            {!isReduced && (
-              <Setting label={STRINGS.sourceText} htmlFor={`${id}-source-text`}>
-                <Select
-                  value={config.sourceTextId}
-                  onValueChange={(value) => {
-                    const source = SOURCE_TEXTS.find((each) => each.id === value);
-                    if (source) onChange({ sourceTextId: source.id });
-                  }}
-                >
-                  <SelectTrigger id={`${id}-source-text`} className="tw:w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SOURCE_TEXTS.map((source) => (
-                      <SelectItem key={source.id} value={source.id}>
-                        {source.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Setting>
-            )}
-            <Setting label={STRINGS.enhancedResource} htmlFor={`${id}-enhanced`}>
-              <Select
-                value={config.enhancedResourceId ?? ''}
-                onValueChange={(value) =>
-                  onChange({
-                    enhancedResourceId: value,
-                    // Picking the first Enhanced Resource shows it beside the source text.
-                    ...(hasEnhancedResource ? {} : { sourceShown: 'both' }),
-                  })
-                }
-              >
-                <SelectTrigger id={`${id}-enhanced`} className="tw:w-full">
-                  <SelectValue placeholder={STRINGS.pickEnhancedResource} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SAMPLE_ENHANCED_RESOURCE_ID}>
-                    {enhancedResourceName}
-                  </SelectItem>
-                  <SelectItem value="esv" disabled>
-                    ESV16UK+ - English Standard Version ({STRINGS.notInSketch})
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </Setting>
-            {isReduced && (
-              <span className="tw:text-xs tw:text-muted-foreground">
-                {STRINGS.sideBySideAlways}
-              </span>
-            )}
-          </>
-        )}
-      </section>
-      <section className="tw:flex tw:flex-col tw:gap-3" aria-labelledby={`${id}-reference`}>
-        <span id={`${id}-reference`} className="tw:font-medium">
-          {STRINGS.referenceSection}
-        </span>
-        <Setting label={STRINGS.use}>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label={`${STRINGS.referenceSection}: ${STRINGS.use}`}
-            className="tw:w-full"
-            value={config.referenceTexts}
-            onValueChange={(value) => {
-              const choice = REFERENCE_TEXTS.find((each) => each.value === value);
-              if (choice) onChange({ referenceTexts: choice.value });
+      <ColumnPreview config={shown} />
+      <Question
+        id={`${id}-original`}
+        number={next()}
+        title={STRINGS.originalQuestion}
+        help={STRINGS.originalHelp}
+      >
+        <RadioGroup
+          aria-labelledby={`${id}-original`}
+          className="tw:grid tw:grid-cols-2 tw:gap-2"
+          value={original}
+          onValueChange={(value) => {
+            if (value === 'none') onChange({ isSourceUsed: false });
+            else if (value === 'source' || value === 'both' || value === 'english')
+              onChange({ isSourceUsed: true, sourceShown: value });
+          }}
+        >
+          {originalChoices.map((choice) => (
+            <ChoiceCard
+              key={choice.value}
+              id={`${id}-original`}
+              value={choice.value}
+              label={choice.label}
+              hint={choice.hint}
+              isPicked={original === choice.value}
+            />
+          ))}
+        </RadioGroup>
+        {config.isSourceUsed && !isReduced && (
+          <TextPick
+            id={`${id}-source-text`}
+            label={STRINGS.whichSourceText}
+            placeholder={STRINGS.sourceText}
+            value={config.sourceTextId}
+            onChange={(value) => {
+              const source = SOURCE_TEXTS.find((each) => each.id === value);
+              if (source) onChange({ sourceTextId: source.id });
             }}
           >
-            {REFERENCE_TEXTS.filter((each) => each.value !== 'none' || config.isSourceUsed).map(
-              (each) => (
-                <ToggleGroupItem key={each.value} value={each.value} className={TOGGLE_ITEM_CLASS}>
-                  {each.label}
-                </ToggleGroupItem>
-              ),
-            )}
-          </ToggleGroup>
-        </Setting>
+            {SOURCE_TEXTS.map((source) => (
+              <SelectItem key={source.id} value={source.id}>
+                {source.label}
+              </SelectItem>
+            ))}
+          </TextPick>
+        )}
+        {usesEnhancedResource && (
+          <TextPick
+            id={`${id}-enhanced`}
+            label={STRINGS.whichEnhancedResource}
+            placeholder={STRINGS.pickEnhancedResource}
+            value={config.enhancedResourceId}
+            onChange={(value) => onChange({ enhancedResourceId: value })}
+          >
+            <SelectItem value={SAMPLE_ENHANCED_RESOURCE_ID}>{enhancedResourceName}</SelectItem>
+            <SelectItem value="esv" disabled>
+              ESV16UK+ - English Standard Version ({STRINGS.notInSketch})
+            </SelectItem>
+          </TextPick>
+        )}
+      </Question>
+      <Question
+        id={`${id}-reference`}
+        number={next()}
+        title={STRINGS.referenceQuestion}
+        help={STRINGS.referenceHelp}
+      >
+        <RadioGroup
+          aria-labelledby={`${id}-reference`}
+          className="tw:grid tw:grid-cols-2 tw:gap-2"
+          value={config.referenceTexts}
+          onValueChange={(value) => {
+            const choice = REFERENCE_TEXTS.find((each) => each.value === value);
+            if (choice) onChange({ referenceTexts: choice.value });
+          }}
+        >
+          {referenceChoices.map((choice) => (
+            <ChoiceCard
+              key={choice.value}
+              id={`${id}-reference`}
+              value={choice.value}
+              label={choice.label}
+              hint={choice.hint}
+              isPicked={config.referenceTexts === choice.value}
+            />
+          ))}
+        </RadioGroup>
         {usesBase && (
-          <Setting label={STRINGS.baseText} htmlFor={`${id}-base`}>
-            <Select
-              value={config.baseTextId ?? ''}
-              onValueChange={(value) => onChange({ baseTextId: value })}
-            >
-              <SelectTrigger id={`${id}-base`} className="tw:w-full">
-                <SelectValue placeholder={STRINGS.pickBaseText} />
-              </SelectTrigger>
-              <SelectContent>
-                {BASE_TEXTS.map((text) => (
-                  <SelectItem key={text.id} value={text.id}>
-                    {text.name} - {text.fullName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Setting>
+          <TextPick
+            id={`${id}-base`}
+            label={STRINGS.whichBaseText}
+            placeholder={STRINGS.pickBaseText}
+            value={config.baseTextId}
+            onChange={(value) => onChange({ baseTextId: value })}
+          >
+            {BASE_TEXTS.map((text) => (
+              <SelectItem key={text.id} value={text.id}>
+                {text.name} - {text.fullName}
+              </SelectItem>
+            ))}
+          </TextPick>
         )}
         {usesModel &&
           (isInDialog ? (
             <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.modelTextInDialog}</span>
           ) : (
-            <Setting label={STRINGS.modelText} htmlFor={`${id}-model`}>
-              <Select
-                value={modelText.modelTextId ?? ''}
-                onValueChange={(value) => modelText.setModelTextId(value)}
-              >
-                <SelectTrigger id={`${id}-model`} className="tw:w-full">
-                  <SelectValue placeholder={STRINGS.pickModelText} />
-                </SelectTrigger>
-                <SelectContent>
-                  {modelText.items.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.shortName} - {item.fullName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Setting>
+            <TextPick
+              id={`${id}-model`}
+              label={STRINGS.whichModelText}
+              placeholder={STRINGS.pickModelText}
+              value={modelText.modelTextId}
+              onChange={(value) => modelText.setModelTextId(value)}
+            >
+              {modelText.items.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.shortName} - {item.fullName}
+                </SelectItem>
+              ))}
+            </TextPick>
           ))}
-        <Setting label={STRINGS.arrangement}>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label={STRINGS.arrangement}
-            className="tw:w-full"
-            value={arrangement}
+      </Question>
+      {isReduced && (
+        <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.reducedFixed}</span>
+      )}
+      {!isReduced && textCount > 1 && (
+        <Question
+          id={`${id}-arrangement`}
+          number={next()}
+          title={STRINGS.arrangementQuestion}
+          help={STRINGS.arrangementHelp}
+        >
+          <RadioGroup
+            aria-labelledby={`${id}-arrangement`}
+            className="tw:grid tw:grid-cols-3 tw:gap-2"
+            value={shown.arrangement}
             onValueChange={(value) => {
-              const choice = arrangements.find((each) => each.value === value);
+              const choice = ARRANGEMENTS.find((each) => each.value === value);
               if (choice) onChange({ arrangement: choice.value });
             }}
           >
-            {arrangements.map(({ value, label, Icon }) => {
-              const disabledReason = arrangementDisabledReason(value);
-              return (
-                // The span carries the reason a button is disabled: a disabled button shows none.
-                <span key={value} title={disabledReason || label} className="tw:flex tw:flex-1">
-                  <ToggleGroupItem
-                    value={value}
-                    aria-label={label}
-                    disabled={!!disabledReason}
-                    className={TOGGLE_ITEM_CLASS}
-                  >
-                    <Icon className="tw:size-4" aria-hidden />
-                    {label}
-                  </ToggleGroupItem>
-                </span>
-              );
-            })}
-          </ToggleGroup>
-        </Setting>
-        {isReduced ? (
-          <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.labelsShownForBoth}</span>
-        ) : (
-          <div className="tw:flex tw:items-center tw:gap-2">
-            <Checkbox
+            {arrangements.map((choice) => (
+              <ChoiceCard
+                key={choice.value}
+                id={`${id}-arrangement`}
+                value={choice.value}
+                label={choice.label}
+                isPicked={shown.arrangement === choice.value}
+                diagram={<ArrangementDiagram arrangement={choice.value} />}
+              />
+            ))}
+          </RadioGroup>
+        </Question>
+      )}
+      {!isReduced && (usesBase || usesModel) && (
+        <Question
+          id={`${id}-labels`}
+          number={next()}
+          title={STRINGS.labelsQuestion}
+          help={STRINGS.labelsHelp}
+        >
+          <RadioGroup
+            aria-labelledby={`${id}-labels`}
+            className="tw:grid tw:grid-cols-2 tw:gap-2"
+            value={config.areLabelsShown ? 'labelled' : 'plain'}
+            onValueChange={(value) => onChange({ areLabelsShown: value === 'labelled' })}
+          >
+            <ChoiceCard
               id={`${id}-labels`}
-              checked={config.areLabelsShown}
-              onCheckedChange={(checked) => onChange({ areLabelsShown: checked === true })}
+              value="labelled"
+              label={STRINGS.labelled}
+              isPicked={config.areLabelsShown}
             />
-            <Label htmlFor={`${id}-labels`} className="tw:font-normal">
-              {STRINGS.labels}
-            </Label>
-          </div>
-        )}
-      </section>
+            <ChoiceCard
+              id={`${id}-labels`}
+              value="plain"
+              label={STRINGS.notLabelled}
+              isPicked={!config.areLabelsShown}
+            />
+          </RadioGroup>
+        </Question>
+      )}
     </div>
   );
 }

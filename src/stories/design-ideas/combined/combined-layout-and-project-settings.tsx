@@ -1,6 +1,6 @@
 /**
- * The Layout and resources story's own pieces: the strip's choice of layout situation, the left
- * column whose kind of text (source, model or base) can be picked as well as the text, and the
+ * The Layout and project settings story's own pieces: the strip's choice of layout situation, the
+ * left column whose kind of text (source, model or base) can be picked as well as the text, and the
  * reading panels of the situation with only free resources: a local project, never shared, so never
  * with a team layout.
  *

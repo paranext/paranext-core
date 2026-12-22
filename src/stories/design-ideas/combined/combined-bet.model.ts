@@ -62,6 +62,8 @@ export type CombinedBet = {
    * this bet alone, for controls that only belong in the bet's own story.
    */
   overlay?: ReactNode | ((context: { isOwnStory: boolean }) => ReactNode);
+  /** Drawn in place of the title bar's Sync button, which shows the current project's sync. */
+  titleBarSync?: ReactNode;
   /** Open design questions the strip above the window can switch; read with `useDesignOption`. */
   designOptions?: readonly DesignOption[];
 };

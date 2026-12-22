@@ -2597,6 +2597,8 @@ type UnifiedDesignsAppProps = {
   onMainMenuCommand?: (command: string) => void;
   /** See `CurrentAppToolbar`'s `afterMenusSlot`: shown right after the title bar's main menus. */
   titleBarAfterMenusSlot?: ReactNode;
+  /** See `CurrentAppToolbar`'s `syncSlot`: shown in place of the Simple-mode Sync button. */
+  titleBarSyncSlot?: ReactNode;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   scrRefRequest?: SerializedVerseRef;
   /** See `CurrentAppToolbar`'s prop of the same name. */
@@ -2835,6 +2837,7 @@ export function UnifiedDesignsApp({
   extraMainMenuItems,
   onMainMenuCommand,
   titleBarAfterMenusSlot,
+  titleBarSyncSlot,
   scrRefRequest,
   onScrRefChange,
   isScrRefDisabled,
@@ -3980,6 +3983,7 @@ export function UnifiedDesignsApp({
                           extraMainMenuItems={mainMenuItems}
                           onSelectMainMenuItem={handleMainMenuCommand}
                           toolbarAfterMenusSlot={titleBarAfterMenusSlot}
+                          toolbarSyncSlot={titleBarSyncSlot}
                           scrRefRequest={scrRefRequest}
                           onScrRefChange={onScrRefChange}
                           isScrRefDisabled={isScrRefDisabled}

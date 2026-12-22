@@ -46,7 +46,9 @@ export type BetId =
   | 'printExport'
   | 'autoUpdate'
   | 'newProject'
-  | 'verseOverview';
+  | 'verseOverview'
+  | 'projectSettings'
+  | 'sync';
 
 /** Where the project editor is: the title bar's book, chapter and verse. */
 export type EditorLocation = { book: string; chapter: number; verse: number };
