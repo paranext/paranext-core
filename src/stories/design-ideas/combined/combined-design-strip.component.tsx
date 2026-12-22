@@ -484,11 +484,14 @@ const DESKTOP_MARGIN_PX = 24;
  * window's transform makes it the containing block of their fixed positions. They are not clipped
  * to it: popovers still keep clear of the canvas's edges rather than the window's, so one opened by
  * the window's edge may reach past it, rather than being cut off; the story's own root is clipped
- * to the window instead. Radix places popovers, menus, selects and tooltips in the canvas's
- * coordinates (Floating UI never takes `<body>` for their containing block), so their wrappers are
- * moved back by the window's offset and scale: they sit where Radix means them to, at the canvas's
- * size rather than the window's. On a canvas too small for it, the window is scaled down whole, so
- * its layout stays the one it has at 1280 × 720. {@link useDesktopPlacement} sets the variables.
+ * to the window instead. Clipped rather than hidden: it holds more than the window's height (a
+ * decorator keeps the screen's), and a hidden overflow still scrolls when a list brings a row into
+ * view, which would shift the whole app up inside the window. Radix places popovers, menus, selects
+ * and tooltips in the canvas's coordinates (Floating UI never takes `<body>` for their containing
+ * block), so their wrappers are moved back by the window's offset and scale: they sit where Radix
+ * means them to, at the canvas's size rather than the window's. On a canvas too small for it, the
+ * window is scaled down whole, so its layout stays the one it has at 1280 × 720.
+ * {@link useDesktopPlacement} sets the variables.
  */
 const WINDOWED_CSS = `
 html {
@@ -514,7 +517,7 @@ html body {
 }
 html body #storybook-root {
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
   border-radius: inherit;
 }
 [data-radix-popper-content-wrapper] {
