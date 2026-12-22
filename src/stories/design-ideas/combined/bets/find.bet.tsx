@@ -787,6 +787,7 @@ function CombinedFindPanel() {
     showHighlight,
     selectHighlightMatch,
     showProjectText,
+    goTo,
     lastCardIds,
   } = useCombinedEditor();
   const role = useRole();
@@ -1068,7 +1069,17 @@ function CombinedFindPanel() {
       (result) =>
         chapterOrder(result) > order || (chapterOrder(result) === order && result.from >= resumeAt),
     );
-    showResults(next, textOf, Math.max(nextIndex, 0));
+    // The editor goes to the next result, in its chapter and book, and scrolls it into view, as
+    // selecting it does. Moving it here rather than through the highlight matters: the next result
+    // often takes the replaced one's place in the list, which the highlight reads as no move.
+    const resumeIndex = Math.max(nextIndex, 0);
+    const resumeResult = next[resumeIndex];
+    showResults(next, textOf, resumeIndex, true);
+    goTo({
+      book: resumeResult.book,
+      chapter: resumeResult.chapter,
+      verse: resumeResult.parts[0].verse,
+    });
   };
   replaceRef.current = replaceCurrent;
 
