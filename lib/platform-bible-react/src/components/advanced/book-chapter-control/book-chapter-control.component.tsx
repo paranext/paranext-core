@@ -66,6 +66,7 @@ import {
   fetchEndChapter,
   groupBooksBySection,
   hasChapterVerseSeparator,
+  isChapterVerseSeparatorReserved,
   isBookBefore,
   isChapterBefore,
   isVerseBefore,
@@ -252,8 +253,11 @@ export function BookChapterControl({
 
   // Get the current top match
   const topMatch = useMemo(
-    () => calculateTopMatch(inputValue, reachableBooks, localizedBookNames),
-    [inputValue, reachableBooks, localizedBookNames],
+    () =>
+      isChapterVerseSeparatorReserved(inputValue, submitKeys)
+        ? undefined
+        : calculateTopMatch(inputValue, reachableBooks, localizedBookNames),
+    [inputValue, reachableBooks, localizedBookNames, submitKeys],
   );
 
   // The reference the top-match row shows, and the one selecting that row submits. Both read this
@@ -576,7 +580,7 @@ export function BookChapterControl({
     };
   }, []);
 
-  // Whether the current input contains a chapter-verse separator (colon or period)
+  // Whether the current input contains a chapter-verse separator (punctuation, not a space)
   const hasVerseSeparatorInInput = useMemo(
     () => hasChapterVerseSeparator(inputValue),
     [inputValue],

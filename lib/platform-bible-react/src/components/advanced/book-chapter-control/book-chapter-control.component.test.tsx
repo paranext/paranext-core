@@ -401,6 +401,45 @@ describe('BookChapterControl — Space on the empty search input', () => {
     });
     expect(handleSubmit).toHaveBeenCalledWith({ book: 'MAT', chapterNum: 5, verseNum: 3 });
   });
+
+  test.each([
+    ['a submit key after a full reference submits it', [' ', '-'], 'MAT 5:3-', [3]],
+    [
+      'another punctuation mark still separates chapter and verse',
+      [' ', '-'],
+      'MAT 5,3{Enter}',
+      [3],
+    ],
+    [
+      'a submit key straight after the chapter is not a separator',
+      [' ', '-'],
+      'MAT 5-3{Enter}',
+      [],
+    ],
+    [
+      'a dash separates chapter and verse when it is not a submit key',
+      undefined,
+      'MAT 5-3{Enter}',
+      [3],
+    ],
+  ])('%s', async (_, submitKeys, typed, submittedVerses) => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const handleSubmit = vi.fn();
+    render(
+      <BookChapterControl
+        scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
+        handleSubmit={handleSubmit}
+        submitKeys={submitKeys}
+      />,
+    );
+
+    await openBooksView(user);
+    await user.keyboard(typed);
+
+    expect(handleSubmit.mock.calls.map(([scrRef]) => scrRef)).toEqual(
+      submittedVerses.map((verseNum) => ({ book: 'MAT', chapterNum: 5, verseNum })),
+    );
+  });
 });
 
 describe('BookChapterControl trigger shrink ladder', () => {

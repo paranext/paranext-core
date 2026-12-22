@@ -5,6 +5,7 @@ import {
   fetchEndChapter,
   calculateTopMatch,
   hasChapterVerseSeparator,
+  isChapterVerseSeparatorReserved,
   deriveBookChapterControlBookLists,
   GRID_COLUMNS,
   SCRIPTURE_REGEX_PATTERNS,
@@ -281,6 +282,29 @@ describe('book-chapter-control.utils', () => {
           chapterNum: 5,
           verseNum: 6,
         });
+      });
+
+      test.each(['-', '\u2013', ',', ';', '/', '_', '+', '\u060C', '\uFF1A'])(
+        'Accepts "%s" between the chapter and verse',
+        (separator) => {
+          expect(calculateTopMatch(`MAT 1${separator}2`, ['GEN', 'MAT', 'JHN'])).toEqual({
+            book: 'MAT',
+            chapterNum: 1,
+            verseNum: 2,
+          });
+        },
+      );
+
+      test.each(['MAT 1--2', 'MAT 1-2-3', 'MAT 1a2'])('Does not match "%s"', (query) => {
+        expect(calculateTopMatch(query, ['GEN', 'MAT', 'JHN'])).toBeUndefined();
+      });
+
+      test('Reserves only the submit keys, and only after the chapter number', () => {
+        expect(isChapterVerseSeparatorReserved('GEN 1-5', [' ', '-'])).toBe(true);
+        expect(isChapterVerseSeparatorReserved('GEN 1-', [' ', '-'])).toBe(true);
+        expect(isChapterVerseSeparatorReserved('GEN 1:5', [' ', '-'])).toBe(false);
+        expect(isChapterVerseSeparatorReserved('GEN 1 5', [' ', '-'])).toBe(false);
+        expect(isChapterVerseSeparatorReserved('GEN 1-5')).toBe(false);
       });
 
       test('Prefers an exact book name over a partial match that includes the chapter', () => {

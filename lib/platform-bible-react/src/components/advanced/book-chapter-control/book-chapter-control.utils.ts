@@ -11,9 +11,9 @@ export const SCRIPTURE_REGEX_PATTERNS = {
   BOOK_ONLY: /^([^:\s]+(?:\s+[^:\s]+)*)$/i,
   // Same as above, but followed by a space and a chapter number (`\s+(\d+)`)
   BOOK_CHAPTER: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)$/i,
-  // Same as above, but followed by a colon, period or space (`(?:\s*[:.]\s*|\s+)`) and optionally a
-  // verse number (`(\d*)`)
-  BOOK_CHAPTER_VERSE: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)(?:\s*[:.]\s*|\s+)(\d*)$/i,
+  // Same as above, but followed by a space or any one punctuation mark or symbol, as in Paratext 9
+  // (`(?:\s*[\p{P}\p{S}]\s*|\s+)`), and optionally a verse number (`(\d*)`)
+  BOOK_CHAPTER_VERSE: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)(?:\s*[\p{P}\p{S}]\s*|\s+)(\d*)$/iu,
 } as const;
 
 export const SEARCH_QUERY_FORMATS = [
@@ -22,15 +22,31 @@ export const SEARCH_QUERY_FORMATS = [
   SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER_VERSE,
 ];
 
+/** A chapter number, a punctuation mark or symbol (captured), and optionally a verse number */
+const CHAPTER_VERSE_SEPARATOR_REGEX = /\s\d+\s*([\p{P}\p{S}])\s*\d*$/u;
+
 /**
- * Returns true if the query ends in a chapter number, a `:` or `.` separator, and optionally a
- * verse number. Used to decide whether to switch to verse selection when the user is typing.
+ * Returns true if the query ends in a chapter number, a punctuation mark or symbol such as `:` or
+ * `.`, and optionally a verse number. Used to decide whether to switch to verse selection when the
+ * user is typing.
  *
  * A space is not counted: in a book name that ends in a number, `Korintus 1 5` is chapter 5 of that
  * book, so only {@link calculateTopMatch} can tell whether the last number is a verse.
  */
 export function hasChapterVerseSeparator(query: string): boolean {
-  return /\s\d+\s*[:.]\s*\d*$/.test(query.trim());
+  return CHAPTER_VERSE_SEPARATOR_REGEX.test(query.trim());
+}
+
+/**
+ * Returns true if the character between the chapter and verse is one of `submitKeys`. In a range
+ * picker, where `-` ends the start reference, `GEN 1-5` must not be read as Genesis 1:5.
+ */
+export function isChapterVerseSeparatorReserved(
+  query: string,
+  submitKeys: readonly string[] = [],
+): boolean {
+  const separator = CHAPTER_VERSE_SEPARATOR_REGEX.exec(query.trim())?.[1];
+  return separator !== undefined && submitKeys.includes(separator);
 }
 
 /** Returns true if `bookId` appears strictly before `lowerBound.book` in canon order. */
