@@ -20,6 +20,7 @@ import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import {
   type ComponentProps,
   Fragment,
+  isValidElement,
   type ReactElement,
   useCallback,
   useMemo,
@@ -55,6 +56,7 @@ import { CombinedProjectText } from './combined/combined-project-text.component'
 import { CombinedRealEditor } from './combined/combined-real-editor.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
 import { NotInStoryPlaceholder } from './combined/combined-not-in-story.component';
+import { ReadOnlyPanel } from './combined/combined-panel-colours';
 import {
   BIBLE_TEXTS_WEB_VIEW_TYPE,
   TEXT_COLLECTION_WEB_VIEW_TYPE,
@@ -231,6 +233,28 @@ function isTabUsedByBet(bet: CombinedBet, tab: CurrentAppShellPanel['tabs'][numb
   );
 }
 
+/** The tabs that show read-only text, which the strip's Panel colours can tint. */
+const READ_ONLY_WEB_VIEW_TYPES: readonly string[] = [
+  'platformScriptureEditor.modelText',
+  BIBLE_TEXTS_WEB_VIEW_TYPE,
+  TEXT_COLLECTION_WEB_VIEW_TYPE,
+  'platformScriptureEditor.commentaries',
+];
+
+/** Marks the panel's read-only text tabs, unless a tab shows the placeholder instead. */
+function withReadOnlyPanels(panel: CurrentAppShellPanel): CurrentAppShellPanel {
+  return {
+    ...panel,
+    tabs: panel.tabs.map((tab) => {
+      const webViewType = webViewTypeOf(tab);
+      if (!webViewType || !READ_ONLY_WEB_VIEW_TYPES.includes(webViewType)) return tab;
+      const { content } = tab;
+      if (!isValidElement(content) || content.type === NotInStoryPlaceholder) return tab;
+      return { ...tab, content: <ReadOnlyPanel>{content}</ReadOnlyPanel> };
+    }),
+  };
+}
+
 /** The reading tabs a focused story's right-hand column keeps, showing the placeholder. */
 const READING_WEB_VIEW_TYPES: readonly string[] = [
   BIBLE_TEXTS_WEB_VIEW_TYPE,
@@ -280,32 +304,32 @@ function buildLayoutTransform(
   storyTabs: StoryTabs | undefined = undefined,
 ) {
   const ownStoryBet = bets.length === 1 ? bets[0] : undefined;
+  const transformPanel = (child: CurrentAppShellPanel): CurrentAppShellPanel => {
+    const column = SIMPLE_COLUMNS.find((key) => PANEL_ID_BY_COLUMN[key] === child.id);
+    if (!column) return child;
+    const columnTabs = bets.flatMap((bet) => bet.tabs.filter((betTab) => betTab.column === column));
+    const panel = withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
+    if (isRealEditor) return focusOnStory(panel, column, () => column === 'project');
+    if (storyTabs) {
+      return {
+        ...panel,
+        tabs: panel.tabs.map((tab) => {
+          const webViewType = webViewTypeOf(tab);
+          if (!webViewType || !storyTabs.usedWebViewTypes.includes(webViewType))
+            return { ...tab, content: <NotInStoryPlaceholder /> };
+          const content = storyTabs.contentByWebViewType?.[webViewType];
+          return content ? { ...tab, content } : tab;
+        }),
+      };
+    }
+    if (!ownStoryBet) return panel;
+    return focusOnStory(panel, column, (tab) => isTabUsedByBet(ownStoryBet, tab));
+  };
   const transform = (box: CurrentAppShellBox): CurrentAppShellBox => ({
     ...box,
-    children: box.children.map((child) => {
-      if (!isPanel(child)) return transform(child);
-      const column = SIMPLE_COLUMNS.find((key) => PANEL_ID_BY_COLUMN[key] === child.id);
-      if (!column) return child;
-      const columnTabs = bets.flatMap((bet) =>
-        bet.tabs.filter((betTab) => betTab.column === column),
-      );
-      const panel = withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
-      if (isRealEditor) return focusOnStory(panel, column, () => column === 'project');
-      if (storyTabs) {
-        return {
-          ...panel,
-          tabs: panel.tabs.map((tab) => {
-            const webViewType = webViewTypeOf(tab);
-            if (!webViewType || !storyTabs.usedWebViewTypes.includes(webViewType))
-              return { ...tab, content: <NotInStoryPlaceholder /> };
-            const content = storyTabs.contentByWebViewType?.[webViewType];
-            return content ? { ...tab, content } : tab;
-          }),
-        };
-      }
-      if (!ownStoryBet) return panel;
-      return focusOnStory(panel, column, (tab) => isTabUsedByBet(ownStoryBet, tab));
-    }),
+    children: box.children.map((child) =>
+      isPanel(child) ? withReadOnlyPanels(transformPanel(child)) : transform(child),
+    ),
   });
   return transform;
 }

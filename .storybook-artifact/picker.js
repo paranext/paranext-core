@@ -20,6 +20,15 @@ function applyTheme(state){
   var ch=window.__STORYBOOK_ADDONS_CHANNEL__;
   if(ch)ch.emit(THEME_EVENT,state);
 }
+// The "Paratext logo" theme is the Paratext family plus this class on <html>; the design stories
+// define its colours (src/stories/design-ideas/combined/combined-logo-theme.ts).
+var LOGO_KEY='artifact-paratext-logo-theme',LOGO_CLASS='paratext-logo',LOGO_VALUE='paratext-logo';
+function isLogoTheme(){try{return localStorage.getItem(LOGO_KEY)==='1'&&readTheme().family==='paratext'}catch(e){return false}}
+function setLogoTheme(on){
+  try{localStorage.setItem(LOGO_KEY,on?'1':'0')}catch(e){}
+  document.documentElement.classList.toggle(LOGO_CLASS,on);
+}
+setLogoTheme(isLogoTheme());
 function lsGet(){try{return localStorage.getItem('artifact-story')}catch(e){return null}}
 function lsSet(v){try{localStorage.setItem('artifact-story',v)}catch(e){}}
 // Links to one story: the artifact's URL passes only a plain #name to the page, so each story is
@@ -71,12 +80,16 @@ function buildPicker(){
   host.setAttribute('data-tour-passthrough','');
   host.style.cssText='position:fixed;left:8px;bottom:8px;z-index:2147483647;';
   var root=host.attachShadow({mode:'open'});
-  root.innerHTML='<style>:host{all:initial}.bar{display:flex;gap:6px;align-items:center;font:12px/1.2 system-ui,sans-serif;background:rgba(20,20,24,.88);color:#fff;padding:6px 8px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.3)}select{font:inherit;max-width:min(70vw,420px);padding:3px 4px;border-radius:4px;border:1px solid #666;background:#222;color:#fff}button{font:inherit;cursor:pointer;border:0;background:transparent;color:#ccc;padding:2px 4px}button:hover{color:#fff}button svg{display:block;width:14px;height:14px}.sep{color:#777}.min .full{display:none}.max .mini{display:none}:host([data-slotted]) .bar{background:transparent;box-shadow:none;padding:0;border-radius:0}:host([data-slotted]) .hide{display:none}</style><div class="bar min"><span class="full">Theme</span><select class="full theme" aria-label="Theme"><option value="platform">Platform</option><option value="paratext">Paratext</option></select><span class="full sep">|</span><button class="full first" title="Open the first-use experience from the start" aria-label="First start">First start</button><span class="full sep">|</span><span class="full">Story</span><select class="full" aria-label="Story"></select><button class="full restart" title="Restart story" aria-label="Restart story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button><button class="full prev" title="Previous story" aria-label="Previous story">&#9664;</button><button class="full next" title="Next story" aria-label="Next story">&#9654;</button><button class="full hide" title="Minimize picker" aria-label="Minimize picker">&#8211;</button><button class="mini show" title="Show story picker" aria-label="Show story picker">Stories</button></div>';
+  root.innerHTML='<style>:host{all:initial}.bar{display:flex;gap:6px;align-items:center;font:12px/1.2 system-ui,sans-serif;background:rgba(20,20,24,.88);color:#fff;padding:6px 8px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.3)}select{font:inherit;max-width:min(70vw,420px);padding:3px 4px;border-radius:4px;border:1px solid #666;background:#222;color:#fff}button{font:inherit;cursor:pointer;border:0;background:transparent;color:#ccc;padding:2px 4px}button:hover{color:#fff}button svg{display:block;width:14px;height:14px}.sep{color:#777}.min .full{display:none}.max .mini{display:none}:host([data-slotted]) .bar{background:transparent;box-shadow:none;padding:0;border-radius:0}:host([data-slotted]) .hide{display:none}</style><div class="bar min"><span class="full">Theme</span><select class="full theme" aria-label="Theme"><option value="platform">Platform</option><option value="paratext">Paratext</option><option value="paratext-logo">Paratext logo</option></select><span class="full sep">|</span><button class="full first" title="Open the first-use experience from the start" aria-label="First start">First start</button><span class="full sep">|</span><span class="full">Story</span><select class="full" aria-label="Story"></select><button class="full restart" title="Restart story" aria-label="Restart story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button><button class="full prev" title="Previous story" aria-label="Previous story">&#9664;</button><button class="full next" title="Next story" aria-label="Next story">&#9654;</button><button class="full hide" title="Minimize picker" aria-label="Minimize picker">&#8211;</button><button class="mini show" title="Show story picker" aria-label="Show story picker">Stories</button></div>';
   sel=root.querySelector('select[aria-label=Story]');
   var themeSel=root.querySelector('.theme');
-  themeSel.value=readTheme().family;
+  themeSel.value=isLogoTheme()?LOGO_VALUE:readTheme().family;
   // Light, dark or system is set from the app's user menu; the picker keeps it as stored.
-  themeSel.addEventListener('change',function(){applyTheme({family:themeSel.value,colorScheme:readTheme().colorScheme})});
+  themeSel.addEventListener('change',function(){
+    var isLogo=themeSel.value===LOGO_VALUE;
+    setLogoTheme(isLogo);
+    applyTheme({family:isLogo?'paratext':themeSel.value,colorScheme:readTheme().colorScheme});
+  });
   GROUPS.forEach(function(g){var og=document.createElement('optgroup');og.label=g.title;g.stories.forEach(function(s){var o=document.createElement('option');o.value=s.id;o.textContent=s.name;og.appendChild(o)});sel.appendChild(og)});
   sel.value=initial;
   sel.addEventListener('change',function(){select(sel.value)});

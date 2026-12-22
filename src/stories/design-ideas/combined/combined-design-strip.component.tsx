@@ -1,13 +1,15 @@
 /**
  * The reviewer's control bar above the combined window: the artifact's story picker, the role, the
- * operating system whose window buttons frame the title bar, and the open design questions of the
- * bets in the story. Styled apart from the app on purpose, so it never reads as part of the design
- * under review.
+ * operating system whose window buttons frame the title bar, the questions for every story, and the
+ * open design questions of the story and its bets. Styled apart from the app on purpose, so it
+ * never reads as part of the design under review.
  */
 import type { CSSProperties, ReactNode } from 'react';
 import { ThemeMockContext } from '../../../../.storybook/mocks/theme-mock-channel';
 import { useFullAppDialogArea } from './combined-full-app-dialog';
 import { useCombinedThemeMock } from './combined-theme';
+import { LOGO_THEME_CSS } from './combined-logo-theme';
+import { PANEL_COLOURS_CSS, PANEL_COLOURS_OPTION, usePanelColours } from './combined-panel-colours';
 import type { CombinedBet } from './combined-bet.model';
 import {
   type DesignOption,
@@ -20,6 +22,9 @@ import {
   useWindowOs,
   WINDOW_OSES,
 } from './combined-design-options';
+
+/** Questions for every story, after the role and the OS and before the story's own. */
+const GLOBAL_OPTIONS: readonly DesignOption[] = [PANEL_COLOURS_OPTION];
 
 /** The strip's height; the window below it takes the rest of the screen. */
 export const DESIGN_STRIP_HEIGHT_PX = 40;
@@ -171,6 +176,9 @@ export function CombinedDesignStrip({
           ))}
         </select>
       </Labelled>
+      {GLOBAL_OPTIONS.map((option) => (
+        <DesignOptionControl key={option.id} option={option} />
+      ))}
       {options.length > 0 && <Divider />}
       {options.map((option) => (
         <DesignOptionControl key={option.id} option={option} />
@@ -203,13 +211,20 @@ export function WithCombinedDesignStrip({
   children: ReactNode;
 }) {
   const themeMock = useCombinedThemeMock();
+  const panelColours = usePanelColours();
   useFullAppDialogArea();
   return (
     <ThemeMockContext.Provider value={themeMock}>
       <div className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden">
         <CombinedDesignStrip bets={bets} storyOptions={storyOptions} />
-        <div data-design-strip-frame className="tw:relative tw:min-h-0 tw:flex-1">
+        <div
+          data-design-strip-frame
+          data-panel-colours={panelColours}
+          className="tw:relative tw:min-h-0 tw:flex-1"
+        >
           <style>{FRAME_CSS}</style>
+          <style>{PANEL_COLOURS_CSS}</style>
+          <style>{LOGO_THEME_CSS}</style>
           {children}
         </div>
       </div>
