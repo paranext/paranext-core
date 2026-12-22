@@ -63,7 +63,10 @@ export const InternetBlocked: Story = {
   },
 };
 
-/** "Sync" failed: the error shows above the buttons, and "Don't sync yet" is offered again. */
+/**
+ * "Sync" failed: the alert says what to do next, with the error beneath it, and "Don't sync yet" is
+ * offered again.
+ */
 export const SyncFailed: Story = {
   args: {
     onSync: () => Promise.reject(new Error('Sync could not reach the server.')),
