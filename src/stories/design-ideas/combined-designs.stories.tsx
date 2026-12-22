@@ -233,7 +233,7 @@ function isTabUsedByBet(bet: CombinedBet, tab: CurrentAppShellPanel['tabs'][numb
   );
 }
 
-/** The tabs that show read-only text, which the strip's Panel colours can tint. */
+/** The tabs that show read-only text, which stay outside the sample project's tool scoping. */
 const READ_ONLY_WEB_VIEW_TYPES: readonly string[] = [
   'platformScriptureEditor.modelText',
   BIBLE_TEXTS_WEB_VIEW_TYPE,

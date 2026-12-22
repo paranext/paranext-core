@@ -14,7 +14,7 @@ const FLIPPED = 'flipped';
 
 export const PANEL_COLOURS_OPTION: DesignOption = {
   id: 'panelColours',
-  label: 'Panel colours',
+  label: 'Banner color',
   question:
     'Which bar takes which background: the tool header above the project text in the primary tint and the read-only notice below it in muted, or the other way round.',
   choices: [
