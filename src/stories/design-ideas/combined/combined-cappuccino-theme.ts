@@ -18,8 +18,8 @@
  *
  * Selections: light keeps primary at 20%, which shows about as Paratext's does on white (1.36:1
  * against the background); text on it 11.58, muted text 5.36. Dark uses the tint every theme uses
- * (`combined-selection-tint.ts`): the milk coffee at 35%, 1.94 against the background, with
- * foreground 7.84 / 7.18 / 6.46 on it over the background, card and muted surfaces.
+ * (`combined-selection-tint.ts`): the milk coffee at 40%, 2.17 against the background, with
+ * foreground 7.02 / 6.47 / 5.88 on it over the background, card and muted surfaces.
  */
 
 /** The class on `<html>` while the theme is chosen; must match `picker.js`. */
