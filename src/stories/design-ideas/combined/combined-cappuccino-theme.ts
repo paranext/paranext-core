@@ -18,7 +18,7 @@
  *
  * Selections are primary at the shares every theme uses (`combined-selection.ts`): a selected item
  * at 20% is 1.36:1 against the light background (text on it 11.58, muted text 5.36) and 1.41:1
- * against the dark one (text 10.83); a selected card at 30% is 1.74:1 in dark (text 8.75).
+ * against the dark one (text 10.83). A selected card is lighter still.
  */
 
 /** The class on `<html>` while the theme is chosen; must match `picker.js`. */

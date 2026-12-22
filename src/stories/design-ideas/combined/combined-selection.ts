@@ -4,17 +4,17 @@
  *
  * - {@link CARD_SELECTION_CLASS_NAME}: a selected card or row, a block of text and controls.
  * - {@link ITEM_SELECTION_CLASS_NAME} and {@link TOGGLE_SELECTION_CLASS_NAME}: a selected item, a
- *   button, word or toggle that is small enough to need less.
+ *   button, word or toggle; small, so it takes more than a card's large area needs.
  *
  * The classes are whole literal strings so Tailwind finds them. The primary tints of banners,
  * chips, highlights and hovers are not selections and keep their own classes.
  */
 
 /**
- * A selected card or row: primary at 30%, kept under the pointer over any hover background of its
+ * A selected card or row: primary at 15%, kept under the pointer over any hover background of its
  * own (a list row's or a ghost button's).
  */
-export const CARD_SELECTION_CLASS_NAME = 'tw:bg-primary/30 tw:hover:bg-primary/30!';
+export const CARD_SELECTION_CLASS_NAME = 'tw:bg-primary/15 tw:hover:bg-primary/15!';
 
 /**
  * A selected item, such as a pressed button or a picked word: primary at 20%, under the pointer
