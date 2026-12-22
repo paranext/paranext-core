@@ -576,7 +576,7 @@ export function BookChapterControl({
     };
   }, []);
 
-  // Whether the current input contains a chapter-verse separator (colon)
+  // Whether the current input contains a chapter-verse separator (colon or period)
   const hasVerseSeparatorInInput = useMemo(
     () => hasChapterVerseSeparator(inputValue),
     [inputValue],
@@ -585,7 +585,7 @@ export function BookChapterControl({
   // Whether we should show a verse grid for the current top match
   const shouldShowVerseGridForTopMatch = useMemo(() => {
     if (!getEndVerse || !topMatch || !topMatch.chapterNum) return false;
-    if (!hasVerseSeparatorInInput) return false;
+    if (!hasVerseSeparatorInInput && topMatch.verseNum === undefined) return false;
     return getEndVerse(topMatch.book, topMatch.chapterNum) > 0;
   }, [getEndVerse, topMatch, hasVerseSeparatorInInput]);
 

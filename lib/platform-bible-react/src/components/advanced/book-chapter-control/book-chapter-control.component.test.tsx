@@ -534,6 +534,29 @@ describe('BookChapterControl additional books', () => {
     );
   });
 
+  test.each(['rev 3.4{Enter}', 'rev 3 4{Enter}'])(
+    'a reference typed in the Paratext 9 format "%s" submits',
+    async (typed) => {
+      const handleSubmit = vi.fn();
+      render(
+        <BookChapterControl
+          scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
+          handleSubmit={handleSubmit}
+          getActiveBookIds={getProjectBooks}
+          getAdditionalBookIds={getExtraBooks}
+          getEndVerse={() => 30}
+        />,
+      );
+
+      await userEvent.click(getTrigger());
+      await userEvent.type(getSearchInput(), typed);
+
+      await waitFor(() =>
+        expect(handleSubmit).toHaveBeenCalledWith({ book: 'REV', chapterNum: 3, verseNum: 4 }),
+      );
+    },
+  );
+
   test('a book outside the project renders dimmed with a spoken reason', async () => {
     render(
       <BookChapterControl

@@ -11,8 +11,9 @@ export const SCRIPTURE_REGEX_PATTERNS = {
   BOOK_ONLY: /^([^:\s]+(?:\s+[^:\s]+)*)$/i,
   // Same as above, but followed by a space and a chapter number (`\s+(\d+)`)
   BOOK_CHAPTER: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)$/i,
-  // Same as above, but followed by a colon and optionally a verse number (`:(\d*)`)
-  BOOK_CHAPTER_VERSE: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+):(\d*)$/i,
+  // Same as above, but followed by a colon, period or space (`(?:\s*[:.]\s*|\s+)`) and optionally a
+  // verse number (`(\d*)`)
+  BOOK_CHAPTER_VERSE: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)(?:\s*[:.]\s*|\s+)(\d*)$/i,
 } as const;
 
 export const SEARCH_QUERY_FORMATS = [
@@ -22,11 +23,14 @@ export const SEARCH_QUERY_FORMATS = [
 ];
 
 /**
- * Returns true if the query contains a chapter-verse separator (`:`) following a chapter number.
- * Used to decide whether to switch to verse selection when the user is typing.
+ * Returns true if the query ends in a chapter number, a `:` or `.` separator, and optionally a
+ * verse number. Used to decide whether to switch to verse selection when the user is typing.
+ *
+ * A space is not counted: in a book name that ends in a number, `Korintus 1 5` is chapter 5 of that
+ * book, so only {@link calculateTopMatch} can tell whether the last number is a verse.
  */
 export function hasChapterVerseSeparator(query: string): boolean {
-  return SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER_VERSE.test(query.trim());
+  return /\s\d+\s*[:.]\s*\d*$/.test(query.trim());
 }
 
 /** Returns true if `bookId` appears strictly before `lowerBound.book` in canon order. */

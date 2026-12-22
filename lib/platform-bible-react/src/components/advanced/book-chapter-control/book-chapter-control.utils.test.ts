@@ -4,6 +4,7 @@ import {
   computeTargetGridItem,
   fetchEndChapter,
   calculateTopMatch,
+  hasChapterVerseSeparator,
   deriveBookChapterControlBookLists,
   GRID_COLUMNS,
   SCRIPTURE_REGEX_PATTERNS,
@@ -238,6 +239,69 @@ describe('book-chapter-control.utils', () => {
           chapterNum: 1,
           verseNum: undefined,
         });
+      });
+
+      test.each(['MAT 1.2', 'MAT 1 2', 'mat 1 . 2', 'MAT  1   2', 'Matthew 1.2'])(
+        'Parses the Paratext 9 format "%s"',
+        (query) => {
+          expect(calculateTopMatch(query, ['GEN', 'MAT', 'JHN', '1JN'])).toEqual({
+            book: 'MAT',
+            chapterNum: 1,
+            verseNum: 2,
+          });
+        },
+      );
+
+      test('Parses a numbered book followed by a chapter and verse', () => {
+        const books = ['JHN', '1JN', '2JN'];
+        expect(calculateTopMatch('1 John 2 3', books)).toEqual({
+          book: '1JN',
+          chapterNum: 2,
+          verseNum: 3,
+        });
+        expect(calculateTopMatch('1 John 2', books)).toEqual({
+          book: '1JN',
+          chapterNum: 2,
+          verseNum: undefined,
+        });
+      });
+
+      test('Reads the last number as a chapter when the book name ends in a number', () => {
+        const names = new Map([
+          ['1CO', { localizedId: '1KO', localizedName: 'Korintus 1' }],
+          ['2CO', { localizedId: '2KO', localizedName: 'Korintus 2' }],
+        ]);
+        expect(calculateTopMatch('Korintus 1 5', ['1CO', '2CO'], names)).toEqual({
+          book: '1CO',
+          chapterNum: 5,
+          verseNum: undefined,
+        });
+        expect(calculateTopMatch('Korintus 1 5 6', ['1CO', '2CO'], names)).toEqual({
+          book: '1CO',
+          chapterNum: 5,
+          verseNum: 6,
+        });
+      });
+
+      test('Parses a localized book name that contains a period', () => {
+        const names = new Map([
+          ['GEN', { localizedId: '1MO', localizedName: '1. Mose' }],
+          ['EXO', { localizedId: '2MO', localizedName: '2. Mose' }],
+        ]);
+        expect(calculateTopMatch('1. Mose 3.4', ['GEN', 'EXO'], names)).toEqual({
+          book: 'GEN',
+          chapterNum: 3,
+          verseNum: 4,
+        });
+      });
+
+      test('Finds a separator only when it follows the chapter number', () => {
+        expect(hasChapterVerseSeparator('MAT 1:')).toBe(true);
+        expect(hasChapterVerseSeparator('MAT 1.')).toBe(true);
+        expect(hasChapterVerseSeparator('MAT 1.2')).toBe(true);
+        expect(hasChapterVerseSeparator('MAT 1')).toBe(false);
+        expect(hasChapterVerseSeparator('Korintus 1 5')).toBe(false);
+        expect(hasChapterVerseSeparator('1. Mose 3')).toBe(false);
       });
 
       test('Caps chapter number with verse', () => {
