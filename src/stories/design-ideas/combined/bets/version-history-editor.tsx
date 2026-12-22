@@ -43,7 +43,7 @@ import {
 } from '../combined-diff-style';
 import { COMBINED_BOOK } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
-import { BarStepButton } from '../combined-project-text.component';
+import { BarStepButton, verseNumberClassName } from '../combined-project-text.component';
 import {
   type BookChange,
   bookChangesOf,
@@ -1166,6 +1166,7 @@ function ChapterText({
   /** Clicking a changed verse selects its change and opens Undo this wording. */
   changeClick?: { version: Version; onSelect: (verse: number) => void };
 }) {
+  const { location } = useCombinedEditor();
   return (
     <p data-chapter={chapter} className="tw:mb-3 tw:cursor-default">
       <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{chapter}</span>
@@ -1184,7 +1185,11 @@ function ChapterText({
             }`}
           >
             {/* Every verse shows its number, so the text reads the same with unchanged verses hidden. */}
-            <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
+            <sup
+              className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(chapter === location.chapter && row.verse === location.verse)}`}
+            >
+              {row.verse}
+            </sup>
             <SegmentsText segments={row.segments} />
           </span>
         );
@@ -1358,6 +1363,7 @@ function SideBySideChapter({
   selectedVerse?: number;
   changeClick?: { version: Version; onSelect: (verse: number) => void };
 }) {
+  const { location } = useCombinedEditor();
   const gapRow = (
     <div className={SIDE_BY_SIDE_ROW_CLASS_NAME}>
       <span aria-hidden />
@@ -1390,7 +1396,17 @@ function SideBySideChapter({
                 row.verse === selectedVerse ? 'tw:ring-2 tw:ring-primary' : ''
               }`}
             >
-              <sup className="tw:pt-3 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
+              <sup className="tw:pt-3 tw:text-xs tw:text-muted-foreground">
+                <span
+                  className={
+                    chapter === location.chapter && row.verse === location.verse
+                      ? verseNumberClassName(true)
+                      : undefined
+                  }
+                >
+                  {row.verse}
+                </span>
+              </sup>
               <span>
                 <SegmentsText segments={diff.before} />
               </span>

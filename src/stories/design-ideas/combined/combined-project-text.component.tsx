@@ -442,14 +442,26 @@ function isDimmedVerse(verse: number, focus: EditorFocus | undefined) {
   return !!focus && focus.isOutsideDimmed !== false && !isInRange(verse, focus);
 }
 
+/**
+ * A verse number's colors: the current verse's number on a pill in the selection background (as the
+ * Dictionary's selected word has it), the others muted.
+ */
+export function verseNumberClassName(isCurrent: boolean): string {
+  return isCurrent
+    ? 'tw:rounded-full tw:bg-primary/20 tw:px-1 tw:text-foreground'
+    : 'tw:text-muted-foreground';
+}
+
 /** A Genesis chapter with no draft yet: its verse numbers only, as an undrafted chapter looks. */
 function UndraftedChapter({
   chapter,
   verseCount,
+  currentVerse,
   onVerseClick,
 }: {
   chapter: number;
   verseCount: number;
+  currentVerse: number;
   onVerseClick: (verse: number) => void;
 }) {
   return (
@@ -464,7 +476,11 @@ function UndraftedChapter({
           className="tw:me-3"
           onClick={() => onVerseClick(verse)}
         >
-          {verse > 1 && <sup className="tw:text-xs tw:text-muted-foreground">{verse}</sup>}
+          {verse > 1 && (
+            <sup className={`tw:text-xs ${verseNumberClassName(verse === currentVerse)}`}>
+              {verse}
+            </sup>
+          )}
         </span>
       ))}
     </div>
@@ -697,7 +713,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           className={poetryIndentClassName(paragraphMarker)}
         >
           {verse > 1 && (
-            <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
+            <sup
+              className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(verse === location.verse)}`}
+            >
+              {verse}
+            </sup>
           )}
           <EditableText
             isEditable={isEditable}
@@ -788,7 +808,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           } ${isOtherMatchVerse ? 'tw:text-muted-foreground tw:hover:text-foreground' : ''} ${isVerseEmphasised ? 'tw:rounded-sm tw:outline-2 tw:outline-offset-2 tw:outline-ring' : ''}`}
         >
           {verse > 1 && (
-            <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
+            <sup
+              className={`tw:me-0.5 tw:text-xs ${verseNumberClassName(verse === location.verse)}`}
+            >
+              {verse}
+            </sup>
           )}
           <EditableText
             isEditable={isEditable}
@@ -827,6 +851,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           <UndraftedChapter
             chapter={location.chapter}
             verseCount={book.verseCounts[location.chapter - 1] ?? 0}
+            currentVerse={location.verse}
             onVerseClick={navigateToVerse}
           />
         )}
