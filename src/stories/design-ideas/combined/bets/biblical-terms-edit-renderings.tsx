@@ -26,7 +26,7 @@ import {
   Z_INDEX_NESTED_MODAL_BACKDROP,
 } from 'platform-bible-react';
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent, useRef, useState } from 'react';
 import {
   type BiblicalTerm,
   findRenderings,
@@ -38,6 +38,7 @@ import {
 } from './biblical-terms-data';
 import { COMBINED_PROJECT_SHORT_NAME } from '../combined-text.data';
 import type { VerseToMark } from './biblical-terms-occurrences';
+import { ITEM_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const PROJECT_NAME = COMBINED_PROJECT_SHORT_NAME;
 
@@ -58,9 +59,10 @@ const STRINGS = {
   cancel: 'Cancel',
   saveChanges: 'Save changes',
   nothingChanged: 'Nothing has changed yet',
-  markFirst: 'Mark the rendering in the verse first',
+  markFirst: 'Pick the words that render the term in the verse, or type a rendering, first',
   verseLabel: 'Verse {ref}',
-  verseHelp: 'Select the words that render the term; they are added to the renderings.',
+  verseHelp:
+    'Click the words that render the term; they are added to the renderings. Renderings found in the verse are underlined.',
   fixFirst: 'Fix this first: {error}',
   discardQuestion: 'Discard your changes to these renderings?',
   discardLabel: 'Discard changes',
@@ -220,60 +222,74 @@ function RenderingsHistoryDialog({
   );
 }
 
-/** Selected words inside `container`, without surrounding punctuation; none outside it. */
-function selectedWordsIn(container: HTMLElement): string {
-  const selection = document.getSelection();
-  if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode)
-    return '';
-  if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode))
-    return '';
-  return selection
-    .toString()
-    .replace(/[“”"’‘,.;:!?]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** The words of a verse, each with where it starts and ends; punctuation is between them. */
+function verseWords(text: string): { start: number; end: number; text: string }[] {
+  return Array.from(text.matchAll(/[\p{L}\p{M}\p{N}’'-]+/gu), (match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    text: match[0],
+  }));
 }
 
 /**
- * The verse an occurrence's Add rendering opened the dialog with: the words selected in it with the
- * mouse become the new rendering, and the renderings being edited are marked in it as they change.
+ * The verse an occurrence's Add rendering opened the dialog with, each word a toggle button: the
+ * words picked form the new rendering, and the renderings being edited are marked in it as they
+ * change. A rendering is one run of adjacent words, so a pick is always contiguous: picking a word
+ * outside the run extends it to that word, unpicking the word at either end shortens it, and
+ * unpicking one inside it starts the pick over from that word. The words are one tab stop; the
+ * arrow keys, Home and End move between them.
  */
 function VerseToMarkPanel({
   verse,
   renderings,
-  onMark,
+  onPick,
 }: {
   verse: VerseToMark;
   renderings: readonly string[];
-  onMark: (words: string) => void;
+  /** The picked words, joined by spaces; empty when none are picked. */
+  onPick: (words: string) => void;
 }) {
-  // React refs start as null until the element mounts.
-  // eslint-disable-next-line no-null/no-null
-  const verseRef = useRef<HTMLParagraphElement>(null);
-  const onMarkRef = useRef(onMark);
-  onMarkRef.current = onMark;
-  // Marking is a mouse selection in the verse's text, read when the button is released.
-  useEffect(() => {
-    const element = verseRef.current;
-    if (!element) return undefined;
-    const handleMouseUp = () => {
-      const words = selectedWordsIn(element);
-      if (!words) return;
-      onMarkRef.current(words);
-      document.getSelection()?.removeAllRanges();
-    };
-    element.addEventListener('mouseup', handleMouseUp);
-    return () => element.removeEventListener('mouseup', handleMouseUp);
-  }, []);
-  const parts: { start: number; text: string; isMarked: boolean }[] = [];
-  let at = 0;
-  findRenderings(verse.text, renderings).forEach(({ start, end }) => {
-    if (start > at) parts.push({ start: at, text: verse.text.slice(at, start), isMarked: false });
-    parts.push({ start, text: verse.text.slice(start, end), isMarked: true });
-    at = end;
-  });
-  if (at < verse.text.length)
-    parts.push({ start: at, text: verse.text.slice(at), isMarked: false });
+  const words = verseWords(verse.text);
+  const [pick, setPick] = useState<{ first: number; last: number } | undefined>(undefined);
+  const [focusIndex, setFocusIndex] = useState(0);
+  const buttonsRef = useRef<(HTMLButtonElement | undefined)[]>([]);
+  const isPicked = (index: number) => !!pick && index >= pick.first && index <= pick.last;
+  const toggle = (index: number) => {
+    let next: typeof pick;
+    if (!pick) next = { first: index, last: index };
+    else if (!isPicked(index))
+      next = { first: Math.min(pick.first, index), last: Math.max(pick.last, index) };
+    else if (pick.first === pick.last) next = undefined;
+    else if (index === pick.first) next = { first: index + 1, last: pick.last };
+    else if (index === pick.last) next = { first: pick.first, last: index - 1 };
+    else next = { first: index, last: index };
+    setPick(next);
+    onPick(
+      next
+        ? words
+            .slice(next.first, next.last + 1)
+            .map((word) => word.text)
+            .join(' ')
+        : '',
+    );
+  };
+  const moveFocus = (index: number) => {
+    const next = Math.max(0, Math.min(words.length - 1, index));
+    setFocusIndex(next);
+    buttonsRef.current[next]?.focus();
+  };
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const isRtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const step = { ArrowRight: isRtl ? -1 : 1, ArrowLeft: isRtl ? 1 : -1 }[event.key];
+    if (step) moveFocus(index + step);
+    else if (event.key === 'Home') moveFocus(0);
+    else if (event.key === 'End') moveFocus(words.length - 1);
+    else return;
+    event.preventDefault();
+  };
+  const matches = findRenderings(verse.text, renderings);
+  const isMatched = (word: { start: number; end: number }) =>
+    matches.some((span) => word.start >= span.start && word.end <= span.end);
   return (
     <div className="tw:grid tw:content-start tw:gap-1.5">
       <Label id="biblical-terms-verse-to-mark">
@@ -285,22 +301,37 @@ function VerseToMarkPanel({
       >
         {STRINGS.verseHelp}
       </p>
-      <p
-        ref={verseRef}
+      <div
+        role="group"
         aria-labelledby="biblical-terms-verse-to-mark"
         aria-describedby="biblical-terms-verse-to-mark-help"
-        className="tw:m-0 tw:rounded tw:border tw:p-3 tw:font-serif tw:text-base tw:leading-7 tw:select-text"
+        className="tw:rounded tw:border tw:p-3 tw:font-serif tw:text-base tw:leading-8"
       >
-        {parts.map((part) =>
-          part.isMarked ? (
-            <mark key={part.start} className="tw:rounded-sm tw:bg-primary/30 tw:text-inherit">
-              {part.text}
-            </mark>
-          ) : (
-            <span key={part.start}>{part.text}</span>
-          ),
-        )}
-      </p>
+        {words.map((word, index) => (
+          <Fragment key={word.start}>
+            {verse.text.slice(index === 0 ? 0 : words[index - 1].end, word.start)}
+            <button
+              ref={(element) => {
+                buttonsRef.current[index] = element ?? undefined;
+              }}
+              type="button"
+              aria-pressed={isPicked(index)}
+              tabIndex={index === focusIndex ? 0 : -1}
+              onFocus={() => setFocusIndex(index)}
+              onClick={() => toggle(index)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+              // A rendering in Renderings found here is underlined; picked words have the
+              // selection's colour.
+              className={`tw:-mx-0.5 tw:cursor-pointer tw:rounded-sm tw:px-0.5 tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring ${
+                isPicked(index) ? ITEM_SELECTION_CLASS_NAME : 'tw:hover:bg-muted'
+              } ${isMatched(word) ? 'tw:underline tw:decoration-primary tw:decoration-2 tw:underline-offset-4' : ''}`}
+            >
+              {word.text}
+            </button>
+          </Fragment>
+        ))}
+        {verse.text.slice(words.at(-1)?.end ?? 0)}
+      </div>
     </div>
   );
 }
@@ -331,7 +362,7 @@ function EditRenderingsContent({
   const [why, setWhy] = useState('');
   const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  // The words last marked in the verse to mark: marking again replaces their line.
+  // The words last picked in the verse to mark: picking again replaces their line.
   const [marked, setMarked] = useState('');
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
@@ -358,7 +389,7 @@ function EditRenderingsContent({
       const current = text.split('\n');
       const index = marked ? current.lastIndexOf(marked) : -1;
       if (index >= 0) current[index] = words;
-      else current.push(words);
+      else if (words) current.push(words);
       return current.filter((line) => line.trim().length > 0).join('\n');
     });
     setMarked(words);
@@ -401,7 +432,7 @@ function EditRenderingsContent({
       </DialogHeader>
       {/* With a verse to mark, the verse is on the left and the fields on the right. */}
       <div className={verseToMark ? 'tw:grid tw:gap-4 tw:sm:grid-cols-2' : 'tw:contents'}>
-        {verseToMark && <VerseToMarkPanel verse={verseToMark} renderings={lines} onMark={mark} />}
+        {verseToMark && <VerseToMarkPanel verse={verseToMark} renderings={lines} onPick={mark} />}
         <div className={verseToMark ? 'tw:grid tw:content-start tw:gap-4' : 'tw:contents'}>
           <div className="tw:grid tw:gap-1.5">
             <Label>{STRINGS.termDefinition}</Label>
