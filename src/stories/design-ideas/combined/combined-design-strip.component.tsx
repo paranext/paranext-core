@@ -91,6 +91,16 @@ const STRIP_CSS = `
 [data-design-strip] :is(button, select):focus-visible { outline: 2px solid #a1a1aa; outline-offset: 1px; }
 `;
 
+/**
+ * The Scripture editor's stylesheet (`_editor-overrides.scss`, imported for the Real editor) rings
+ * every focused element on the page with a box-shadow. In the app it applies only inside the
+ * editor's frame, so a search field in the window's own popovers (the reference control's, the
+ * command lists') shows no ring there; nor does it here. The selector outranks that rule's.
+ */
+const SEARCH_INPUT_FOCUS_CSS = `
+input[cmdk-input]:focus-visible { box-shadow: none; }
+`;
+
 function Segments<T extends string>({
   label,
   choices,
@@ -630,6 +640,7 @@ export function WithCombinedDesignStrip({
             <style>{LOGO_THEME_CSS}</style>
             <style>{CAPPUCCINO_THEME_CSS}</style>
             <style>{DARK_SELECTION_CSS}</style>
+            <style>{SEARCH_INPUT_FOCUS_CSS}</style>
             {children}
           </div>
         </div>
