@@ -21,15 +21,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleCheck,
-  CircleDashed,
-  CircleX,
-  EllipsisVertical,
-  ListTree,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, EllipsisVertical, ListTree } from 'lucide-react';
 import {
   createContext,
   type KeyboardEvent,
@@ -123,7 +115,7 @@ const STRINGS = {
   noRenderings: 'Not translated in the draft yet',
   backToEntry: 'Back to the entry',
   drawerScope: 'Verses filter',
-  countTooltip: '{translated} of {all} occurrences are translated in the draft',
+  stripCount: (count: number) => `${count} ${count === 1 ? 'occurrence' : 'occurrences'} listed`,
 };
 
 const fill = (template: string, values: Record<string, string | number>) =>
@@ -508,30 +500,19 @@ function SenseCard({
 }
 
 /**
- * A sense's leading strip with the drawer: whether its listed occurrences are all translated, and
- * how many are, of how many; it stays showing beside the drawer, which counts the same way.
+ * A sense's leading strip with the drawer: how many of its occurrences are listed; it stays showing
+ * beside the drawer, which lists the same ones.
  */
 function SenseStrip({ lemmaId, sense }: { lemmaId: string; sense: number }) {
   const { listing } = useEditorChapter();
-  const counts = occurrenceCounts(lemmaId, sense, listing);
-  const isMissing = counts.translated < counts.all;
-  // A sense with no occurrences listed here has nothing translated or missing.
-  let statusIcon = <CircleCheck className="tw:mt-px tw:size-3.5 tw:shrink-0 tw:text-green-700" />;
-  if (counts.all === 0) statusIcon = <CircleDashed className="tw:mt-px tw:size-3.5 tw:shrink-0" />;
-  else if (isMissing) statusIcon = <CircleX className="tw:mt-px tw:size-3.5 tw:shrink-0" />;
+  const { all } = occurrenceCounts(lemmaId, sense, listing);
   return (
     <span
       data-found-end
-      title={fill(STRINGS.countTooltip, counts)}
-      className={`tw:flex tw:w-12 tw:shrink-0 tw:items-start tw:gap-1 tw:pt-0.5 tw:text-xs tw:tabular-nums ${
-        isMissing ? 'tw:text-destructive' : 'tw:text-muted-foreground'
-      }`}
+      title={STRINGS.stripCount(all)}
+      className="tw:w-12 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:text-muted-foreground tw:tabular-nums"
     >
-      {statusIcon}
-      <span>
-        {isMissing ? <b className="tw:font-semibold">{counts.translated}</b> : counts.translated}/
-        {counts.all}
-      </span>
+      {all}
     </span>
   );
 }
@@ -805,7 +786,6 @@ export function ExegeticalDictionaryPanel() {
                     place={listedPlace}
                     isWholeVerse
                     isReferenceBeside
-                    isStatusLeading
                     isWordOnly={isWordOnly}
                     isUnfoundStatusOnly={place === 'drawer'}
                     summaryContainer={summaryContainer}

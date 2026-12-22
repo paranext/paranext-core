@@ -7,7 +7,6 @@
  * editor has are the highlight's matches too, so Previous and Next step across books.
  */
 import { Badge, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
-import { CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { type EditorHighlight, useCombinedEditor } from '../combined-editor.context';
@@ -63,14 +62,8 @@ const STRINGS = {
   notInSketch: 'Not part of this design sketch: the editor has Genesis, Exodus and John only',
   clearSelection: 'Clear the selected occurrence',
   allSenses: 'All senses',
-  translated: 'Translated in the draft',
   otherBooks: 'Other books',
-  summary: '{label} · {translated}/{all} translated',
-  summaryTooltip: '{translated} of {all} occurrences are translated in the draft',
 };
-
-const fill = (template: string, values: Record<string, string | number>) =>
-  template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
 
 const cardIdFor = (lemmaId: string, sense: number | undefined) =>
   `sense:${lemmaId}:${sense ?? 'all'}`;
@@ -171,52 +164,24 @@ function rowStatus(row: ListedRow): OccurrenceStatus {
 }
 
 /**
- * A sense's occurrences (or all of an entry's senses'), as listed, and those translated in the
- * draft. The list's header and the senses' strip beside the drawer both count with it.
+ * How many of a sense's occurrences (or all of an entry's senses') are listed: the senses' strip
+ * beside the drawer counts with it.
  */
 export function occurrenceCounts(
   lemmaId: string,
   sense: number | undefined,
   place: OccurrencesPlace,
-): { translated: number; all: number } {
-  const rows = listedRows(lemmaId, sense, place).flat();
-  return {
-    translated: rows.filter((row) => rowStatus(row) === 'translated').length,
-    all: rows.length,
-  };
+): { all: number } {
+  return { all: listedRows(lemmaId, sense, place).flat().length };
 }
 
-/** An occurrence's status, as the leading icon of its row. */
-function StatusIcon({ status }: { status: OccurrenceStatus }) {
-  const label = {
-    translated: STRINGS.translated,
-    notRendered: STRINGS.notRendered,
-    notDrafted: STRINGS.notDrafted,
-  }[status];
-  let icon = <CircleCheck className="tw:size-4 tw:text-green-700" />;
-  if (status === 'notRendered') icon = <CircleX className="tw:size-4 tw:text-destructive" />;
-  if (status === 'notDrafted')
-    icon = <CircleDashed className="tw:size-4 tw:text-muted-foreground" />;
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className="tw:flex tw:size-6 tw:shrink-0 tw:items-center tw:justify-center"
-    >
-      {icon}
-    </span>
-  );
-}
-
-/** How a list's rows show: whole verses, references beside, and statuses leading. */
+/** How a list's rows show: whole verses, and references beside. */
 type RowLook = {
   isWholeVerse: boolean;
   isReferenceBeside: boolean;
-  isStatusLeading: boolean;
   /** Whether a translated occurrence shows its draft's words alone, without its verse around them. */
   isWordOnly: boolean;
-  /** Whether an occurrence that isn't translated shows only its status and reference. */
+  /** Whether an occurrence that isn't translated shows only its reference and why. */
   isUnfoundStatusOnly: boolean;
 };
 
@@ -229,12 +194,9 @@ function LiveRow({
   index,
   reference,
   aside,
-  leading,
   isReferenceBeside = false,
   children,
 }: {
-  /** Before the reference: the occurrence's status, when statuses lead. */
-  leading?: ReactNode;
   isReferenceBeside?: boolean;
   /** The card of the list the row is in: a sense, or all of an entry's senses. */
   cardId: string;
@@ -269,7 +231,6 @@ function LiveRow({
           isSelected ? CARD_SELECTION_CLASS_NAME : 'tw:hover:bg-muted/50'
         }`}
       >
-        {leading}
         <span className={isReferenceBeside ? ROW_BODY_BESIDE_CLASS_NAME : ROW_BODY_CLASS_NAME}>
           <span
             className={
@@ -383,8 +344,8 @@ function SenseOccurrences({
       )}
       <ul>
         {rows.map((row, at) => {
-          // Not translated (or not drafted), with nothing to show from the draft: its status and
-          // reference alone, as in the drawer.
+          // Not translated (or not drafted), with nothing to show from the draft: its reference and
+          // why alone, as in the drawer.
           const isStatusOnly = look.isUnfoundStatusOnly && rowStatus(row) !== 'translated';
           let body: ReactNode =
             row.kind === 'tagged' ? (
@@ -399,10 +360,13 @@ function SenseOccurrences({
           let aside =
             row.kind === 'tagged' ? <HebrewForm occurrence={row.occurrence} /> : undefined;
           if (isStatusOnly) {
-            body = undefined;
+            body = (
+              <Badge variant="muted" className="tw:self-start tw:font-sans">
+                {rowStatus(row) === 'notDrafted' ? STRINGS.notDrafted : STRINGS.notRendered}
+              </Badge>
+            );
             aside = undefined;
           }
-          const leading = look.isStatusLeading ? <StatusIcon status={rowStatus(row)} /> : undefined;
           const reference =
             row.kind === 'tagged' ? chapterVerseRef(row.occurrence, row.occurrence.verse) : row.ref;
           const key =
@@ -431,7 +395,6 @@ function SenseOccurrences({
               index={index}
               reference={reference}
               aside={aside}
-              leading={leading}
               isReferenceBeside={look.isReferenceBeside}
             >
               {body}
@@ -442,7 +405,6 @@ function SenseOccurrences({
               title={STRINGS.notInSketch}
               className="tw:flex tw:items-start tw:gap-3 tw:px-3 tw:py-2"
             >
-              {leading}
               <span
                 className={
                   look.isReferenceBeside ? ROW_BODY_BESIDE_CLASS_NAME : ROW_BODY_CLASS_NAME
@@ -478,8 +440,7 @@ function listedSenses(lemmaId: string, sense: number | undefined) {
  * The occurrences of a sense, or of all of an entry's senses, grouped by sense and, with All books,
  * by chapter under headings that collapse. `isWholeVerse` shows each occurrence's whole verse, as
  * when the panel is expanded or the list is over the Dictionary's entry, where `isReferenceBeside`
- * keeps the reference beside the verse and `isStatusLeading` leads each row with its status. With a
- * `summaryContainer`, the sense and its translated count show there.
+ * keeps the reference beside the verse. With a `summaryContainer`, the sense listed shows there.
  */
 export function OccurrenceList({
   lemmaId,
@@ -487,7 +448,6 @@ export function OccurrenceList({
   place,
   isWholeVerse = false,
   isReferenceBeside = false,
-  isStatusLeading = false,
   isWordOnly = false,
   isUnfoundStatusOnly = false,
   summaryContainer,
@@ -498,10 +458,9 @@ export function OccurrenceList({
   place: OccurrencesPlace;
   isWholeVerse?: boolean;
   isReferenceBeside?: boolean;
-  isStatusLeading?: boolean;
   /** Whether translated occurrences show their draft's words alone, as in a narrow drawer. */
   isWordOnly?: boolean;
-  /** Whether the others show only their status and reference, as in the drawer. */
+  /** Whether the others show only their reference and why, as in the drawer. */
   isUnfoundStatusOnly?: boolean;
   summaryContainer?: HTMLElement;
 }) {
@@ -525,25 +484,14 @@ export function OccurrenceList({
       if (row) selectedGroup = groupOf(number, row);
     });
   groups.setSelectedGroup(selectedGroup);
-  const counts = occurrenceCounts(lemmaId, sense, place);
   const summary = (
-    <p
-      title={fill(STRINGS.summaryTooltip, counts)}
-      className="tw:m-0 tw:truncate tw:text-xs tw:text-muted-foreground tw:tabular-nums"
-    >
-      {fill(STRINGS.summary, {
-        label:
-          sense === undefined
-            ? STRINGS.allSenses
-            : (LEXICON[lemmaId].senses[sense - 1]?.gloss ?? ''),
-        ...counts,
-      })}
+    <p className="tw:m-0 tw:truncate tw:text-xs tw:text-muted-foreground">
+      {sense === undefined ? STRINGS.allSenses : (LEXICON[lemmaId].senses[sense - 1]?.gloss ?? '')}
     </p>
   );
   const look = {
     isWholeVerse,
     isReferenceBeside,
-    isStatusLeading,
     isWordOnly,
     isUnfoundStatusOnly,
   };

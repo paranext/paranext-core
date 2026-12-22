@@ -35,6 +35,7 @@ import {
   BiblicalTermOccurrences,
   OccurrencesActions,
   TermTitle,
+  type VerseToMark,
 } from './biblical-terms-occurrences';
 
 const STRINGS = {
@@ -162,6 +163,7 @@ export function BiblicalTermsFullScreen({
   onAddComment,
   onEdit,
   onAddRendering,
+  onAddVerseRendering,
   isAllBooks = false,
   scope,
 }: {
@@ -179,6 +181,8 @@ export function BiblicalTermsFullScreen({
   onEdit: () => void;
   /** Opens Edit renderings for the selected term with `text` added, unsaved. */
   onAddRendering: (text: string) => void;
+  /** Opens Edit renderings with a verse whose rendering is missing, to mark the rendering in. */
+  onAddVerseRendering: (termId: string, verse: VerseToMark) => void;
   /** Whether the occurrences are the term's in every book. */
   isAllBooks?: boolean;
   /** The occurrences' chapter or All books, as the tab's occurrences toggle it. */
@@ -279,6 +283,7 @@ export function BiblicalTermsFullScreen({
                         isReferenceBeside
                         stepsContainer={stepsSlot}
                         summaryContainer={summarySlot}
+                        onAddVerseRendering={onAddVerseRendering}
                       />
                     </div>
                   </div>

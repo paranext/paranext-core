@@ -2,9 +2,9 @@
  * A Biblical term's occurrences, listed in a panel beside the project text while the project text
  * highlights them: each rendering found in the chapter on its own row, and each verse with no
  * rendering (missing, or denied), with its status, its reference and the words around that
- * occurrence, marked. Words selected in a verse can be added as a rendering, and a missing verse
- * can be denied as not needing the term. Right-clicking a verse inserts a note on it, or shows its
- * comments, in Comments.
+ * occurrence, marked. Words selected in a verse can be added as a rendering; a missing verse has
+ * Add rendering, to mark its rendering in Edit renderings, and Deny, for a verse not needing the
+ * term. Right-clicking a verse inserts a note on it, or shows its comments, in Comments.
  */
 import {
   Badge,
@@ -18,7 +18,15 @@ import {
   ToggleGroupItem,
 } from 'platform-bible-react';
 import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
-import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { BarStepButton } from '../combined-project-text.component';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -58,7 +66,8 @@ const STRINGS = {
   alreadyRendering: '“{text}” is already a rendering of {gloss}.',
   found: 'Rendering found',
   foundCantDeny: 'Rendering found: only a verse with a missing rendering can be denied',
-  missing: 'Rendering missing. Click to deny that this verse needs the term',
+  missing: 'Deny that this verse needs the term',
+  addVerseRendering: 'Add rendering: mark the words that render the term in {ref}',
   denied: 'Denied: this verse doesn’t need the term. Click to show it as missing again',
   deniedTag: 'Denied',
   markedDenied: '{ref} marked as not needing “{gloss}”.',
@@ -289,9 +298,13 @@ function selectedVerseWords(): string {
     .trim();
 }
 
+/** A verse with a missing rendering, for Edit renderings to mark its rendering in. */
+export type VerseToMark = { reference: string; text: string };
+
 /** The occurrences list for one term. Mount it with `key={termId}` so each term starts fresh. */
 export function BiblicalTermOccurrences({
   termId,
+  onAddVerseRendering,
   canDrillIn = true,
   filter = 'all',
   isAllBooks = false,
@@ -306,11 +319,16 @@ export function BiblicalTermOccurrences({
   isUnfoundActionOnly = false,
 }: {
   termId: string;
+  /**
+   * Add rendering on a verse with a missing rendering: opens Edit renderings for the occurrence's
+   * term (the same lemma's in its own chapter, with All books) with the verse to mark it in.
+   */
+  onAddVerseRendering: (termId: string, verse: VerseToMark) => void;
   /** Whether a found occurrence shows its found words alone, without its verse around them. */
   isWordOnly?: boolean;
   /**
-   * Whether a missing or denied occurrence shows its status, its reference and its Deny or Undo
-   * denial, without its verse: as in the narrow drawer.
+   * Whether a missing or denied occurrence shows its status, its reference and its actions (Add
+   * rendering and Deny, or Undo denial), without its verse: as in the narrow drawer.
    */
   isUnfoundActionOnly?: boolean;
   /** With `isAllBooks`, only this book's occurrences. */
@@ -319,8 +337,8 @@ export function BiblicalTermOccurrences({
   verseOnly?: number;
   /**
    * Whether each occurrence's status (found, missing or denied) leads its row as a plain icon,
-   * before its reference, with Deny or Undo denial (its only action) floated at the end of its
-   * verse, so the verse flows around it.
+   * before its reference, with its actions (Add rendering and Deny, or Undo denial) floated at the
+   * end of its verse, so the verse flows around it.
    */
   isStatusLeading?: boolean;
   /** Where to show the term's category and found count; without it they don't show. */
@@ -567,24 +585,50 @@ export function BiblicalTermOccurrences({
                 {statusIcon}
               </span>
             );
-            // With the status leading the row, its one action: Deny on a missing verse, Undo denial on
-            // a denied one, nothing on a found one.
+            // A missing verse's Add rendering, which opens Edit renderings to mark the rendering in
+            // the verse, and its Deny (or Undo denial); the verse's own controls, not ways into the
+            // text.
+            const addVerseRendering = (event: MouseEvent) => {
+              event.stopPropagation();
+              onAddVerseRendering(each.id, { reference: ref, text });
+            };
+            const denyOrUndo = (event: MouseEvent) => {
+              event.stopPropagation();
+              toggleDenied(each, verse, ref);
+            };
+            const addVerseRenderingTitle = fill(STRINGS.addVerseRendering, { ref });
+            // With the status leading the row, its actions: Add rendering and Deny on a missing
+            // verse, Undo denial on a denied one, nothing on a found one.
+            // Compact in the narrow drawer.
+            const leadingButtonClassName = `tw:h-6 tw:shrink-0 tw:font-sans ${isUnfoundActionOnly ? 'tw:px-1.5 tw:text-xs' : 'tw:px-2'}`;
             const leadingAction = status !== 'found' && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="tw:h-6 tw:shrink-0 tw:px-2 tw:font-sans"
-                aria-label={STRINGS[status]}
-                title={STRINGS[status]}
-                onClick={(event) => {
-                  // The deny button is the verse's own control, not a way into the text.
-                  event.stopPropagation();
-                  toggleDenied(each, verse, ref);
-                }}
+              // In the narrow drawer, Deny wraps under Add rendering when the two don't fit.
+              <span
+                className={`tw:gap-1 ${isUnfoundActionOnly ? 'tw:flex tw:min-w-0 tw:flex-wrap' : 'tw:inline-flex tw:shrink-0'}`}
               >
-                {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
-              </Button>
+                {status === 'missing' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={leadingButtonClassName}
+                    title={addVerseRenderingTitle}
+                    onClick={addVerseRendering}
+                  >
+                    {STRINGS.addRendering}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={leadingButtonClassName}
+                  title={STRINGS[status]}
+                  onClick={denyOrUndo}
+                >
+                  {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
+                </Button>
+              </span>
             );
+            const statusButtonClassName = `tw:shrink-0 tw:px-2 ${isReferenceBeside ? 'tw:h-6' : 'tw:h-7'}`;
             const statusControls = isStatusLeading ? (
               leadingAction
             ) : (
@@ -604,22 +648,31 @@ export function BiblicalTermOccurrences({
                     {statusIcon}
                   </span>
                 ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={`tw:ms-auto tw:shrink-0 tw:px-2 ${isReferenceBeside ? 'tw:h-6' : 'tw:h-7'}`}
-                    aria-label={STRINGS[status]}
-                    title={STRINGS[status]}
-                    onClick={(event) => {
-                      // The deny button is the verse's own control, not a way into the text.
-                      event.stopPropagation();
-                      toggleDenied(each, verse, ref);
-                    }}
-                  >
-                    {statusIcon}
-                    {/* Named, so denying and undoing it read as actions, not a status. */}
-                    {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
-                  </Button>
+                  <span className="tw:ms-auto tw:flex tw:shrink-0 tw:gap-1">
+                    {status === 'missing' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className={statusButtonClassName}
+                        title={addVerseRenderingTitle}
+                        onClick={addVerseRendering}
+                      >
+                        <Plus />
+                        {STRINGS.addRendering}
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className={statusButtonClassName}
+                      title={STRINGS[status]}
+                      onClick={denyOrUndo}
+                    >
+                      {statusIcon}
+                      {/* Named, so denying and undoing it read as actions, not a status. */}
+                      {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
+                    </Button>
+                  </span>
                 )}
               </>
             );
@@ -687,7 +740,7 @@ export function BiblicalTermOccurrences({
                         }`}
                       >
                         {isUnfoundActionOnly && status !== 'found' && (
-                          // The status, the reference and Deny or Undo denial, without the verse.
+                          // The status, the reference and the verse's actions, without the verse.
                           <>
                             {leadingStatus}
                             <span className="tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
@@ -699,7 +752,7 @@ export function BiblicalTermOccurrences({
                         {(!isUnfoundActionOnly || status === 'found') &&
                           (isReferenceBeside ? (
                             // The reference, the verse and the verse's status, side by side; or the
-                            // status first, then the reference, the verse and Deny or Undo denial.
+                            // status first, then the reference, the verse and the verse's actions.
                             <>
                               {isStatusLeading && leadingStatus}
                               <span className="tw:w-20 tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
@@ -725,11 +778,11 @@ export function BiblicalTermOccurrences({
                             </>
                           ) : (
                             <>
-                              {/* The reference line holds the status, the Denied badge and Deny or Undo
-                        denial, so the verse text below keeps the row's full width and never
+                              {/* The reference line holds the status, the Denied badge and the verse's
+                        actions, so the verse text below keeps the row's full width and never
                         reflows when they change. */}
-                              <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
-                                <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+                              <div className="tw:flex tw:min-h-7 tw:flex-wrap tw:items-center tw:gap-2">
+                                <span className="tw:text-xs tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground">
                                   {ref}
                                 </span>
                                 {statusControls}
@@ -806,9 +859,12 @@ export function TermOccurrencesDrillDown({
   bookOnly,
   verseOnly,
   onBack,
+  onAddVerseRendering,
   isDrawer = false,
 }: {
   termId: string;
+  /** Add rendering on a verse with a missing rendering, as `BiblicalTermOccurrences` has it. */
+  onAddVerseRendering: (termId: string, verse: VerseToMark) => void;
   /** With `isAllBooks`, only this book's occurrences. */
   bookOnly?: string;
   /** Only this verse's occurrences. */
@@ -856,6 +912,7 @@ export function TermOccurrencesDrillDown({
           isStatusLeading
           isWordOnly={isWordOnly}
           isUnfoundActionOnly={isWordOnly}
+          onAddVerseRendering={onAddVerseRendering}
           bookOnly={bookOnly}
           verseOnly={verseOnly}
           summaryContainer={summaryContainer}

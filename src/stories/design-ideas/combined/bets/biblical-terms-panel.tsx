@@ -108,6 +108,7 @@ import {
   type OccurrenceFilter,
   OccurrenceFilterToggle,
   TermTitle,
+  type VerseToMark,
 } from './biblical-terms-occurrences';
 import { EditRenderingsDialog } from './biblical-terms-edit-renderings';
 import { ComparativeTextsDialog } from './biblical-terms-comparative-texts';
@@ -159,7 +160,7 @@ const STRINGS = {
   headCount: 'Count',
   headTermGloss: 'Term · Gloss',
   sort: 'Sort: {sort}',
-  sortListOrder: 'List order',
+  sortListOrder: 'Sort',
   sortColumnOrder: '{column}, {order}',
   sortColumns: 'Sort by',
   sortOrder: 'Order',
@@ -832,10 +833,15 @@ export function BiblicalTermsPanel() {
   const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
   // A rendering Add rendering took from the occurrences, added in Edit renderings but not saved.
   const [addedRendering, setAddedRendering] = useState<string | undefined>(undefined);
-  const openEditRenderings = (termId: string, added?: string) => {
+  // The verse an occurrence's Add rendering opened Edit renderings with, to mark the rendering in.
+  const [verseToMark, setVerseToMark] = useState<VerseToMark | undefined>(undefined);
+  const openEditRenderings = (termId: string, added?: string, verse?: VerseToMark) => {
     setAddedRendering(added);
+    setVerseToMark(verse);
     setEditTermId(termId);
   };
+  const addVerseRendering = (termId: string, verse: VerseToMark) =>
+    openEditRenderings(termId, undefined, verse);
   const termActionsRef = useRef<TermActionHandlers | undefined>(undefined);
   const [occurrenceFilter, setOccurrenceFilter] = useState<OccurrenceFilter>('all');
   // The occurrences' chapter or All books, as the occurrences panel's header toggles it.
@@ -1316,6 +1322,8 @@ export function BiblicalTermsPanel() {
           order: sort.isDescending ? sortColumn.descending : sortColumn.ascending,
         })
       : STRINGS.sortListOrder;
+  // Unsorted, the trigger reads just "Sort"; sorted, it names the sort in use.
+  const sortName = sort && sortColumn ? fill(STRINGS.sort, { sort: sortLabel }) : sortLabel;
 
   /** The selected term's occurrences, the scope toggle and actions with them. */
   const occurrencesScope = (
@@ -1523,8 +1531,8 @@ export function BiblicalTermsPanel() {
                     variant="outline"
                     size="sm"
                     className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:h-8 tw:max-w-40 tw:min-w-0 tw:self-center tw:px-2 tw:text-xs tw:font-medium tw:text-foreground"
-                    aria-label={fill(STRINGS.sort, { sort: sortLabel })}
-                    title={fill(STRINGS.sort, { sort: sortLabel })}
+                    aria-label={sortName}
+                    title={sortName}
                   >
                     <span className="tw:truncate">{sortLabel}</span>
                   </Button>
@@ -1696,6 +1704,7 @@ export function BiblicalTermsPanel() {
               bookOnly={isDrawer && drawerRange === 'book' ? location.book : undefined}
               verseOnly={verseOnly}
               onBack={backToTerms}
+              onAddVerseRendering={addVerseRendering}
               isDrawer={isDrawer}
             />
           )}
@@ -1728,6 +1737,7 @@ export function BiblicalTermsPanel() {
             isAllBooks={isAcrossBooks}
             isWholeVerse={isOccurrencesExpanded}
             isReferenceBeside={isOccurrencesExpanded}
+            onAddVerseRendering={addVerseRendering}
           />
         </HighlightPanel>
       )}
@@ -1747,6 +1757,7 @@ export function BiblicalTermsPanel() {
         onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
         onEdit={() => cursorTermId && openEditRenderings(cursorTermId)}
         onAddRendering={(text) => cursorTermId && openEditRenderings(cursorTermId, text)}
+        onAddVerseRendering={addVerseRendering}
         // The full view's own toggle, whatever the drawer's scope.
         isAllBooks={occurrenceScope === 'all'}
         // The full view lists the selected term's occurrences in its own chapter.
@@ -1759,9 +1770,11 @@ export function BiblicalTermsPanel() {
       <EditRenderingsDialog
         termId={editTermId}
         addedRendering={addedRendering}
+        verseToMark={verseToMark}
         onClose={() => {
           setEditTermId(undefined);
           setAddedRendering(undefined);
+          setVerseToMark(undefined);
         }}
       />
       <SelectColumnsDialog
