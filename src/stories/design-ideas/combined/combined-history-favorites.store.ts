@@ -55,17 +55,3 @@ export function setHistoryFavorites(next: SerializedVerseRef[]) {
   }
   listeners.forEach((listener) => listener());
 }
-
-/**
- * Gives a story favorites to show the first time it opens: `seed` becomes the list only while no
- * list was ever saved, so favorites the reviewer changed are kept.
- */
-export function seedHistoryFavorites(seed: SerializedVerseRef[]) {
-  let hasSaved = favorites.length > 0;
-  try {
-    hasSaved ||= typeof window.localStorage.getItem(STORAGE_KEY) === 'string';
-  } catch {
-    // Without storage, only the list in memory says whether one was saved.
-  }
-  if (!hasSaved) setHistoryFavorites(seed);
-}

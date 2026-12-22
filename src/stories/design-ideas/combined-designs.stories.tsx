@@ -16,11 +16,6 @@ import {
 } from '@renderer/components/docking/simple-layout.data';
 import { TooltipProvider } from 'platform-bible-react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
-import {
-  getReferenceHistorySync,
-  navigateReferenceHistorySync,
-  setScrRefSync,
-} from '@renderer/services/scroll-group.service';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import {
   type ComponentProps,
@@ -118,11 +113,9 @@ import {
 } from './combined/combined-footnotes';
 import { useInterfaceMode } from './combined/combined-interface-mode';
 import {
-  seedHistoryFavorites,
   setHistoryFavorites,
   useHistoryFavorites,
 } from './combined/combined-history-favorites.store';
-import { HISTORY_MENU_OPTION, useHistoryMenuLayout } from './combined/combined-history-menu.option';
 import { BookChapterControl as BookChapterControlFork } from './book-chapter-control-fork/book-chapter-control.component';
 import { BookReadOnlyContext } from './book-chapter-control-fork/book-read-only.context';
 import { newProjectBet } from './combined/bets/new-project.bet';
@@ -398,8 +391,8 @@ type CombinedDesignsAppProps = ComponentProps<typeof UnifiedDesignsApp> & {
    */
   storyTabs?: StoryTabs;
   /**
-   * How the title bar's history dropdown lays out the history. The columns when unset; only the
-   * Navigation story offers the other.
+   * How the title bar's history dropdown lays out the history: two columns of places when unset, or
+   * one column (Default).
    */
   historyMenuLayout?: HistoryMenuLayout;
 };
@@ -729,6 +722,7 @@ type Story = StoryObj<typeof CombinedDesignsApp>;
 export const Default: Story = {
   args: {
     bets: DEFAULT_BETS,
+    historyMenuLayout: 'singleColumn',
     activeTabIds: [
       ...checkingAssistantBet.initialActiveTabIds,
       ...exegeticalBet.initialActiveTabIds,
@@ -843,65 +837,6 @@ export const VerseOverview: Story = betStory(verseOverviewBet);
 const NO_BETS: readonly CombinedBet[] = [];
 const NO_TAB_IDS: readonly string[] = [];
 
-/**
- * Places the Navigation story's history walks through, oldest first, each in another chapter than
- * the one before: the history keeps one place per stay in a chapter.
- */
-const NAVIGATION_SEED_HISTORY: readonly SerializedVerseRef[] = [
-  { book: 'EXO', chapterNum: 1, verseNum: 1 },
-  { book: 'JHN', chapterNum: 1, verseNum: 1 },
-  { book: 'GEN', chapterNum: 1, verseNum: 14 },
-  { book: 'JHN', chapterNum: 1, verseNum: 14 },
-];
-/** Favorites the Navigation story starts with while none were ever saved. */
-const NAVIGATION_SEED_FAVORITES: SerializedVerseRef[] = [
-  { book: 'GEN', chapterNum: 1, verseNum: 1 },
-  { book: 'JHN', chapterNum: 1, verseNum: 3 },
-];
-
-/**
- * Gives the scroll group a history with places behind and one ahead, the first time a story asks in
- * this page: it walks through {@link NAVIGATION_SEED_HISTORY} and steps back once, so the window
- * opens on GEN 1:14.
- */
-function seedNavigationHistory() {
-  const history = getReferenceHistorySync(0);
-  if (history.back.length > 0 || history.forward.length > 0) return;
-  NAVIGATION_SEED_HISTORY.forEach((scrRef) => setScrRefSync(0, scrRef));
-  navigateReferenceHistorySync(0, -1);
-}
-
-/** The window with no bets, its history dropdown laid out as the strip's History picks. */
-function CombinedNavigation() {
-  const historyMenuLayout = useHistoryMenuLayout();
-  // Before the window mounts, so it opens on the seeded place.
-  useState(() => {
-    seedNavigationHistory();
-    seedHistoryFavorites(NAVIGATION_SEED_FAVORITES);
-    return undefined;
-  });
-  return (
-    <CombinedDesignsApp
-      bets={NO_BETS}
-      activeTabIds={NO_TAB_IDS}
-      historyMenuLayout={historyMenuLayout}
-    />
-  );
-}
-
-export const Navigation: Story = {
-  args: { bets: NO_BETS },
-  parameters: {
-    combinedStoryOptions: [HISTORY_MENU_OPTION],
-    docs: {
-      description: {
-        story:
-          'Moving through the reference history from the dropdown on the left of the reference control. The strip’s History picks its layout: Current lists the places behind and ahead in two columns; Single column puts Back and Forward side by side over the place one step back, the current place (highlighted; choose it to star it as a favorite or remove its star) and the place one step forward, then the favorites. The story opens with a few places behind and one ahead, and two favorites.',
-      },
-    },
-  },
-  render: () => <CombinedNavigation />,
-};
 const PROJECT_SETTINGS_BETS: readonly CombinedBet[] = [projectSettingsBet];
 
 /**
