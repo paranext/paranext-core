@@ -1067,16 +1067,6 @@ const modelTextPanelWebViewProvider: IWebViewProvider = {
 };
 
 /**
- * Pending projectIds to apply during the next Column 3 panel getWebView call, keyed by web view
- * type. A Map entry present (even with value `undefined`) means a reload is in progress and the
- * pending value should be used. Absence means no pending value.
- *
- * Used to pass a new projectId through reloadWebView. For new data, prefer the reload options
- * (`ResourceTextPanelOptions`), which `reloadWebView` forwards to the provider.
- */
-const currentResourceTextPanelProjectIds = new Map<string, string | undefined>();
-
-/**
  * Creates a resource panel web view provider that injects the given resourceType into web view
  * state so the shared component can filter resources appropriately. Exported for its tests.
  */
@@ -1097,11 +1087,7 @@ export function createResourceTextPanelProvider(
             savedWebView.webViewType
           } web view`,
         );
-      // Priority: pending (reload path) > options (new-panel path) > saved (existing panel reload)
-      const projectId = currentResourceTextPanelProjectIds.has(webViewType)
-        ? currentResourceTextPanelProjectIds.get(webViewType)
-        : (openWebViewOptions.projectId ?? savedWebView.projectId);
-      currentResourceTextPanelProjectIds.delete(webViewType);
+      const projectId = openWebViewOptions.projectId ?? savedWebView.projectId;
       // Re-read every call so mode changes are picked up at open/replace/restore time.
       const interfaceMode = await papi.settings.get('platform.interfaceMode');
       // Deliberately leaves `scrollGroupScrRef` alone rather than pinning it to 0 in simple mode
@@ -1150,7 +1136,8 @@ const commentariesPanelWebViewProvider: IWebViewProvider = createResourceTextPan
   'file-text',
 );
 
-async function openResourceText(
+/** Opens a resource panel for a project, or re-points the open one at it. Exported for its tests. */
+export async function openResourceText(
   resourceType: Extract<ResourceType, 'ScriptureResource' | 'CommentaryResource'>,
   projectId?: string,
 ): Promise<string | undefined> {
@@ -1163,8 +1150,10 @@ async function openResourceText(
   const existingPanel = allOpenDefs.find((def) => def.webViewType === webViewType);
 
   if (existingPanel) {
-    currentResourceTextPanelProjectIds.set(webViewType, projectId);
-    return papi.webViews.reloadWebView(webViewType, existingPanel.id, { bringToFront: true });
+    // The project travels with the reload rather than in shared state, so overlapping opens cannot
+    // take it from each other. Typed first because `ReloadWebViewOptions` has no `projectId`.
+    const reloadOptions: ResourceTextPanelOptions = { bringToFront: true, projectId };
+    return papi.webViews.reloadWebView(webViewType, existingPanel.id, reloadOptions);
   }
 
   const openOptions: ResourceViewerOptions = { projectId };

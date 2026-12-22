@@ -20,7 +20,7 @@ const OWNER_KEY = 'navigableProjectIdsOwningProjectId';
  * is persisted and may hold anything.
  */
 function createUseWebViewState(
-  initialValue: unknown = [],
+  initialValue?: unknown,
   // An object rather than a bare id so a test can model "no owner recorded" as `{}`. A bare
   // `undefined` would select the parameter default and silently model an OWNED list instead.
   { owner }: { owner?: string } = { owner: OWNER },
@@ -36,10 +36,13 @@ function createUseWebViewState(
     defaultValue: T,
   ): [T, (newValue: T) => void, () => void] {
     expect([NAVIGABLE_PROJECT_IDS_WEB_VIEW_STATE_KEY, OWNER_KEY]).toContain(key);
-    // A double for a generic hook has to hand back the concrete value it stores as the caller's
-    // `T`; TypeScript cannot relate a stored value to an unresolved type parameter any other way.
-    // eslint-disable-next-line no-type-assertion/no-type-assertion
-    const [value, setStateValue] = useState<T>(values.get(key) as T);
+    // A slot holding `undefined` has nothing saved, so it reads as the caller's default.
+    const [value, setStateValue] = useState<T>(
+      // A double for a generic hook has to hand back the concrete value it stores as the caller's
+      // `T`; TypeScript cannot relate a stored value to an unresolved type parameter any other way.
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      values.get(key) === undefined ? defaultValue : (values.get(key) as T),
+    );
     return [
       value,
       (newValue: T) => {
@@ -98,6 +101,27 @@ describe('usePublishNavigableProjectIds', () => {
     renderHook(() => usePublishNavigableProjectIds(useWebViewState, [], true, OWNER));
 
     expect(getValue()).toEqual([]);
+  });
+
+  test('publishes an empty list once when nothing is displayed and nothing was ever published', () => {
+    const { useWebViewState, setValue, getValue } = createUseWebViewState();
+
+    const { rerender } = renderHook(() =>
+      usePublishNavigableProjectIds(useWebViewState, [], true, OWNER),
+    );
+    rerender();
+
+    expect(getValue()).toEqual([]);
+    expect(setValue).toHaveBeenCalledTimes(1);
+  });
+
+  test('declares nothing while not ready when nothing was ever published', () => {
+    const { useWebViewState, setValue, getValue } = createUseWebViewState();
+
+    renderHook(() => usePublishNavigableProjectIds(useWebViewState, [], false, OWNER));
+
+    expect(setValue).not.toHaveBeenCalled();
+    expect(getValue()).toBeUndefined();
   });
 
   test('publishes once readiness flips from false to true', () => {

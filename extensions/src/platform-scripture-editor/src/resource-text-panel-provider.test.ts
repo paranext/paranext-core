@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LUCIDE_ICON_NAMES } from 'platform-bible-react/experimental';
 import type { SavedWebViewDefinition } from '@papi/core';
-import { createResourceTextPanelProvider } from './main';
+import { createResourceTextPanelProvider, openResourceText } from './main';
 import type { ResourceTextPanelOptions } from './show-resource-in-panel.util';
 import { getStoredResourceSelection } from './resource-selection-store';
 
@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   interfaceMode: { current: 'simple' },
   /** The value of the resource selection setting */
   storedSelections: { current: {} as unknown },
+  getAllOpenWebViewDefinitions: vi.fn(),
+  reloadWebView: vi.fn(),
 }));
 
 vi.mock('@papi/backend', () => ({
@@ -33,6 +35,10 @@ vi.mock('@papi/backend', () => ({
       set: vi.fn(async (_key: string, value: unknown) => {
         mocks.storedSelections.current = value;
       }),
+    },
+    webViews: {
+      getAllOpenWebViewDefinitions: mocks.getAllOpenWebViewDefinitions,
+      reloadWebView: mocks.reloadWebView,
     },
   },
   // Base classes `main.ts` and the modules it imports extend when they load; unused here.
@@ -115,6 +121,45 @@ describe('reference panel providers', () => {
       selectedResourceId: 'dbl:previous',
     });
   });
+});
+
+describe('openResourceText', () => {
+  // At startup the default project picker and the user can open a project at the same time, and each
+  // open re-points the panels. Both reloads can read the panel before either has updated it.
+  it.each([
+    ['platformScriptureEditor.bibleTexts', 'ScriptureResource'],
+    ['platformScriptureEditor.commentaries', 'CommentaryResource'],
+  ] as const)(
+    '%s gets the project from every one of several overlapping opens',
+    async (webViewType, resourceType) => {
+      const provider = createResourceTextPanelProvider(webViewType, 'title', resourceType, 'icon');
+      const unboundPanel = { ...savedPanel(webViewType), projectId: undefined };
+      const builtProjectIds: (string | undefined)[] = [];
+      mocks.getAllOpenWebViewDefinitions.mockResolvedValue([unboundPanel]);
+      let startedReloads = 0;
+      let releaseReloads = () => {};
+      const bothReloadsStarted = new Promise<void>((resolve) => {
+        releaseReloads = resolve;
+      });
+      mocks.reloadWebView.mockImplementation(
+        async (_webViewType: string, id: string, options: ResourceTextPanelOptions) => {
+          startedReloads += 1;
+          if (startedReloads === 2) releaseReloads();
+          await bothReloadsStarted;
+          const built = await provider.getWebView(unboundPanel, options, 'nonce-1');
+          builtProjectIds.push(built?.projectId);
+          return id;
+        },
+      );
+
+      await Promise.all([
+        openResourceText(resourceType, 'my-project'),
+        openResourceText(resourceType, 'my-project'),
+      ]);
+
+      expect(builtProjectIds).toEqual(['my-project', 'my-project']);
+    },
+  );
 });
 
 describe('reference panel provider tab icon', () => {

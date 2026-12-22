@@ -3,9 +3,6 @@ import { NAVIGABLE_PROJECT_IDS_WEB_VIEW_STATE_KEY } from 'platform-bible-utils/e
 import { useEffect, useMemo } from 'react';
 import { resolveNavigableProjectIdsWrite } from './navigable-project-ids.utils';
 
-/** Stable default for `useWebViewState`, so the hook does not hand it a fresh array each render. */
-const EMPTY_PROJECT_IDS: string[] = [];
-
 /**
  * Which project the currently-published list was built for. Kept in a separate key because
  * {@link NAVIGABLE_PROJECT_IDS_WEB_VIEW_STATE_KEY} is read by global navigation UI and its shape is
@@ -19,6 +16,9 @@ const NAVIGABLE_PROJECT_IDS_OWNER_WEB_VIEW_STATE_KEY = 'navigableProjectIdsOwnin
  * container project, so a view that displays a resource other than its own project — or several
  * projects at once — is invisible to anything reading open web view definitions unless it declares
  * its members here.
+ *
+ * A view that is ready but displays nothing publishes an empty list, so that "displays nothing" can
+ * be told apart from "has not loaded yet".
  *
  * `isReady` is what keeps a transiently empty `displayedProjectIds` from being published: while a
  * view's sources are still loading, "nothing displayed yet" is indistinguishable from "everything
@@ -50,10 +50,9 @@ export function usePublishNavigableProjectIds(
   isReady: boolean,
   owningProjectId: string | undefined,
 ): void {
-  const [publishedNavigableProjectIds, setPublishedNavigableProjectIds] = useWebViewState<string[]>(
-    NAVIGABLE_PROJECT_IDS_WEB_VIEW_STATE_KEY,
-    EMPTY_PROJECT_IDS,
-  );
+  const [publishedNavigableProjectIds, setPublishedNavigableProjectIds] = useWebViewState<
+    string[] | undefined
+  >(NAVIGABLE_PROJECT_IDS_WEB_VIEW_STATE_KEY, undefined);
   const [publishedOwningProjectId, setPublishedOwningProjectId] = useWebViewState<
     string | undefined
   >(NAVIGABLE_PROJECT_IDS_OWNER_WEB_VIEW_STATE_KEY, undefined);
@@ -79,8 +78,8 @@ export function usePublishNavigableProjectIds(
     //   adopt it below rather than discarding it.
     const isOwnerKnown = owningProjectId !== undefined && publishedOwningProjectId !== undefined;
     const isOwnedByAnotherProject = isOwnerKnown && publishedOwningProjectId !== owningProjectId;
-    if (isOwnedByAnotherProject && publishedNavigableProjectIds.length > 0) {
-      setPublishedNavigableProjectIds(EMPTY_PROJECT_IDS);
+    if (isOwnedByAnotherProject && publishedNavigableProjectIds?.length) {
+      setPublishedNavigableProjectIds([]);
       return;
     }
 

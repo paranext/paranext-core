@@ -103,8 +103,8 @@ const COMMENTARIES_PANEL_WEBVIEW_TYPE = 'platformScriptureEditor.commentaries';
 /**
  * Waits until the Bible-texts and Commentaries panels have both published the projects they display
  * (`navigableProjectIds`, see `adr-navigable-project-ids`), and returns the ones other than
- * `targetProjectId`. A panel publishes only once its lists have loaded, so a published value is the
- * settled answer.
+ * `targetProjectId`. A panel publishes only once its lists have loaded, and publishes an empty list
+ * when it has nothing to show, so a published value is the settled answer.
  */
 async function waitForColumn3DeclaredProjectIds(
   page: Page,
@@ -250,30 +250,26 @@ test.describe('simple mode: book/chapter/verse control reaches books in an open 
       { timeout: 60_000 },
     );
 
+    // Wait for the panels to publish before opening the book list. The list closes when another frame
+    // takes focus, which a panel still loading can do, and the expansion control checked below could
+    // otherwise turn up only after that check.
+    const otherDeclaredProjectIds = await waitForColumn3DeclaredProjectIds(
+      mainPage,
+      targetProject.projectId,
+    );
+
     await trigger.click();
     await expect(searchInput).toBeVisible({ timeout: 15_000 });
     // The book list is populated from the target project, right up to the book before Revelation.
     await expect(mainPage.locator(GENESIS_ITEM)).toBeVisible({ timeout: 30_000 });
     await expect(mainPage.locator(JUDE_ITEM)).toBeVisible();
-    // Fails in `waitForColumn3DeclaredProjectIds`, after Phase 1's book list and before Phase 2.
-    // Marked here, not at the top of the test, because `test.fail` is satisfied by ANY failure and
-    // so would also hide a regression in the steps above. Remove once PT-5011 is fixed.
-    test.fail(
-      true,
-      'PT-5011: the Simple-mode Bible texts and Commentaries panels never publish navigableProjectIds',
-    );
 
     // Baseline for the phase-2 assertions: Revelation is not reachable yet. Opening the editor
     // re-points every Column 3 panel at this same project, which the hook excludes as the navigation
     // target's own. But a panel with nothing of its kind configured shows a resource of that kind
     // installed on this machine, and offers its books — the Commentaries panel does, wherever a
     // commentary is installed. So the expansion control may be here, and Revelation must not be
-    // behind it either. Waiting for the panels to publish keeps the control from turning up only
-    // after this check.
-    const otherDeclaredProjectIds = await waitForColumn3DeclaredProjectIds(
-      mainPage,
-      targetProject.projectId,
-    );
+    // behind it either.
     if (otherDeclaredProjectIds.length > 0) {
       await expect(showMoreBooks).toBeVisible({ timeout: 60_000 });
       await showMoreBooks.click();
