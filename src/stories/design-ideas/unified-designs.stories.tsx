@@ -654,6 +654,18 @@ function teamLayoutSelections(projectId: string): PanelSelections {
   };
 }
 
+/**
+ * A project's panels with texts the user picked for themselves, none of them a team text: the
+ * custom-layout marking shows on each picker.
+ */
+const USER_PICKED_SELECTIONS: PanelSelections = {
+  modelTextId: 'r-bsb',
+  bibleTextId: 'r-lsg',
+  commentaryId: 'r-ot-comm',
+  collectionIds: ['r-lsg'],
+  removedTeamCommentaryIds: [],
+};
+
 /** A project's panels with nothing chosen: each shows its empty state. */
 const NO_SELECTIONS: PanelSelections = {
   modelTextId: undefined,
@@ -894,7 +906,13 @@ function PanelEmptyState({
  * dialog of its own, naming the text it shows now and the layout's, until the user applies the
  * layout or postpones it to the next sync.
  */
-function LayoutArrivalGate({ panel, children }: { panel: LayoutPanel; children: ReactNode }) {
+export function LayoutArrivalGate({
+  panel,
+  children,
+}: {
+  panel: LayoutPanel;
+  children: ReactNode;
+}) {
   const { catalog, currentProject, layoutArrivals, applyLayoutArrival, postponeLayoutArrival } =
     useSelection();
   const headingId = useId();
@@ -1021,6 +1039,11 @@ export const ModelTextPanelOptionsContext = createContext<{
   isPickerAlwaysShown?: boolean;
   rowEnd?: ReactNode;
 }>({});
+
+/** Whether the project open in the window has a team layout. */
+export function useHasTeamLayout(): boolean {
+  return !!useSelection().currentProject?.hasTeamLayout;
+}
 
 /** The short name of the model text the window shows, such as "ESV"; undefined while none is picked. */
 export function useModelTextShortName(): string | undefined {
@@ -2468,6 +2491,21 @@ type UnifiedDesignsAppProps = {
   /** The project the window opens on starts with no texts chosen, whatever the sample says. */
   isInitialProjectEmpty?: boolean;
   /**
+   * The project the window opens on starts with texts the user picked for themselves, as a project
+   * without a team layout after the user chose its texts (see `USER_PICKED_SELECTIONS`).
+   */
+  isInitialProjectUserPicked?: boolean;
+  /**
+   * A team layout that arrives for the open project, as after its administrator saved one and the
+   * user synced: each new value is received once.
+   */
+  arrivingTeamLayout?: TeamLayoutDesignResult;
+  /** More settings for the Team layout dialog's first column, and whether they changed. */
+  teamLayoutDialogSettings?: ReactNode;
+  hasTeamLayoutDialogSettingsChanges?: boolean;
+  /** A team layout was saved for the project with this id. */
+  onTeamLayoutSaved?: (projectId: string) => void;
+  /**
    * Simple's pickers list only what the user added to them, kept in Home: see
    * `picker-list-concept.ts`.
    */
@@ -2734,6 +2772,11 @@ export function UnifiedDesignsApp({
   initialProjectId = 'p-nnb',
   renamedItems,
   isInitialProjectEmpty = false,
+  isInitialProjectUserPicked = false,
+  arrivingTeamLayout,
+  teamLayoutDialogSettings,
+  hasTeamLayoutDialogSettingsChanges,
+  onTeamLayoutSaved,
   isPickerListConcept = false,
   isRecentTextsConcept = false,
   isRecentPerProjectConcept = false,
@@ -2920,6 +2963,8 @@ export function UnifiedDesignsApp({
   const startSelections = useCallback(
     (projectId: string): PanelSelections => {
       if (isInitialProjectEmpty && projectId === initialProjectId) return NO_SELECTIONS;
+      if (isInitialProjectUserPicked && projectId === initialProjectId)
+        return USER_PICKED_SELECTIONS;
       const selections = initialSelections(projectId);
       if (!startCatalog) return selections;
       const installedIds = new Set([
@@ -2937,7 +2982,7 @@ export function UnifiedDesignsApp({
         removedTeamCommentaryIds: selections.removedTeamCommentaryIds,
       };
     },
-    [startCatalog, firstRun, isInitialProjectEmpty, initialProjectId],
+    [startCatalog, firstRun, isInitialProjectEmpty, isInitialProjectUserPicked, initialProjectId],
   );
   const selections = selectionsByProject[currentProjectId] ?? startSelections(currentProjectId);
   const { modelTextId, bibleTextId, commentaryId, collectionIds, removedTeamCommentaryIds } =
@@ -3026,6 +3071,12 @@ export function UnifiedDesignsApp({
       }),
     [currentProjectId],
   );
+  const receivedTeamLayoutRef = useRef<TeamLayoutDesignResult | undefined>(undefined);
+  useEffect(() => {
+    if (!arrivingTeamLayout || receivedTeamLayoutRef.current === arrivingTeamLayout) return;
+    receivedTeamLayoutRef.current = arrivingTeamLayout;
+    receiveTeamLayout(currentProjectId, arrivingTeamLayout, false);
+  }, [arrivingTeamLayout, receiveTeamLayout, currentProjectId]);
   // A sync of a project brings back the layout changes postponed until it.
   const previousInFlightIdsRef = useRef(catalog.inFlightIds);
   useEffect(() => {
@@ -4031,7 +4082,12 @@ export function UnifiedDesignsApp({
                         isSendFailing={isTeamLayoutSendFailing}
                         // The administrator's own window gets the layout on saving, sent or not, the way it
                         // arrives for everyone else.
-                        onSaved={(project, result) => receiveTeamLayout(project.id, result, false)}
+                        onSaved={(project, result) => {
+                          receiveTeamLayout(project.id, result, false);
+                          onTeamLayoutSaved?.(project.id);
+                        }}
+                        extraSettings={teamLayoutDialogSettings}
+                        hasExtraChanges={hasTeamLayoutDialogSettingsChanges}
                         onMoreResources={
                           isMoreResourcesGetResources
                             ? (useAction) => {

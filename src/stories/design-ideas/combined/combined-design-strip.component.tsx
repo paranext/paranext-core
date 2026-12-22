@@ -4,13 +4,6 @@
  * bets in the story. Styled apart from the app on purpose, so it never reads as part of the design
  * under review.
  */
-import {
-  Tooltip,
-  TOOLTIP_DELAY_MS,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from 'platform-bible-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ThemeMockContext } from '../../../../.storybook/mocks/theme-mock-channel';
 import { useFullAppDialogArea } from './combined-full-app-dialog';
@@ -87,27 +80,13 @@ function Segments<T extends string>({
   );
 }
 
-function Labelled({
-  label,
-  tooltip,
-  children,
-}: {
-  label: string;
-  tooltip?: string;
-  children: ReactNode;
-}) {
-  const content = (
+/** A control with its label before it. The controls carry no tooltips. */
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
     <span className="tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1.5">
       <span className="tw:text-[#a1a1aa]">{label}:</span>
       {children}
     </span>
-  );
-  if (!tooltip) return content;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{content}</TooltipTrigger>
-      <TooltipContent className="tw:max-w-80">{tooltip}</TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -117,7 +96,7 @@ function DesignOptionControl({ option }: { option: DesignOption }) {
   const isSegmented =
     option.choices.length <= MAX_SEGMENTED_CHOICES && labelLength <= MAX_SEGMENTED_LABEL_LENGTH;
   return (
-    <Labelled label={option.label} tooltip={option.question}>
+    <Labelled label={option.label}>
       {isSegmented ? (
         <Segments
           label={option.label}
@@ -159,46 +138,44 @@ export function CombinedDesignStrip({
   const windowOs = useWindowOs();
   const options = [...storyOptions, ...bets.flatMap((bet) => bet.designOptions ?? [])];
   return (
-    <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+    <div
+      data-design-strip
+      // The first-use tour lets clicks through to elements marked so, so the strip stays usable.
+      data-tour-passthrough=""
+      role="toolbar"
+      aria-label="Design review controls"
+      className="tw:flex tw:w-full tw:shrink-0 tw:items-center tw:gap-3 tw:overflow-x-auto tw:overflow-y-hidden tw:px-2"
+      style={STRIP_STYLE}
+    >
+      <style>{STRIP_CSS}</style>
       <div
-        data-design-strip
-        // The first-use tour lets clicks through to elements marked so, so the strip stays usable.
-        data-tour-passthrough=""
-        role="toolbar"
-        aria-label="Design review controls"
-        className="tw:flex tw:w-full tw:shrink-0 tw:items-center tw:gap-3 tw:overflow-x-auto tw:overflow-y-hidden tw:px-2"
-        style={STRIP_STYLE}
-      >
-        <style>{STRIP_CSS}</style>
-        <div
-          id={STORY_PICKER_SLOT_ID}
-          className="tw:flex tw:shrink-0 tw:items-center tw:empty:hidden"
-        />
-        <Labelled label="Role">
-          <Segments label="Role" choices={ROLES} value={role} onChange={setRole} />
-        </Labelled>
-        <Labelled label="OS">
-          <select
-            aria-label="OS"
-            value={windowOs}
-            onChange={(event) => {
-              const next = WINDOW_OSES.find((each) => each.value === event.target.value);
-              if (next) setWindowOs(next.value);
-            }}
-          >
-            {WINDOW_OSES.map((each) => (
-              <option key={each.value} value={each.value}>
-                {each.label}
-              </option>
-            ))}
-          </select>
-        </Labelled>
-        {options.length > 0 && <Divider />}
-        {options.map((option) => (
-          <DesignOptionControl key={option.id} option={option} />
-        ))}
-      </div>
-    </TooltipProvider>
+        id={STORY_PICKER_SLOT_ID}
+        className="tw:flex tw:shrink-0 tw:items-center tw:empty:hidden"
+      />
+      <Labelled label="Role">
+        <Segments label="Role" choices={ROLES} value={role} onChange={setRole} />
+      </Labelled>
+      <Labelled label="OS">
+        <select
+          aria-label="OS"
+          value={windowOs}
+          onChange={(event) => {
+            const next = WINDOW_OSES.find((each) => each.value === event.target.value);
+            if (next) setWindowOs(next.value);
+          }}
+        >
+          {WINDOW_OSES.map((each) => (
+            <option key={each.value} value={each.value}>
+              {each.label}
+            </option>
+          ))}
+        </select>
+      </Labelled>
+      {options.length > 0 && <Divider />}
+      {options.map((option) => (
+        <DesignOptionControl key={option.id} option={option} />
+      ))}
+    </div>
   );
 }
 

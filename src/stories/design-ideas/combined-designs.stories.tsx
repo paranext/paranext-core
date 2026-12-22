@@ -56,10 +56,18 @@ import { CombinedRealEditor } from './combined/combined-real-editor.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
 import { NotInStoryPlaceholder } from './combined/combined-not-in-story.component';
 import {
+  BIBLE_TEXTS_WEB_VIEW_TYPE,
+  TEXT_COLLECTION_WEB_VIEW_TYPE,
+} from '../platform/current-app-mock-panels';
+import {
   APP_PROPS_BY_SITUATION,
+  commitLeftColumnDraft,
   LAYOUT_SITUATION_OPTION,
-  REGISTRATION_OPTION,
   STORY_TABS_BY_SITUATION,
+  TEAM_LAYOUT_ARRIVAL_OPTION,
+  TeamLayoutLeftColumnSetting,
+  useArrivingTeamLayout,
+  useHasLeftColumnDraft,
   WITH_TEAM_LAYOUT,
 } from './combined/combined-layout-and-resources';
 import {
@@ -223,12 +231,47 @@ function isTabUsedByBet(bet: CombinedBet, tab: CurrentAppShellPanel['tabs'][numb
   );
 }
 
+/** The reading tabs a focused story's right-hand column keeps, showing the placeholder. */
+const READING_WEB_VIEW_TYPES: readonly string[] = [
+  BIBLE_TEXTS_WEB_VIEW_TYPE,
+  TEXT_COLLECTION_WEB_VIEW_TYPE,
+  'platformScriptureEditor.commentaries',
+];
+
 /**
- * Puts the bets' tabs in Simple's columns. With a single bet (its own story), the tabs it does not
- * use keep their title and icon but show {@link NotInStoryPlaceholder}. With `isRealEditor`, the
- * bets' tabs show it instead and Simple's own tabs keep their own content: the bets work on the
- * sketch's project text, not on the real editor. With `storyTabs`, the tabs it lists keep their
- * content or take the content it gives, and every other tab shows the placeholder.
+ * A column of a story focused on one design. A tab the story uses keeps its content; any other
+ * shows {@link NotInStoryPlaceholder} with its title and icon. In the right-hand column, the only
+ * other tabs kept are Bible texts, Text Collection and Commentaries; the rest are left out, and the
+ * column opens on its first tab when the tab it would open on is gone.
+ */
+function focusOnStory(
+  panel: CurrentAppShellPanel,
+  column: SimpleColumn,
+  isUsed: (tab: CurrentAppShellPanel['tabs'][number]) => boolean,
+): CurrentAppShellPanel {
+  const withPlaceholder = (tab: CurrentAppShellPanel['tabs'][number]) => ({
+    ...tab,
+    content: <NotInStoryPlaceholder />,
+  });
+  if (column !== 'resources')
+    return { ...panel, tabs: panel.tabs.map((tab) => (isUsed(tab) ? tab : withPlaceholder(tab))) };
+  const tabs = panel.tabs.flatMap((tab) => {
+    if (isUsed(tab)) return [tab];
+    const webViewType = webViewTypeOf(tab);
+    return webViewType && READING_WEB_VIEW_TYPES.includes(webViewType)
+      ? [withPlaceholder(tab)]
+      : [];
+  });
+  const activeId = tabs.some((tab) => tab.id === panel.activeId) ? panel.activeId : tabs[0]?.id;
+  return { ...panel, tabs, activeId };
+}
+
+/**
+ * Puts the bets' tabs in Simple's columns. A single bet's own story, and the `isRealEditor` story,
+ * are focused (see {@link focusOnStory}): the bet uses its own tabs and the tabs it depends on, and
+ * the real editor story uses only the middle column, where the real editor is. With `storyTabs`,
+ * the tabs it lists keep their content or take the content it gives, and every other tab shows the
+ * placeholder.
  */
 function buildLayoutTransform(
   bets: readonly CombinedBet[],
@@ -247,16 +290,7 @@ function buildLayoutTransform(
         bet.tabs.filter((betTab) => betTab.column === column),
       );
       const panel = withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
-      if (isRealEditor) {
-        // A tab of Simple's own whose content a bet replaced gets its own content back.
-        const ownTabs = new Map(child.tabs.map((tab) => [tab.id, tab]));
-        return {
-          ...panel,
-          tabs: panel.tabs.map(
-            (tab) => ownTabs.get(tab.id) ?? { ...tab, content: <NotInStoryPlaceholder /> },
-          ),
-        };
-      }
+      if (isRealEditor) return focusOnStory(panel, column, () => column === 'project');
       if (storyTabs) {
         return {
           ...panel,
@@ -270,12 +304,7 @@ function buildLayoutTransform(
         };
       }
       if (!ownStoryBet) return panel;
-      return {
-        ...panel,
-        tabs: panel.tabs.map((tab) =>
-          isTabUsedByBet(ownStoryBet, tab) ? tab : { ...tab, content: <NotInStoryPlaceholder /> },
-        ),
-      };
+      return focusOnStory(panel, column, (tab) => isTabUsedByBet(ownStoryBet, tab));
     }),
   });
   return transform;
@@ -694,6 +723,8 @@ const NO_TAB_IDS: readonly string[] = [];
 function CombinedLayoutAndResources() {
   const situation = useDesignOption(LAYOUT_SITUATION_OPTION);
   const known = situation in STORY_TABS_BY_SITUATION ? situation : WITH_TEAM_LAYOUT;
+  const arrivingTeamLayout = useArrivingTeamLayout(known);
+  const hasLeftColumnDraft = useHasLeftColumnDraft(known);
   return (
     <CombinedDesignsApp
       key={known}
@@ -701,6 +732,10 @@ function CombinedLayoutAndResources() {
       bets={NO_BETS}
       activeTabIds={NO_TAB_IDS}
       storyTabs={STORY_TABS_BY_SITUATION[known]}
+      arrivingTeamLayout={arrivingTeamLayout}
+      teamLayoutDialogSettings={<TeamLayoutLeftColumnSetting situation={known} />}
+      hasTeamLayoutDialogSettingsChanges={hasLeftColumnDraft}
+      onTeamLayoutSaved={() => commitLeftColumnDraft(known)}
     />
   );
 }
@@ -709,11 +744,11 @@ export const LayoutAndResources: Story = {
   name: 'Layout and resources',
   args: { bets: NO_BETS },
   parameters: {
-    combinedStoryOptions: [LAYOUT_SITUATION_OPTION, REGISTRATION_OPTION],
+    combinedStoryOptions: [LAYOUT_SITUATION_OPTION, TEAM_LAYOUT_ARRIVAL_OPTION],
     docs: {
       description: {
         story:
-          'Setting up the texts around the project. The strip’s Layout picks the situation. With an existing team layout, HPB’s texts come from it: change one with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With no existing layout, HNF’s panels start empty: pick texts for yourself, or as an Administrator make a team layout, which fills the empty panels and asks before replacing a text you picked. With no layout and only free resources, no project is open: the model text says so, and Bible texts and Commentaries offer free texts only (WEB) unless Registration is Registered; with the library unreachable they ask you to register. The reference control still moves the panels, and the picks stay when you switch situations.',
+          'Setting up the texts around the project. The strip’s Layout picks the situation. With an existing team layout, HPB’s texts come from it: change one with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF has no team layout but shows texts you picked (BSB, LSG, the Old Testament commentary), each picker marked with its panel’s icon; set Team layout to Arrived to see a team layout ask before replacing them, or as an Administrator start one (it starts from your model text). With no existing layout, HNF’s panels start empty: pick texts for yourself, or as an Administrator make a team layout, which fills the empty panels and asks before replacing a text you picked. With no project open (no layout, only free resources), the model text says “No project selected.” with no picker, and Bible texts and Commentaries pick from the whole catalogue in the resource picker: each pick joins the panel’s dropdown, above “Download resources…”. The reference control still moves the panels, over the whole canon, and the picks stay when you switch situations. In the situations with a project, the bar at the top of the left column picks what it shows, a source text, a Model text or a Base text, as your own choice (its icon says so) or, with a team layout, as the layout sets it (an Administrator sets it in the Team layout dialog).',
       },
     },
   },

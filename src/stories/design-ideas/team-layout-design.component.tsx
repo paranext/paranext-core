@@ -33,7 +33,7 @@ import {
   cn,
 } from 'platform-bible-react';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getLocalizedStrings } from '../../../.storybook/localization.utils';
 import type { UnifiedItem, UnifiedItemAction, UnifiedItemType } from './home-unified.component';
 import { UnifiedProjectPicker } from './unified-project-picker.component';
@@ -180,6 +180,10 @@ export type TeamLayoutDesignDialogProps = {
    * action a row should offer there; without it, the pickers page through what is available.
    */
   onMoreResources?: (useAction: TeamLayoutUseAction, query: string) => void;
+  /** More settings a story adds under the Base or Model text picker, in the dialog's first column. */
+  extraSettings?: ReactNode;
+  /** Those settings changed, so the layout can be saved without another change. */
+  hasExtraChanges?: boolean;
 };
 
 export function TeamLayoutDesignDialog({
@@ -197,6 +201,8 @@ export function TeamLayoutDesignDialog({
   isSyncing = false,
   isPostponed,
   onPostponedChange,
+  extraSettings,
+  hasExtraChanges = false,
 }: TeamLayoutDesignDialogProps) {
   // The left column's text named as the surrounding story names it.
   const name = useModelTextName();
@@ -257,7 +263,7 @@ export function TeamLayoutDesignDialog({
       ));
 
   // The same lists can come back in another order after an edit, so they compare as sets.
-  const hasChanges = !isSameLayout(layout, openedLayout);
+  const hasChanges = hasExtraChanges || !isSameLayout(layout, openedLayout);
   // The model text is required: every member's left column shows it.
   const canSave = hasChanges && layout.modelTextId !== undefined;
   // Any change without a model text, such as picking only Bible texts or turning on the lock, marks
@@ -424,6 +430,8 @@ export function TeamLayoutDesignDialog({
                     {name(DESIGN_STRINGS.modelTextRequired)}
                   </span>
                 )}
+                {/* In the control row: the columns share their two rows side by side. */}
+                {extraSettings && <div className="tw:mt-2">{extraSettings}</div>}
               </div>
             </div>
             <div className={COLUMN_CLASS}>
@@ -550,7 +558,7 @@ export type TeamLayoutControllerProps = {
   onMoreResources?: (useAction: TeamLayoutUseAction, query: string) => void;
   /** The story's switch for an offline or failing Send/Receive. */
   isSendFailing?: boolean;
-};
+} & Pick<TeamLayoutDesignDialogProps, 'extraSettings' | 'hasExtraChanges'>;
 
 /**
  * The Team layout dialog with what saving does: the layouts saved per project, the project's team
@@ -565,6 +573,8 @@ export function TeamLayoutController({
   onSaved,
   onMoreResources,
   isSendFailing = false,
+  extraSettings,
+  hasExtraChanges,
 }: TeamLayoutControllerProps) {
   const [teamLayouts, setTeamLayouts] = useState<Record<string, TeamLayoutDesignResult>>({});
   const teamLayoutSend = useTeamLayoutSend(catalog, isSendFailing);
@@ -620,6 +630,8 @@ export function TeamLayoutController({
       onItemAction={catalog.applyAction}
       inFlightIds={catalog.inFlightIds}
       onMoreResources={onMoreResources}
+      extraSettings={extraSettings}
+      hasExtraChanges={hasExtraChanges}
       unsentSavedIso={project?.teamLayoutSavedIso}
       onSyncNow={project && (() => teamLayoutSend.syncNow(project))}
       isSyncing={teamLayoutSend.isSyncing(project)}

@@ -30,7 +30,7 @@ export type DesignOption = {
   id: string;
   /** Short label for the strip, e.g. "Q1 Diff placement". */
   label: string;
-  /** The open question in full, shown as the control's tooltip. */
+  /** The open question in full, for whoever reads the option's code; the strip shows only the label. */
   question: string;
   choices: readonly { value: string; label: string }[];
   /** The choice the window opens with. */
