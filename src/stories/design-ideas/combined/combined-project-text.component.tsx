@@ -37,7 +37,8 @@ import {
   CHARACTER_MARKER_CONTROL_STRING_KEYS,
 } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-control/character-marker-control.component';
 import { NO_MARKERS_TOOLTIP_KEY } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-control/character-marker-control.const';
-import { PARAGRAPH_MARKERS } from '../simple-editor-toolbar.component';
+import { PARAGRAPH_MARKERS, useStructureLock } from '../simple-editor-toolbar.component';
+import { useInterfaceMode } from './combined-interface-mode';
 import {
   bookInfo,
   COMBINED_BOOK,
@@ -102,6 +103,10 @@ const LOCALIZED_STRINGS = getLocalizedStrings([
   ...MARKER_MENU_STRING_KEYS,
 ]);
 
+/** Why a paragraph's marker cannot be changed, as the toolbar's paragraph-style trigger says it. */
+const LOCKED_PARAGRAPH_TOOLTIP =
+  LOCALIZED_STRINGS['%webView_platformScriptureEditor_paragraphSelection_protectedTooltip%'];
+
 /** The character-style control's strings, with why it is disabled: no text is selected. */
 const CHARACTER_STYLE_STRINGS = {
   ...LOCALIZED_STRINGS,
@@ -151,18 +156,21 @@ const GUTTER_MARKER_CURRENT_CLASS_NAME = 'tw:font-bold tw:text-[#c4956a]';
  * text, as the Simple editor draws it; the current paragraph's marker is bold in the full accent.
  * Clicking it opens the paragraph-style menu for that paragraph. Its click area runs from the
  * editor's start edge to the text, down the paragraph's whole height (`height`, in pixels; the
- * height of its container when not given), and shows the button's hover and focus.
+ * height of its container when not given), and shows the button's hover and focus. While the
+ * structure is locked (`isLocked`) the marker stays but opens nothing, and its tooltip says why.
  */
 function GutterMarker({
   marker,
   isCurrent,
   onMarkerChange,
   height,
+  isLocked = false,
 }: {
   marker: string;
   isCurrent: boolean;
   onMarkerChange: (marker: string) => void;
   height?: number;
+  isLocked?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   // React refs passed to DOM elements must be initialized with null, not undefined.
@@ -179,12 +187,17 @@ function GutterMarker({
       })),
     [onMarkerChange],
   );
-  const label = STRINGS.paragraphStyle(
+  const styleLabel = STRINGS.paragraphStyle(
     marker,
     PARAGRAPH_MARKERS.find((item) => item.marker === marker)?.title,
   );
+  const label = isLocked ? `${styleLabel}. ${LOCKED_PARAGRAPH_TOOLTIP}` : styleLabel;
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <Popover
+      open={isOpen && !isLocked}
+      // A press while locked opens nothing, now or once the structure is unlocked.
+      onOpenChange={(open) => setIsOpen(open && !isLocked)}
+    >
       {/* The label button is the control for the keyboard and assistive technology; the area
           around it only widens the pointer's target. The area overflows the editor's start edge,
           where the scrolling text clips it. */}
@@ -192,16 +205,21 @@ function GutterMarker({
       <div
         ref={areaRef}
         data-gutter-marker-area
-        title={label}
+        title={isLocked ? LOCKED_PARAGRAPH_TOOLTIP : label}
         className={GUTTER_MARKER_AREA_CLASS_NAME}
         style={{ height: height ?? '100%' }}
-        onClick={() => setIsOpen((wasOpen) => !wasOpen)}
+        onClick={() => {
+          if (!isLocked) setIsOpen((wasOpen) => !wasOpen);
+        }}
       >
         <PopoverTrigger asChild>
           <button
             type="button"
             data-gutter-marker={marker}
             aria-label={label}
+            // Disabled the way the toolbar's paragraph-style trigger is: it stays focusable, so the
+            // reason can be read, but opens nothing.
+            aria-disabled={isLocked || undefined}
             // The area's own click toggles the menu; the trigger already does.
             onClick={(event) => event.stopPropagation()}
             className={`${GUTTER_MARKER_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
@@ -451,7 +469,8 @@ export const CHAPTER_HEADING_CLASS_NAME = 'tw:mb-1 tw:text-2xl tw:leading-9 tw:f
 
 /**
  * A verse number's colors: the current verse's number in the result highlight (as a match or an
- * occurrence has it), the others muted. Only the colors differ, so selecting a verse moves no text.
+ * occurrence has it), the others muted. Only the colors differ, so selecting a verse moves no
+ * text.
  */
 export function verseNumberClassName(isCurrent: boolean): string {
   return isCurrent ? `tw:rounded-sm ${HIGHLIGHT_MARK_CLASS_NAME}` : 'tw:text-muted-foreground';
@@ -515,6 +534,10 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   } = useCombinedEditor();
   const role = useRole();
   const diffClasses = useDiffClasses();
+  // The toolbar's structure lock (its ⋮ menu's Lock / Unlock structure) also keeps the paragraph
+  // markers from being changed here. Power has no lock.
+  const structureLock = useStructureLock();
+  const isStructureLocked = useInterfaceMode() === 'simple' && !!structureLock?.isLocked;
   // A highlight shows only in the chapter its matches are in: Genesis 1 unless it names another.
   const highlight = highlightInChapter(editorHighlight, location.book, location.chapter);
   // A spotlight on the current verse dims the others, the way a focus does, while no focus or
@@ -875,6 +898,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       marker={marker}
                       isCurrent={isCurrent}
                       onMarkerChange={setMarker}
+                      isLocked={isStructureLocked}
                     />
                     <EditableText
                       isEditable={isEditable}
@@ -908,6 +932,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       marker={marker}
                       isCurrent={isCurrent}
                       onMarkerChange={setMarker}
+                      isLocked={isStructureLocked}
                       height={paragraphHeights[paragraph.startVerse] ?? LINE_HEIGHT_PX}
                     />
                   </div>

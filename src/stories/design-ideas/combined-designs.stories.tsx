@@ -37,6 +37,7 @@ import {
   TextCollectionOptionsContext,
   UnifiedDesignsApp,
 } from './unified-designs.stories';
+import { StructureLockProvider } from './simple-editor-toolbar.component';
 import {
   FIRST_USE_DECORATORS,
   FirstUseExperience,
@@ -413,17 +414,20 @@ export function CombinedDesignsApp({
   const hasLeftColumnDraft = useHasLeftColumnDraft();
   return (
     <CombinedEditorProvider>
-      <style>{TABS_SHARE_SPACE_CSS}</style>
-      <ConnectedUnifiedDesignsApp
-        // The Team layout dialog sets up the left column too; a story may set up its own.
-        renderTeamLayoutDialogSettings={renderCombinedLeftColumnSetting}
-        hasTeamLayoutDialogSettingsChanges={hasLeftColumnDraft}
-        onTeamLayoutSaved={commitCombinedLeftColumnDraft}
-        {...unifiedProps}
-        bets={bets}
-        isRealEditor={isRealEditor}
-        simpleLayoutTransform={simpleLayoutTransform}
-      />
+      {/* One structure lock for the project editor's toolbar and the project text. */}
+      <StructureLockProvider>
+        <style>{TABS_SHARE_SPACE_CSS}</style>
+        <ConnectedUnifiedDesignsApp
+          // The Team layout dialog sets up the left column too; a story may set up its own.
+          renderTeamLayoutDialogSettings={renderCombinedLeftColumnSetting}
+          hasTeamLayoutDialogSettingsChanges={hasLeftColumnDraft}
+          onTeamLayoutSaved={commitCombinedLeftColumnDraft}
+          {...unifiedProps}
+          bets={bets}
+          isRealEditor={isRealEditor}
+          simpleLayoutTransform={simpleLayoutTransform}
+        />
+      </StructureLockProvider>
     </CombinedEditorProvider>
   );
 }

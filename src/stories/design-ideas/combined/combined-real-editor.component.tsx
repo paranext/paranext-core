@@ -444,6 +444,8 @@ export function CombinedRealEditor() {
   const markerMenuSearchRef = useRef<HTMLInputElement>(null);
   const [markersMenuItems, setMarkersMenuItems] = useState<MarkerMenuItem[]>();
   const closeMarkersMenu = useCallback(() => setMarkersMenuItems(undefined), []);
+  // While the structure is locked, the menu leaves out the paragraph markers it would only show as
+  // disallowed.
   const inlineMarkerMenuItems = useMemo(
     () =>
       generateInlineMarkerMenuListItems(
@@ -454,7 +456,7 @@ export function CombinedRealEditor() {
         () => {},
         restoreSelection,
         contextMarker,
-      ),
+      ).filter((item) => !item.isDisallowed),
     [closeMarkersMenu, isStructureProtected, restoreSelection, contextMarker],
   );
   const openMarkersMenu = useCallback((): boolean => {

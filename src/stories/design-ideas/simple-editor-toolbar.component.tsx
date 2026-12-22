@@ -49,7 +49,18 @@ import {
   UNDO_REDO_BUTTONS_STRING_KEYS,
   UndoRedoButtons,
 } from 'platform-bible-react';
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type Dispatch,
+  Fragment,
+  type ReactNode,
+  type SetStateAction,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {
   GroupsInMultiColumnMenu,
   Localized,
@@ -426,6 +437,31 @@ function useIsNarrow() {
   return { ref, isNarrow };
 }
 
+/** The Simple project's structure lock, shared by the toolbar's lock and the project text. */
+export type StructureLock = {
+  isLocked: boolean;
+  setIsLocked: Dispatch<SetStateAction<boolean>>;
+};
+
+const StructureLockContext = createContext<StructureLock | undefined>(undefined);
+
+/**
+ * Holds one structure lock for the Simple editor toolbars below it and for anything else that
+ * changes the structure, such as a design story's own project text (see {@link useStructureLock}).
+ * It starts locked, as a Simple-mode project does. Without it, each toolbar keeps a lock of its
+ * own.
+ */
+export function StructureLockProvider({ children }: { children: ReactNode }) {
+  const [isLocked, setIsLocked] = useState(true);
+  const lock = useMemo(() => ({ isLocked, setIsLocked }), [isLocked]);
+  return <StructureLockContext.Provider value={lock}>{children}</StructureLockContext.Provider>;
+}
+
+/** The lock of the {@link StructureLockProvider} above, if there is one. */
+export function useStructureLock(): StructureLock | undefined {
+  return useContext(StructureLockContext);
+}
+
 /**
  * The toolbar's two menus, from the menus the app combines: the Project menu (hamburger), with Find
  * at the end of its Edit submenu, and the View menu (vertical ellipsis) with the Project menu's
@@ -511,8 +547,13 @@ export function SimpleEditorToolbar({
   hasParagraphStyle?: boolean;
 } = {}) {
   // Starts protected, as a Simple-mode project does. The lock also disables the paragraph-style
-  // trigger, as in the editor. Power has no lock, so its structure is always editable.
-  const [isStructureProtected, setIsStructureProtected] = useState(interfaceMode === 'simple');
+  // trigger, as in the editor. Power has no lock, so its structure is always editable. In Simple,
+  // a `StructureLockProvider` above holds the lock instead, for the project text to follow too.
+  const sharedLock = useContext(StructureLockContext);
+  const [ownLock, setOwnLock] = useState(interfaceMode === 'simple');
+  const isLockShared = !!sharedLock && interfaceMode === 'simple';
+  const isStructureProtected = isLockShared ? sharedLock.isLocked : ownLock;
+  const setIsStructureProtected = isLockShared ? sharedLock.setIsLocked : setOwnLock;
   const { isMenuOpen, setIsMenuOpen } = useParagraphMenuOpenState({
     isReadOnly: false,
     isStructureProtected,
@@ -539,7 +580,7 @@ export function SimpleEditorToolbar({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLockInMenu]);
+  }, [isLockInMenu, setIsStructureProtected]);
   // The editor's Project menu in Simple, from the menus the app combines. Built on render, not at
   // module load: the menus read the shortcut catalog, which may not have finished loading by then.
   // Its view options are the View menu's instead.
