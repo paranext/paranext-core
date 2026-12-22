@@ -108,9 +108,12 @@ describe('pop-ups opened from zoomed content stay at interface scale', () => {
     );
   });
 
-  test('a popover inside a zoom area is not turned into a scroll box', () => {
+  test('a popover inside a zoom area keeps exactly the classes it has outside one', () => {
+    render(popover);
+    const outsideClassName = content('popover-content').className;
+    cleanup();
     render(<ContentZoomRoot>{popover}</ContentZoomRoot>);
-    expect(content('popover-content').className).not.toContain('tw:overflow-y-auto');
+    expect(content('popover-content').className).toBe(outsideClassName);
   });
 
   test('the shared stacking tier is kept inside a zoom area', () => {
