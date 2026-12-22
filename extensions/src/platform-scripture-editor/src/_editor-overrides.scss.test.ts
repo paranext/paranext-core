@@ -11,6 +11,34 @@ const DEMO_EDITOR_OVERRIDES_CSS_PATH = join(
   '../../../../lib/platform-bible-react/src/components/demo/scripture-editor/editor-overrides.css',
 );
 
+const ENHANCED_RESOURCES_EDITOR_OVERRIDES_SCSS_PATH = join(
+  __dirname,
+  '../../platform-enhanced-resources/src/_editor-overrides.scss',
+);
+
+/**
+ * The selectors in a stylesheet that style focus on whatever element holds it, because the compound
+ * selector carrying `:focus` or `:focus-visible` names no element, class, id or attribute outside a
+ * `:not()`. Selectors for a pseudo-element, such as `:focus ::selection`, do not draw on the
+ * focused element and are left out.
+ */
+function selectorsStylingAnyFocusedElement(stylesheetPath: string): string[] {
+  const selectors: string[] = [];
+  postcss.parse(compile(stylesheetPath).css).walkRules((rule) => {
+    rule.selectors.forEach((selector) => {
+      if (selector.includes('::')) return;
+      const subject =
+        selector
+          .replace(/:not\([^)]*\)/g, '')
+          .trim()
+          .split(/[\s>+~]+/)
+          .pop() ?? '';
+      if (/^\*?(:focus(-visible)?)+$/.test(subject)) selectors.push(selector);
+    });
+  });
+  return selectors;
+}
+
 /** The top-level `::selection` rule (the unfocused selection), as sorted `prop: value` strings. */
 function unfocusedSelectionDeclarations(stylesheetPath: string): string[] {
   const body = /(?:^|\n)::selection \{([^}]*)\}/.exec(readFileSync(stylesheetPath, 'utf8'))?.[1];
@@ -48,6 +76,17 @@ describe('_editor-overrides.scss', () => {
     const scss = readFileSync(EDITOR_OVERRIDES_SCSS_PATH, 'utf8');
 
     expect(scss).toContain('overscroll-behavior: contain;');
+  });
+
+  // These stylesheets are unlayered, so a focus style on every element beats each component's own
+  // Tailwind focus classes whatever their specificity. `:focus-visible` also matches a text input
+  // or a menu opened with the mouse, so such a rule draws rings after ordinary clicks.
+  it.each([
+    ['the Scripture editor', EDITOR_OVERRIDES_SCSS_PATH],
+    ['the Storybook demo editor', DEMO_EDITOR_OVERRIDES_CSS_PATH],
+    ['Enhanced Resources', ENHANCED_RESOURCES_EDITOR_OVERRIDES_SCSS_PATH],
+  ])('leaves focus rings to each component in %s', (_name, stylesheetPath) => {
+    expect(selectorsStylingAnyFocusedElement(stylesheetPath)).toEqual([]);
   });
 
   // In every built-in theme `--secondary` equals or nearly equals `--muted`, the Simple tint on

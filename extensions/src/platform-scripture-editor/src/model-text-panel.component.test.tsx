@@ -1312,6 +1312,15 @@ describe('ModelTextPanel changing a model text the user chose', () => {
     expect(header).toHaveClass('tw:focus-visible:ring-3', 'tw:focus-visible:ring-inset');
   });
 
+  it('draws the focus ring inside the row on a plain label header too', async () => {
+    renderUserChosenWeb({ modelTextsState: readyState(configuredModelText('uid-web')) });
+
+    // A plain label has no `Button` classes to draw its ring, and it is a tab stop
+    const header = await screen.findByTestId('model-text-header');
+    expect(header).toHaveAttribute('tabindex', '0');
+    expect(header).toHaveClass('tw:focus-visible:ring-3', 'tw:focus-visible:ring-inset');
+  });
+
   it('keeps only the bottom rule of the label row on the button header', async () => {
     renderUserChosenWeb();
 

@@ -135,9 +135,9 @@ export const QUIET_FOCUS_ATTRIBUTE = 'data-quiet-focus';
  * Sets {@link QUIET_FOCUS_ATTRIBUTE}, which {@link QUIET_FOCUS_RING_SUPPRESSION} keys off for the
  * ring and the border, and additionally clears `outline` inline. The inline part is not belt and
  * braces: Tailwind emits its utilities inside `@layer utilities`, and an **unlayered** rule in the
- * host document beats every layered rule whatever its specificity. A web view that styles
- * `:focus-visible` itself — the scripture editor does — would therefore win against any class we
- * could add, so the outline has to be overridden where nothing but `!important` can reach it.
+ * host document beats every layered rule whatever its specificity. A web view whose own stylesheet
+ * styles `:focus-visible` would therefore win against any class we could add, so the outline has to
+ * be overridden where nothing but `!important` can reach it.
  *
  * Does nothing under `forced-colors: active` (Windows High Contrast). CSS Color Adjust forces
  * `box-shadow: none` there, which removes the ring, so the outline is the only focus indicator left
@@ -173,11 +173,10 @@ export function showFocusRing(element: HTMLElement | undefined) {
  * for keyboard users.
  *
  * Focus is drawn through three separate channels, and all three have to go. The ring and the border
- * are the obvious two. The third is `outline`: a host document may set one on `:focus-visible` —
- * the scripture editor's web view does — and because `Button` carries `tw:transition-all`, the
- * outline animates rather than switching, so even a rule whose final state is `transparent` paints
- * a visible line on its way there. `outline-none` removes the style, so nothing paints at any point
- * in that animation.
+ * are the obvious two. The third is `outline`: a host document may set one on `:focus-visible`, and
+ * because `Button` carries `tw:transition-all`, the outline animates rather than switching, so even
+ * a rule whose final state is `transparent` paints a visible line on its way there. `outline-none`
+ * removes the style, so nothing paints at any point in that animation.
  */
 export const QUIET_FOCUS_RING_SUPPRESSION =
   'tw:data-quiet-focus:focus-visible:border-transparent ' +

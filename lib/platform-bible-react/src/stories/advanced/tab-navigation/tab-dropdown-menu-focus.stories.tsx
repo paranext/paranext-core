@@ -78,22 +78,20 @@ export const KeyboardCloseLeavesTheTriggerUnmarked: Story = {
 };
 
 /**
- * Host documents draw focus through `outline` as well as the ring and the border. The scripture
- * editor's web view is one: `_editor-overrides.scss` gives every `:focus-visible` element a 2px
- * outline. Its colour is `transparent`, which looks harmless — but `Button` animates every
- * property, so the outline fades from the app-wide `outline-ring/50` toward transparent and paints
- * a visible dark line on the way. Suppression therefore has to remove the outline _style_, not
- * trust its colour.
+ * A host document's own stylesheet can draw focus through `outline` as well as the ring and the
+ * border. This stands in for one that gives every `:focus-visible` element a 2px outline. Its
+ * colour is `transparent`, which looks harmless — but `Button` animates every property, so the
+ * outline fades from the app-wide `outline-ring/50` toward transparent and paints a visible dark
+ * line on the way. Suppression therefore has to remove the outline _style_, not trust its colour.
  *
  * Runs the rule against the trigger for real rather than asserting on the class string, so it fails
  * if the suppression stops covering outlines however that happens.
  */
-const EDITOR_FOCUS_OUTLINE =
-  ':focus-visible:not(.editor-input) { outline: 2px solid transparent; }';
+const HOST_FOCUS_OUTLINE = ':focus-visible { outline: 2px solid transparent; }';
 
 async function withHostFocusOutline(run: () => Promise<void>) {
   const style = document.createElement('style');
-  style.textContent = EDITOR_FOCUS_OUTLINE;
+  style.textContent = HOST_FOCUS_OUTLINE;
   document.head.appendChild(style);
   try {
     await run();

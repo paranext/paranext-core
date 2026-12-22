@@ -895,6 +895,9 @@ export function ModelTextPanel({
   // `tw:min-w-0` unlocks the shrink that `tw:overflow-hidden` then bounds.
   const modelTextHeaderClassName =
     'tw:flex tw:h-[42px] tw:min-w-0 tw:shrink-0 tw:items-center tw:overflow-hidden tw:border-b tw:border-border tw:px-3 tw:text-sm tw:font-semibold';
+  // The header as a plain label draws the same focus ring as the button header, inside the row so the
+  // panel edge can't clip it. `outline-hidden` keeps an outline in forced colors, which drop rings.
+  const plainHeaderClassName = `${modelTextHeaderClassName} tw:focus-visible:outline-hidden tw:focus-visible:ring-3 tw:focus-visible:ring-inset tw:focus-visible:ring-ring/50`;
 
   // The header's text. `dir="auto"`: the label is a joined short/full name in one text node, so it
   // carries its own direction rather than the panel's. The ellipsis lives here rather than on the
@@ -971,7 +974,7 @@ export function ModelTextPanel({
                 // label is focusable to reach its tooltip. Matches the tooltip-trigger pattern in
                 // platform-scripture-editor.web-view.tsx's structure-protection wrapper.
                 // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-                <div tabIndex={0} aria-label={modelTextLabel} className={modelTextHeaderClassName}>
+                <div tabIndex={0} aria-label={modelTextLabel} className={plainHeaderClassName}>
                   {modelTextHeaderLabel}
                 </div>
               )}

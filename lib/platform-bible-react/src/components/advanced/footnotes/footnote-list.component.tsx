@@ -391,9 +391,7 @@ export function FootnoteList({
                   // The focus ring is drawn INSIDE the row. The list is its own scroll container,
                   // and a scroll container clips whatever a child paints past its edges: a ring
                   // drawn outside the row loses its sides to the list's left and right edges, and
-                  // its top or bottom whenever the row is scrolled flush with one. `ring-inset`
-                  // also holds under a host's own `:focus-visible` ring rule, which sets the
-                  // ring's width and color but leaves `--tw-ring-inset` to this class.
+                  // its top or bottom whenever the row is scrolled flush with one.
                   'tw:focus-visible:ring-2 tw:focus-visible:ring-inset tw:focus-visible:ring-ring',
                   'tw:grid tw:grid-flow-col tw:grid-cols-subgrid',
                   'tw:col-span-2',
