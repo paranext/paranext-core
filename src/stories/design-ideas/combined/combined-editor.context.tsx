@@ -33,6 +33,7 @@ import {
 import { sonner } from 'platform-bible-react';
 import type { Localized, MenuItemContainingCommand } from 'platform-bible-utils';
 import { COMBINED_BOOK, COMBINED_CHAPTER, DRAFT_GENESIS_1 } from './combined-text.data';
+import { CARD_SELECTION_CLASS_NAME } from './combined-selection';
 
 /** The bets the combined design brings together. */
 export type BetId =
@@ -1009,8 +1010,8 @@ export function cardSelectionClassName(
 ): string {
   if (selection === 'active')
     return shape === 'row'
-      ? 'tw:relative tw:bg-primary/10 tw:hover:bg-primary/10! tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
-      : 'tw:bg-primary/10 tw:hover:bg-primary/10!';
+      ? `tw:relative ${CARD_SELECTION_CLASS_NAME} tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary`
+      : CARD_SELECTION_CLASS_NAME;
   if (selection === 'last') return 'tw:bg-muted';
   return '';
 }

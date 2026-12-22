@@ -75,6 +75,7 @@ import {
   type VersePart,
 } from './find-search';
 import { HIGHLIGHT_MARK_CLASS_NAME } from '../combined-highlight-mark';
+import { TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 type FindMode = 'find' | 'replace';
 
@@ -708,8 +709,7 @@ function ConfirmReplaceAllDialog({
   );
 }
 
-const TOGGLE_ITEM_CLASS_NAME =
-  'tw:h-7 tw:px-3 tw:data-[state=on]:bg-primary/20 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted';
+const TOGGLE_ITEM_CLASS_NAME = `tw:h-7 tw:px-3 ${TOGGLE_SELECTION_CLASS_NAME} tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted`;
 
 /**
  * A search's results as a highlight's matches: one per verse a result covers, so a result that runs

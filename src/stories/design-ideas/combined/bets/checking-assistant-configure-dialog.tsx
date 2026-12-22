@@ -37,6 +37,7 @@ import {
   waitingChecks,
   withChange,
 } from './checking-assistant-store';
+import { ITEM_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   title: 'Configure Basic Checks',
@@ -172,7 +173,7 @@ function IssuesSection({ store, state }: { store: CheckingStore; state: Checking
                   key={option.id}
                   variant="outline"
                   aria-pressed={chosen === option.id}
-                  className={`tw:h-auto tw:flex-col tw:items-start tw:py-1.5 ${chosen === option.id ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
+                  className={`tw:h-auto tw:flex-col tw:items-start tw:py-1.5 ${chosen === option.id ? ITEM_SELECTION_CLASS_NAME : ''}`}
                   onClick={() =>
                     store.update((current) => ({
                       ...current,

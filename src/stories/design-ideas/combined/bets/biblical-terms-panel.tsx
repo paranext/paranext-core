@@ -114,6 +114,7 @@ import type { UnifiedItem } from '../../home-unified.component';
 import { UnifiedProjectPicker } from '../../unified-project-picker.component';
 import { BiblicalTermsFullScreen } from './biblical-terms-full-screen';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
+import { CARD_SELECTION_CLASS_NAME } from '../combined-selection';
 
 /** From this width (of the tab's own content) the terms show as a table. */
 const WIDE_AT_PX = 560;
@@ -383,8 +384,7 @@ const CURSOR_RING =
  * The selected table row: the row's tint, and a primary bar on each side drawn as an inset shadow
  * of its first and last cells. A table row takes no pseudo-element bar without its cells moving.
  */
-const SELECTED_TABLE_ROW_CLASS_NAME =
-  'tw:bg-primary/10 tw:hover:bg-primary/10! tw:[&>td:first-child]:shadow-[inset_3px_0_0_var(--primary)] tw:[&>td:last-child]:shadow-[inset_-3px_0_0_var(--primary)] tw:rtl:[&>td:first-child]:shadow-[inset_-3px_0_0_var(--primary)] tw:rtl:[&>td:last-child]:shadow-[inset_3px_0_0_var(--primary)]';
+const SELECTED_TABLE_ROW_CLASS_NAME = `${CARD_SELECTION_CLASS_NAME} tw:[&>td:first-child]:shadow-[inset_3px_0_0_var(--primary)] tw:[&>td:last-child]:shadow-[inset_-3px_0_0_var(--primary)] tw:rtl:[&>td:first-child]:shadow-[inset_-3px_0_0_var(--primary)] tw:rtl:[&>td:last-child]:shadow-[inset_3px_0_0_var(--primary)]`;
 
 /** What the editor bar's Comments and Edit do: the tab's own, kept current on every render. */
 type TermActionHandlers = {

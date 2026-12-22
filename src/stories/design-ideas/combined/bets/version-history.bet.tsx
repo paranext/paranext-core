@@ -67,6 +67,7 @@ import {
   type WhenFilter,
   type WhoFilter,
 } from './version-history-store';
+import { CARD_SELECTION_CLASS_NAME, TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const TAB_ID = VERSION_HISTORY_TAB_ID;
 const READ_ONLY_TOAST_ID = 'combined-version-history-read-only';
@@ -275,7 +276,7 @@ function VersionRow({
       data-version-id={version.id}
       className={`tw:flex tw:min-h-8 tw:cursor-pointer tw:items-start tw:border-b tw:py-1.5 tw:pe-3 tw:text-sm tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:ring-inset ${
         shown === 'active'
-          ? 'tw:border-s-[3px] tw:border-s-primary tw:bg-primary/10 tw:ps-[9px]'
+          ? `tw:border-s-[3px] tw:border-s-primary ${CARD_SELECTION_CLASS_NAME} tw:ps-[9px]`
           : `tw:ps-3 ${shown ? cardSelectionClassName(shown) : 'tw:hover:bg-muted/50'}`
       }`}
       onClick={onToggle}
@@ -516,14 +517,14 @@ function VersionHistoryPanel() {
             <ToggleGroupItem
               value="chapter"
               title={STRINGS.scopeChapter(bookNameOf(history.book), location.chapter)}
-              className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              className={`tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
             >
               {STRINGS.chapterToggle}
             </ToggleGroupItem>
             <ToggleGroupItem
               value="book"
               title={STRINGS.allOfBook(bookNameOf(history.book))}
-              className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              className={`tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
             >
               {STRINGS.bookToggle}
             </ToggleGroupItem>

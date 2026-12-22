@@ -40,6 +40,7 @@ import {
   withoutKey,
 } from './checking-assistant-store';
 import { BarLabelled, BarStepButton, BarTitleButton } from '../combined-project-text.component';
+import { ITEM_SELECTION_CLASS_NAME } from '../combined-selection';
 
 /** The Checking Assistant tab's id, which the Comments tab's Back button returns to. */
 export const CHECKING_ASSISTANT_TAB_ID = 'combined-checking-assistant-tab';
@@ -397,7 +398,7 @@ export function CheckingQuestionCard({
               size="sm"
               variant="outline"
               aria-pressed={answer === value}
-              className={answer === value ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}
+              className={answer === value ? ITEM_SELECTION_CLASS_NAME : ''}
               onClick={() => setAnswer(value)}
             >
               {label}
@@ -472,9 +473,7 @@ export function CheckingQuestionCard({
                 size="sm"
                 variant="outline"
                 aria-pressed={!!state.onlyHere[result.id]}
-                className={
-                  state.onlyHere[result.id] ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''
-                }
+                className={state.onlyHere[result.id] ? ITEM_SELECTION_CLASS_NAME : ''}
                 onClick={() =>
                   store.update((current) => ({
                     ...current,

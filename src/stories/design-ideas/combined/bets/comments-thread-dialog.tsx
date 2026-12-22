@@ -76,6 +76,7 @@ import {
   useDiffOptions,
   WARNING_BORDER,
 } from './comments-thread';
+import { ITEM_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   title: (chapter: number, verse: number) => `Comment - ${PROJECT} ${refLabel(chapter, verse)}`,
@@ -127,7 +128,7 @@ function ToolButton({
           <Button
             variant="ghost"
             size="icon"
-            className={`tw:size-8 ${isPressed ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
+            className={`tw:size-8 ${isPressed ? ITEM_SELECTION_CLASS_NAME : ''}`}
             aria-label={label}
             aria-pressed={isPressed}
             disabled={!!reason}

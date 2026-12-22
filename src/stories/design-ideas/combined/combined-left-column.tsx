@@ -65,6 +65,7 @@ import {
   type Shown,
   useSourceViewOptions,
 } from './bets/exegetical-source-text.component';
+import { TOGGLE_SELECTION_CLASS_NAME } from './combined-selection';
 
 const STRINGS = {
   texts: 'Texts',
@@ -353,8 +354,7 @@ function Setting({
   );
 }
 
-const TOGGLE_ITEM_CLASS =
-  'tw:flex-1 tw:gap-1 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=on]:bg-primary/20';
+const TOGGLE_ITEM_CLASS = `tw:flex-1 tw:gap-1 tw:text-xs tw:data-[state=off]:bg-background ${TOGGLE_SELECTION_CLASS_NAME}`;
 
 /**
  * The left column's set-up, as Texts and the Team layout dialog offer it. The column shows each

@@ -20,9 +20,9 @@
  *   10.71:1 on cards, 5.51:1 on the olive). Accent is the lime at 25% on the dark background with
  *   pale lime text (8.73:1); the ring is the lime.
  *
- * Selections are primary at 20% in light, as in the other themes (the pale lime shows faintly on
- * white, 1.11:1, with text on it 17.72:1), and at the dark tint every theme uses in dark
- * (`combined-selection-tint.ts`).
+ * Selections are primary at the shares every theme uses (`combined-selection.ts`). In light the
+ * lime shows faintly on white (1.11:1 for a selected item, 1.16:1 for a selected card); in dark it
+ * stands out more (1.51:1 and 2.02:1 against the background).
  */
 
 /** The class on `<html>` while the theme is chosen; must match `picker.js`. */

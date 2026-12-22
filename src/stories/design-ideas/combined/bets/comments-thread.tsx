@@ -102,6 +102,7 @@ import {
   wordDiff,
 } from './comments-data';
 import { type ReplyDraft, useCommentsLive } from './comments-live.store';
+import { CARD_SELECTION_CLASS_NAME, ITEM_SELECTION_CLASS_NAME } from '../combined-selection';
 
 /**
  * Gives a disabled control its reason as a tooltip: a disabled button gets no pointer events, so a
@@ -845,7 +846,7 @@ export function DiffOptions() {
           <Button
             variant="outline"
             size="icon"
-            className={`tw:size-8 tw:rounded-e-none ${isChangesShown ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
+            className={`tw:size-8 tw:rounded-e-none ${isChangesShown ? ITEM_SELECTION_CLASS_NAME : ''}`}
             aria-label={STRINGS.showChanges(isChangesShown)}
             aria-pressed={isChangesShown}
             onClick={() => setDiffOptions({ isChangesShown: !isChangesShown })}
@@ -986,7 +987,9 @@ function ConflictChoosing({
         key={choice}
         htmlFor={id}
         className={`tw:block tw:min-w-0 tw:cursor-pointer tw:space-y-1 tw:rounded-lg tw:border tw:p-2.5 tw:font-normal ${
-          picked === choice ? 'tw:border-primary tw:bg-primary/5' : 'tw:hover:bg-muted/40'
+          picked === choice
+            ? `tw:border-primary ${CARD_SELECTION_CLASS_NAME}`
+            : 'tw:hover:bg-muted/40'
         } ${choice === 'Combine' ? 'tw:@md:col-span-2' : ''}`}
       >
         <span className="tw:flex tw:items-center tw:gap-2">

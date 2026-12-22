@@ -27,7 +27,6 @@ import {
 import { useFullAppDialogArea } from './combined-full-app-dialog';
 import { useCombinedThemeMock } from './combined-theme';
 import { LOGO_THEME_CSS } from './combined-logo-theme';
-import { DARK_SELECTION_CSS } from './combined-selection-tint';
 import { CAPPUCCINO_THEME_CSS } from './combined-cappuccino-theme';
 import { PANEL_COLOURS_CSS, PANEL_COLOURS_OPTION, usePanelColours } from './combined-panel-colours';
 import type { CombinedBet } from './combined-bet.model';
@@ -639,7 +638,6 @@ export function WithCombinedDesignStrip({
             <style>{PANEL_COLOURS_CSS}</style>
             <style>{LOGO_THEME_CSS}</style>
             <style>{CAPPUCCINO_THEME_CSS}</style>
-            <style>{DARK_SELECTION_CSS}</style>
             <style>{SEARCH_INPUT_FOCUS_CSS}</style>
             {children}
           </div>

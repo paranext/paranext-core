@@ -39,6 +39,7 @@ import {
   SourceViewItems,
   useSourceViewOptions,
 } from './exegetical-source-text.component';
+import { TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   show: 'Show',
@@ -183,7 +184,7 @@ function ReferenceTextItems({
                   value={value}
                   aria-label={label}
                   disabled={!!disabledReason}
-                  className={`tw:w-full ${joinedItemClasses(index, REFERENCE_LAYOUT_BUTTONS.length)} tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20`}
+                  className={`tw:w-full ${joinedItemClasses(index, REFERENCE_LAYOUT_BUTTONS.length)} tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
                 >
                   <Icon className="tw:size-4" />
                 </ToggleGroupItem>

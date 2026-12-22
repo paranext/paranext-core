@@ -40,6 +40,7 @@ import {
   useExegeticalState,
   useWordScript,
 } from './exegetical-store';
+import { CARD_SELECTION_CLASS_NAME, TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   occurrences: 'Occurrences',
@@ -265,7 +266,7 @@ function LiveRow({
         // A click on the selected occurrence clears the selection; the list stays open.
         onClick={() => selectHighlightMatch(isSelected ? undefined : index)}
         className={`tw:flex tw:w-full tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 tw:text-start ${
-          isSelected ? 'tw:bg-primary/10' : 'tw:hover:bg-muted/50'
+          isSelected ? CARD_SELECTION_CLASS_NAME : 'tw:hover:bg-muted/50'
         }`}
       >
         {leading}
@@ -593,14 +594,14 @@ export function ChapterScopeToggle({
       }}
     >
       <ToggleGroupItem
-        className="tw:h-7 tw:px-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        className={`tw:h-7 tw:px-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
         value="chapter"
       >
         {/* The compact reference ("GEN 1"), so the panel's header keeps to one line. */}
         {`${chapter.book} ${chapter.chapter}`}
       </ToggleGroupItem>
       <ToggleGroupItem
-        className="tw:h-7 tw:px-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        className={`tw:h-7 tw:px-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
         value="all"
         aria-label={STRINGS.allScope}
         title={STRINGS.allScope}

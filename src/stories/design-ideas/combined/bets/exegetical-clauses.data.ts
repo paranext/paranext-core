@@ -42,7 +42,8 @@ const roleKeys = Object.keys(ROLES).filter((key): key is RoleKey => key in ROLES
 
 /**
  * The role colours and lines, for elements inside `.slt-roles` with a `data-role`, plus the word
- * highlights: `data-hot` while it or its counterpart is hovered, `data-picked` once clicked.
+ * highlight `data-hot` while it or its counterpart is hovered. A word picked by a click
+ * (`data-picked`) has the item selection instead (`combined-selection.ts`).
  */
 export const ROLE_CSS = [
   `.slt-roles { ${roleKeys.map((key) => `--r-${key}:${ROLE_COLORS[key].light};`).join(' ')} }`,
@@ -53,8 +54,7 @@ export const ROLE_CSS = [
   ),
   '.slt-word { cursor: pointer; border-radius: 3px; padding: 0 1px; }',
   '.slt-word:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }',
-  '.slt-word[data-hot] { background: color-mix(in oklab, var(--primary) 16%, transparent); }',
-  '.slt-word[data-picked] { background: color-mix(in oklab, var(--primary) 28%, transparent); }',
+  '.slt-word[data-hot]:not([data-picked]) { background: color-mix(in oklab, var(--primary) 16%, transparent); }',
 ].join('\n');
 
 /** One clause: how many of the verse's Hebrew words it takes, and its English. */

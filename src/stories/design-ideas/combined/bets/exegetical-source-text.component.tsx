@@ -52,6 +52,7 @@ import {
 } from './exegetical-hebrew.data';
 import { selectWord, useExegeticalState, useFollowEditorVerse } from './exegetical-store';
 import { useCombinedEditor } from '../combined-editor.context';
+import { ITEM_SELECTION_CLASS_NAME, TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   show: 'Show',
@@ -247,7 +248,7 @@ function Word({ verse, index, role, isHot, isPicked, onHover, children }: WordPr
     <span
       role="button"
       tabIndex={0}
-      className="slt-word"
+      className={`slt-word ${isPicked ? ITEM_SELECTION_CLASS_NAME : ''}`}
       data-role={role}
       data-hot={isHot || undefined}
       data-picked={isPicked || undefined}
@@ -587,13 +588,13 @@ export function SourceViewItems({
             >
               <ToggleGroupItem
                 value="sideBySide"
-                className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+                className={`tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               >
                 {STRINGS.sideBySide}
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="inline"
-                className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+                className={`tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               >
                 {STRINGS.inline}
               </ToggleGroupItem>
@@ -698,7 +699,7 @@ export function ExegeticalSourceTextPanel({
             }}
           >
             <ToggleGroupItem
-              className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              className={`tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               value="source"
               disabled={isShowChoiceDisabled('source')}
               aria-label={STRINGS.sourceLabel}
@@ -706,7 +707,7 @@ export function ExegeticalSourceTextPanel({
               {STRINGS.source}
             </ToggleGroupItem>
             <ToggleGroupItem
-              className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              className={`tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               value="both"
               disabled={isShowChoiceDisabled('both')}
               aria-label={STRINGS.bothLabel}
@@ -714,7 +715,7 @@ export function ExegeticalSourceTextPanel({
               {STRINGS.both}
             </ToggleGroupItem>
             <ToggleGroupItem
-              className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              className={`tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               value="english"
               disabled={isShowChoiceDisabled('english')}
               aria-label={STRINGS.englishLabel(englishLabel)}

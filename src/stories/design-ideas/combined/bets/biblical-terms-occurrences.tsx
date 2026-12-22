@@ -48,6 +48,7 @@ import {
   useTermsStore,
 } from './biblical-terms-data';
 import { chapterName } from './exegetical-chapters';
+import { CARD_SELECTION_CLASS_NAME, TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   occurrences: 'Occurrences',
@@ -253,13 +254,13 @@ export function OccurrenceFilterToggle({
     >
       <ToggleGroupItem
         value="all"
-        className="tw:h-7 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        className={`tw:h-7 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
       >
         {STRINGS.filterAll}
       </ToggleGroupItem>
       <ToggleGroupItem
         value="missing"
-        className="tw:h-7 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        className={`tw:h-7 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
       >
         {STRINGS.filterMissing}
       </ToggleGroupItem>
@@ -681,7 +682,7 @@ export function BiblicalTermOccurrences({
                         title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
                         className={`tw:flex tw:cursor-pointer tw:rounded-lg tw:px-3 ${isReferenceBeside ? 'tw:items-start tw:gap-3 tw:py-0.5' : 'tw:flex-col tw:gap-0.5 tw:py-2'} ${
                           isCurrent
-                            ? 'tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset'
+                            ? `${CARD_SELECTION_CLASS_NAME} tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset`
                             : 'tw:hover:bg-muted/50'
                         }`}
                       >

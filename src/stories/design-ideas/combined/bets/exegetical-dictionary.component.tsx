@@ -91,6 +91,7 @@ import {
   useWordScript,
   WORD_SCRIPTS,
 } from './exegetical-store';
+import { ITEM_SELECTION_CLASS_NAME, TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   wordsInVerse: (reference: string) => `Words in ${reference}`,
@@ -223,7 +224,7 @@ function DictionaryViewOptionsMenu() {
               <ToggleGroupItem
                 key={id}
                 value={id}
-                className="tw:px-3 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+                className={`tw:px-3 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               >
                 {label}
               </ToggleGroupItem>
@@ -392,7 +393,7 @@ function VerseWords({
                 size="sm"
                 title={`${script === 'transliteration' ? LEXICON[lemmaId].lemma : LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
                 aria-pressed={lemmaId === selectedLemmaId}
-                className={`tw:h-auto tw:min-h-7 tw:shrink-0 tw:gap-1.5 tw:px-2 tw:py-0.5 ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
+                className={`tw:h-auto tw:min-h-7 tw:shrink-0 tw:gap-1.5 tw:px-2 tw:py-0.5 ${lemmaId === selectedLemmaId ? ITEM_SELECTION_CLASS_NAME : ''}`}
                 onClick={() => selectWord({ ...shownVerse, index })}
               >
                 {script !== 'transliteration' && (

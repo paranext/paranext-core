@@ -31,6 +31,7 @@ import {
   setDiffViewOptions,
   useDiffViewOptions,
 } from '../combined-diff-style';
+import { TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   viewOptions: 'View options',
@@ -93,7 +94,7 @@ export function FindViewOptionsMenu() {
               <ToggleGroupItem
                 key={id}
                 value={id}
-                className="tw:h-auto tw:flex-1 tw:flex-col tw:gap-1 tw:py-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+                className={`tw:h-auto tw:flex-1 tw:flex-col tw:gap-1 tw:py-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
               >
                 <Icon className="tw:size-4" />
                 <span className="tw:text-xs">{label}</span>

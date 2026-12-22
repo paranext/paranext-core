@@ -66,6 +66,7 @@ import {
   useCheckingSelection,
 } from './checking-assistant-question-card';
 import { HIGHLIGHT_MARK_CLASS_NAME } from '../combined-highlight-mark';
+import { CARD_SELECTION_CLASS_NAME } from '../combined-selection';
 
 const STRINGS = {
   tabTitle: 'Checking Assistant',
@@ -355,7 +356,7 @@ function Tile({
       aria-pressed={isPressed}
       title={title}
       onClick={onClick}
-      className={`tw:flex tw:flex-1 tw:items-baseline tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:px-2.5 tw:py-1.5 tw:text-start ${isMeaning ? 'tw:border-s-violet-500' : 'tw:border-s-sky-500'} ${isPressed ? 'tw:bg-primary/10' : 'tw:hover:bg-muted/50'}`}
+      className={`tw:flex tw:flex-1 tw:items-baseline tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:px-2.5 tw:py-1.5 tw:text-start ${isMeaning ? 'tw:border-s-violet-500' : 'tw:border-s-sky-500'} ${isPressed ? CARD_SELECTION_CLASS_NAME : 'tw:hover:bg-muted/50'}`}
     >
       <span className="tw:text-lg tw:font-semibold tw:tabular-nums">{countText ?? count}</span>
       <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground">
