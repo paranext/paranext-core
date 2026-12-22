@@ -138,6 +138,7 @@ import {
   type ReplyDraft,
   type ReplyOutcome,
 } from './comments-live.store';
+import { markProjectChanged } from '../combined-project-changes';
 
 const STRINGS = {
   expand: 'Expand Comments',
@@ -894,6 +895,7 @@ function CommentsController() {
       ],
     };
     setThreads((current) => [...current, thread]);
+    markProjectChanged();
     setLastTagId(request.tagId);
     return thread;
   };
@@ -937,6 +939,18 @@ function CommentsController() {
   };
 
   const saveReply = (threadId: string, request: CommentRequestToSave) => {
+    const replied = threads.find((thread) => thread.id === threadId);
+    // Only marking the thread read leaves the project as it was.
+    if (
+      replied &&
+      (request.text ||
+        request.assign !== replied.assignedUser ||
+        request.tagId !== replied.tagId ||
+        request.resolve ||
+        (request.isUnresolved && replied.status === 'Resolved') ||
+        request.reattach)
+    )
+      markProjectChanged();
     setThreads((current) =>
       current.map((thread) => {
         if (thread.id !== threadId) return thread;
@@ -1014,6 +1028,7 @@ function CommentsController() {
   const saveChoice = (threadId: string, choice: ConflictChoice) => {
     const thread = threads.find((candidate) => candidate.id === threadId);
     if (!thread?.conflict || conflictState(thread, verses) !== 'open') return;
+    markProjectChanged();
     const date = nowIso();
     const comment: ThreadComment = {
       id: newId('c'),
@@ -1049,6 +1064,7 @@ function CommentsController() {
     const thread = threads.find((candidate) => candidate.id === threadId);
     const conflict = thread?.conflict;
     if (!thread || !conflict?.decision || conflictState(thread, verses) !== 'decided') return;
+    markProjectChanged();
     if (conflict.decision.choice !== 'A') setVerseText(thread.verse, conflict.a);
     const date = nowIso();
     const comments = cancelStatusChange(thread, 'Todo', date) ?? [
@@ -1079,6 +1095,7 @@ function CommentsController() {
   };
   const saveEdit = () => {
     if (!edit || !edit.text.trim()) return;
+    markProjectChanged();
     const isFormatted = !!edit.rich?.some((run) => run.isBold || run.isItalic);
     setThreads((current) =>
       current.map((thread) =>
@@ -1109,6 +1126,7 @@ function CommentsController() {
     const thread = threads.find((candidate) => candidate.id === threadId);
     const comment = thread?.comments.find((candidate) => candidate.id === commentId);
     if (!thread || !comment || comment.user !== ME) return;
+    markProjectChanged();
     if (edit?.commentId === commentId) setEdit(undefined);
     if (thread.comments.length === 1) {
       setThreads((current) => current.filter((candidate) => candidate.id !== threadId));

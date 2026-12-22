@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { getLocalizedStrings } from '../../../../.storybook/localization.utils';
 import { getEditorViewOptions } from '../../../../extensions/src/platform-scripture-editor/src/editor-view-options.util';
 import { selectedTextPlace } from './combined-chapter-editing';
+import { markProjectChanged } from './combined-project-changes';
 import { type TextDecoration, useCombinedEditor } from './combined-editor.context';
 
 /** The ☰ menu's Insert entries the sketch's project text runs. */
@@ -254,6 +255,7 @@ export function FootnoteEditorPopover() {
       );
     else if (isNew) next = next.filter((candidate) => candidate.id !== footnote.id);
     setState({ footnotes: next, editing: undefined });
+    if (saved) markProjectChanged();
   };
   return (
     <Popover open>

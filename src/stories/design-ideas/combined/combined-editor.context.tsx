@@ -33,6 +33,7 @@ import {
 import { sonner } from 'platform-bible-react';
 import type { Localized, MenuItemContainingCommand } from 'platform-bible-utils';
 import { COMBINED_BOOK, COMBINED_CHAPTER, DRAFT_GENESIS_1 } from './combined-text.data';
+import { markProjectChanged } from './combined-project-changes';
 import { CARD_SELECTION_CLASS_NAME } from './combined-selection';
 
 /** The bets the combined design brings together. */
@@ -863,11 +864,10 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       }),
     [],
   );
-  const setVerseText = useCallback(
-    (verse: number, text: string) =>
-      setVerses((current) => current.map((old, index) => (index === verse - 1 ? text : old))),
-    [],
-  );
+  const setVerseText = useCallback((verse: number, text: string) => {
+    setVerses((current) => current.map((old, index) => (index === verse - 1 ? text : old)));
+    markProjectChanged();
+  }, []);
 
   const [highlightPanelSlot, setSlot] = useState<HTMLElement | undefined>(undefined);
   // A ref callback, which React calls with null when the element unmounts.

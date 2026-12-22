@@ -6,6 +6,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { setOtherDraftVerse, useOtherDraftVerses } from '../combined-chapter-editing';
 import { useCombinedEditor } from '../combined-editor.context';
+import { markProjectChanged } from '../combined-project-changes';
 import { otherDraftedChapter } from '../combined-text.data';
 import {
   ALL_RESULTS,
@@ -81,14 +82,25 @@ export type CheckingStore = {
   subscribe: (listener: () => void) => () => void;
 };
 
+/** The parts of the checking state kept in the project; the rest is how the list is shown. */
+const PROJECT_DATA_KEYS = [
+  'answers',
+  'onlyHere',
+  'allowed',
+  'enabledChecks',
+  'setupAnswers',
+] as const satisfies readonly (keyof CheckingState)[];
+
 export function createCheckingStore(): CheckingStore {
   let state = INITIAL_STATE;
   const listeners = new Set<() => void>();
   return {
     get: () => state,
     update: (change) => {
+      const before = state;
       state = change(state);
       listeners.forEach((listener) => listener());
+      if (PROJECT_DATA_KEYS.some((key) => state[key] !== before[key])) markProjectChanged();
     },
     subscribe: (listener) => {
       listeners.add(listener);

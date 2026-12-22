@@ -14,6 +14,7 @@ import {
   textAt,
   versionIdOf,
 } from './version-history-data';
+import { markProjectChanged } from '../combined-project-changes';
 import { setHistoryState, useHistoryState } from './version-history-store';
 
 /**
@@ -45,6 +46,8 @@ export function useSaveProjectText() {
             ? setVerseText(ref.verse, textAt(chapters, ref))
             : setOtherDraftVerse(book, 1, ref.verse, textAt(chapters, ref)),
         );
+      // A version saved or restored changes the project even where chapter 1's verses stay the same.
+      markProjectChanged();
       let id = '';
       setHistoryState((state) => {
         id = versionIdOf(state.book, state.versions.length + 1);

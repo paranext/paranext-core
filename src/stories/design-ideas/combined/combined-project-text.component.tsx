@@ -80,6 +80,7 @@ import {
   highlightInChapter,
   useCombinedEditor,
 } from './combined-editor.context';
+import { markProjectChanged } from './combined-project-changes';
 
 const STRINGS = {
   previousMatch: 'Previous occurrence',
@@ -612,8 +613,10 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // The chapters assigned to the current user take an insertion point; the others are read-only.
   const isEditable = canEditChapter(role, location.book, location.chapter);
   const commitVerse = (verse: number, text: string) => {
-    if (otherDraft) setOtherDraftVerse(location.book, location.chapter, verse, text);
-    else if (text !== verses[verse - 1]) setVerseText(verse, text);
+    if (otherDraft) {
+      if (text !== otherDraftVerses?.[verse - 1])
+        setOtherDraftVerse(location.book, location.chapter, verse, text);
+    } else if (text !== verses[verse - 1]) setVerseText(verse, text);
   };
   const headingText = useHeadingTexts();
   const paragraphs = otherDraft?.paragraphs ?? DRAFT_GENESIS_1_PARAGRAPHS;
@@ -1204,12 +1207,17 @@ function useParagraphStyles(): ParagraphStyles {
   return useMemo(
     () => ({
       paragraphMarkers,
-      setParagraphMarker: (index, marker) =>
+      setParagraphMarker: (index, marker) => {
         setParagraphMarkers((markers) =>
           markers.map((current, at) => (at === index ? marker : current)),
-        ),
+        );
+        markProjectChanged();
+      },
       characterMarker,
-      setCharacterMarker,
+      setCharacterMarker: (marker) => {
+        setCharacterMarker(marker);
+        markProjectChanged();
+      },
     }),
     [paragraphMarkers, characterMarker],
   );

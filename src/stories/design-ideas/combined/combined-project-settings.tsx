@@ -42,6 +42,7 @@ import type { CombinedBet } from './combined-bet.model';
 import { useRole } from './combined-design-options';
 import { useCombinedEditor } from './combined-editor.context';
 import { getItemBookIds } from './combined-project-books';
+import { markProjectChanged } from './combined-project-changes';
 
 /**
  * The core's project settings. The renderer webpack config drops any request naming an
@@ -155,6 +156,7 @@ function setValue(projectId: string, key: string, value: ProjectSettingValues) {
     [projectId]: { ...changedValues[projectId], [key]: value },
   };
   listeners.forEach((listener) => listener());
+  markProjectChanged();
 }
 
 /** The Settings tab limited to the open project (`SettingsTab`'s `projectIdToLimitSettings`). */

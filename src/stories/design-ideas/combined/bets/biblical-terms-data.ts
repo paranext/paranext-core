@@ -13,6 +13,7 @@ import {
   requestComments,
   threadsOnVerse,
 } from '../combined-comments.store';
+import { markProjectChanged } from '../combined-project-changes';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   EXODUS_1_TERMS,
@@ -438,6 +439,7 @@ function change(next: TermsState) {
   redoStack = [];
   state = next;
   publish();
+  markProjectChanged();
 }
 
 export const termsStore = {
@@ -524,6 +526,7 @@ export const termsStore = {
     redoStack = [...redoStack, state];
     state = previous;
     publish();
+    markProjectChanged();
   },
   redo() {
     const next = redoStack.at(-1);
@@ -532,6 +535,7 @@ export const termsStore = {
     undoStack = [...undoStack, state];
     state = next;
     publish();
+    markProjectChanged();
   },
   setPendingRendering(text: string) {
     if (text === pendingRendering) return;

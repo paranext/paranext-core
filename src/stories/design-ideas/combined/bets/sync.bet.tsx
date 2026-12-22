@@ -31,6 +31,7 @@ import {
   useOfferedDesignOption,
 } from '../combined-design-options';
 import { useCombinedEditor } from '../combined-editor.context';
+import { onProjectChanged } from '../combined-project-changes';
 import { COMBINED_PROJECT_SHORT_NAME } from '../combined-text.data';
 
 const PROJECT = COMBINED_PROJECT_SHORT_NAME;
@@ -91,6 +92,18 @@ const DIRECTION_OF: Partial<Record<LocalSituation, SyncDirection>> = {
   toSend: 'send',
   paused: 'send',
   toReceive: 'receive',
+};
+
+/**
+ * Where a change to the project takes the status: a project in sync then has changes to send, and
+ * one with changes to receive has both. The others already have changes to send, or keep showing
+ * what they show (offline, waiting, not shared); a sync running, a conflict or a failure leave
+ * changes to send once they are over.
+ */
+const AFTER_CHANGE: Partial<Record<LocalSituation, LocalSituation>> = {
+  inSync: 'toSend',
+  received: 'toSend',
+  toReceive: 'toSendAndReceive',
 };
 
 /** What a popover's buttons do. */
@@ -689,11 +702,33 @@ function SyncStatus() {
     runRef.current = undefined;
   }, [situation]);
   useEffect(() => () => clearTimeout(runRef.current?.timer), []);
+  // A change made while the status cannot show it (a sync running, a conflict or a failure shown),
+  // for the status to show once that is over.
+  const hasUnshownChangeRef = useRef(false);
+  const latestRef = useRef({ situation, setSituation });
+  latestRef.current = { situation, setSituation };
+  useEffect(
+    () =>
+      onProjectChanged(() => {
+        const { situation: now, setSituation: show } = latestRef.current;
+        const next = AFTER_CHANGE[now];
+        if (next) show(next);
+        else if (now === 'syncing' || LOCAL_SITUATIONS[now].isSticky)
+          hasUnshownChangeRef.current = true;
+      }),
+    [],
+  );
+  /** `next`, or where an unshown change takes it, which it then shows. */
+  const withUnshownChange = (next: LocalSituation): LocalSituation => {
+    if (!hasUnshownChangeRef.current) return next;
+    hasUnshownChangeRef.current = false;
+    return AFTER_CHANGE[next] ?? next;
+  };
 
   const close = () => {
     setIsOpen(false);
     // Opening a conflict or a failure is what clears it: its outcome has been seen.
-    if (LOCAL_SITUATIONS[situation].isSticky) setSituation('inSync');
+    if (LOCAL_SITUATIONS[situation].isSticky) setSituation(withUnshownChange('inSync'));
   };
   const actions: Actions = {
     syncNow: () => {
@@ -701,7 +736,8 @@ function SyncStatus() {
       setDirection(DIRECTION_OF[situation] ?? 'both');
       const timer = setTimeout(() => {
         runRef.current = undefined;
-        setSituation(willReceive ? 'received' : 'inSync');
+        // Changes made during the sync are left to send.
+        latestRef.current.setSituation(withUnshownChange(willReceive ? 'received' : 'inSync'));
       }, SYNC_MS);
       runRef.current = { from: situation, timer };
       setSituation('syncing');
@@ -711,7 +747,7 @@ function SyncStatus() {
       clearTimeout(runRef.current?.timer);
       runRef.current = undefined;
       // A wait for the server cancelled leaves the changes unsent.
-      setSituation(situation === 'serverBusy' ? 'toSend' : from);
+      setSituation(withUnshownChange(situation === 'serverBusy' ? 'toSend' : from));
       setIsOpen(false);
     },
     close,

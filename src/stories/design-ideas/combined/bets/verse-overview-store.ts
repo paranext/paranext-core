@@ -5,6 +5,7 @@
  * trees, so they read this module store rather than any one component's state.
  */
 import { useSyncExternalStore } from 'react';
+import { markProjectChanged } from '../combined-project-changes';
 import { createCheckingStore } from './checking-assistant-store';
 import { PLAN_STAGES, type PlanStage, startStageIndex } from './verse-overview-plan.data';
 
@@ -101,6 +102,7 @@ export function toggleTaskDone(book: string, chapter: number, taskId: string) {
       ? planProgress.doneTasks.filter((done) => done !== key)
       : [...planProgress.doneTasks, key],
   });
+  markProjectChanged();
 }
 
 /** Moves a chapter on to its next stage. */
@@ -112,6 +114,7 @@ export function completeStage(book: string, chapter: number) {
       [key]: (planProgress.stagesCompleted[key] ?? 0) + 1,
     },
   });
+  markProjectChanged();
 }
 
 export function useIsPlanOpen(): boolean {

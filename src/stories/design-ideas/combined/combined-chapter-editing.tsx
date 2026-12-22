@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Role } from './combined-design-options';
+import { markProjectChanged } from './combined-project-changes';
 import { COMBINED_BOOK, COMBINED_CHAPTER, otherDraftedChapter } from './combined-text.data';
 
 /** Whether the current user, in `role`, may edit the chapter's text. */
@@ -36,6 +37,7 @@ const editKey = (book: string, chapter: number, verse: number) => `${book} ${cha
 export function setOtherDraftVerse(book: string, chapter: number, verse: number, text: string) {
   edits = new Map(edits).set(editKey(book, chapter, verse), text);
   listeners.forEach((listener) => listener());
+  markProjectChanged();
 }
 
 const subscribe = (listener: () => void) => {
@@ -65,6 +67,7 @@ export const titleEditKey = (book: string) => `${book}:title`;
 export function setHeadingText(key: string, text: string) {
   edits = new Map(edits).set(key, text);
   listeners.forEach((listener) => listener());
+  markProjectChanged();
 }
 
 /** A heading's or a book title's text, by its edit key: the user's edit, or `text` unedited. */
