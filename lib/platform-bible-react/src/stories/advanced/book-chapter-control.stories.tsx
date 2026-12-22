@@ -1316,7 +1316,8 @@ export const WithVerseSelection: Story = {
 **Verse Selection** - When the \`getEndVerse\` prop is provided, the control enables verse
 selection. After clicking a chapter in the chapter grid, the control transitions to a verse
 selection sub-screen instead of submitting immediately. Additionally, typing a reference with a
-chapter-verse separator (e.g. "John 3:" or "John 3:16") shows a verse grid below the top match.
+verse (e.g. "John 3:16", "John 3.16" or "John 3 16"), or with only the punctuation before one (e.g.
+"John 3:"), shows a verse grid below the top match.
         `,
       },
     },

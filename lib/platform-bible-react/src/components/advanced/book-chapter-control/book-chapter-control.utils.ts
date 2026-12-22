@@ -96,14 +96,34 @@ function findExactBook(
     .find((bookId) => bookId !== undefined);
 }
 
-/** Finds the available book that `book` partly matches, if exactly one does. */
+/**
+ * Finds the available book that `book` partly matches, if exactly one does.
+ *
+ * A number at the end of `book` must match a whole number in the book's name or id. Otherwise the
+ * chapter in `Psalm 1 12` would match the start of the 151 in "Psalm 151".
+ */
 function findOnlyPartialBook(
   book: string,
   availableBooks: string[],
   localizedBookNames?: LocalizedBookNames,
 ): string | undefined {
-  const matches = availableBooks.filter((bookId) =>
-    doesBookMatchQuery(bookId, book, localizedBookNames),
+  const query = book.toLowerCase();
+  const matchesWholeNumber = (bookId: string) =>
+    !/\d$/.test(query) ||
+    [
+      bookId,
+      getLocalizedBookId(bookId, localizedBookNames),
+      getLocalizedBookName(bookId),
+      getLocalizedBookName(bookId, localizedBookNames),
+    ].some((label) =>
+      label
+        .toLowerCase()
+        .split(query)
+        .slice(1)
+        .some((textAfterMatch) => !/^\d/.test(textAfterMatch)),
+    );
+  const matches = availableBooks.filter(
+    (bookId) => doesBookMatchQuery(bookId, book, localizedBookNames) && matchesWholeNumber(bookId),
   );
   return matches.length === 1 ? matches[0] : undefined;
 }
@@ -137,14 +157,6 @@ export function calculateTopMatch(
     return { book: bookId, chapterNum, verseNum: verse ? parseInt(verse, 10) : undefined };
   };
 
-  // In `Psalms 1 2-3` the 1 is a chapter, so it must not become part of a book name that only partly
-  // matches, such as "Psalms 152-155"
-  const findOnlyPartialBookWithoutChapter: typeof findExactBook = (book, ...books) => {
-    const nameBeforeNumber = /^(.*\S)\s+\d+$/.exec(book)?.[1];
-    if (nameBeforeNumber && findExactBook(nameBeforeNumber, ...books)) return undefined;
-    return findOnlyPartialBook(book, ...books);
-  };
-
   const { BOOK_ONLY, BOOK_CHAPTER, BOOK_CHAPTER_VERSE } = SCRIPTURE_REGEX_PATTERNS;
   // Without a chapter, an exact name is not enough: `jud` could be Jude or Judges, and `john` could
   // be John or 1 John. With one, an exact name wins over a partial match, so `Psalms 1 12` is Psalms
@@ -154,7 +166,7 @@ export function calculateTopMatch(
     readAs(BOOK_CHAPTER, findExactBook) ??
     readAs(BOOK_CHAPTER_VERSE, findExactBook) ??
     readAs(BOOK_CHAPTER, findOnlyPartialBook) ??
-    readAs(BOOK_CHAPTER_VERSE, findOnlyPartialBookWithoutChapter)
+    readAs(BOOK_CHAPTER_VERSE, findOnlyPartialBook)
   );
 }
 

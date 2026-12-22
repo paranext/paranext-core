@@ -12,7 +12,13 @@
  * graph is what makes the `lucide-react` import below safe.
  */
 
-import { isCharacterMarker, LanguageStrings, LocalizeKey, usfmMarkers } from 'platform-bible-utils';
+import {
+  formatReplacementString,
+  isCharacterMarker,
+  LanguageStrings,
+  LocalizeKey,
+  usfmMarkers,
+} from 'platform-bible-utils';
 import { MutableRefObject } from 'react';
 import { EditorRef } from '@eten-tech-foundation/platform-editor';
 import { MarkerMenuItem } from 'platform-bible-react';
@@ -25,9 +31,12 @@ import {
 
 const REMOVE_CHARACTER_MARKER_KEY: LocalizeKey =
   '%webView_platformScriptureEditor_characterMarkerMenu_removeMarker%';
+/** The remove row's label when it removes one marker from a glossary word and keeps the link. */
+const REMOVE_NAMED_CHARACTER_MARKER_KEY: LocalizeKey =
+  '%webView_platformScriptureEditor_characterMarkerMenu_removeNamedMarker%';
 /**
  * The catch-all row's label, shown when the selection carries more than one character marker or
- * mixes marked and unmarked text.
+ * mixes marked and unmarked text, except where {@link REMOVE_NAMED_CHARACTER_MARKER_KEY} applies.
  *
  * Deliberately NOT "Remove all character markers" — one activation peels a single nesting layer, so
  * "all" would overstate it. `adr-character-marker-removal-peels-one-layer` has the full rationale.
@@ -41,6 +50,7 @@ const REMOVE_CHARACTER_MARKERS_KEY: LocalizeKey =
  */
 export const CHARACTER_MARKER_MENU_STRING_KEYS = Object.freeze([
   REMOVE_CHARACTER_MARKER_KEY,
+  REMOVE_NAMED_CHARACTER_MARKER_KEY,
   REMOVE_CHARACTER_MARKERS_KEY,
 ] as const);
 
@@ -66,16 +76,35 @@ const GLOSSARY_MARKERS: ReadonlySet<string> = new Set(['w', 'wa', 'wg', 'wh']);
 
 /**
  * The applied marker that picking `marker` would have to replace, if exactly one. A glossary marker
- * counts only against another glossary marker, since any other marker can be added over it.
+ * and any other marker can both apply to the same text, so neither replaces the other.
  */
 function getMarkerToReplace(marker: string, appliedMarkers: string[]): string | undefined {
-  const isGlossary = (applied: string) => GLOSSARY_MARKERS.has(applied);
-  const appliedGlossaryMarkers = appliedMarkers.filter(isGlossary);
-  const candidates =
-    isGlossary(marker) && appliedGlossaryMarkers.length > 0
-      ? appliedGlossaryMarkers
-      : appliedMarkers.filter((applied) => !isGlossary(applied));
+  const candidates = appliedMarkers.filter(
+    (applied) => GLOSSARY_MARKERS.has(applied) === GLOSSARY_MARKERS.has(marker),
+  );
   return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+/**
+ * The one marker other than a glossary marker applied to a glossary word, if the coverage shows
+ * that the two are on the same text rather than side by side.
+ *
+ * The catch-all removal peels the innermost marker, which here can be the glossary marker, so the
+ * remove row names this marker instead.
+ */
+function getMarkerOverGlossaryWord(
+  coverage: CharacterMarkerCoverage | undefined,
+): string | undefined {
+  if (!coverage) return undefined;
+  const applied = Object.entries(coverage.markerStates);
+  const glossary = applied.filter(([marker]) => GLOSSARY_MARKERS.has(marker));
+  const others = applied.filter(([marker]) => !GLOSSARY_MARKERS.has(marker));
+  if (glossary.length === 0 || others.length !== 1) return undefined;
+  const [[marker, state]] = others;
+  // One of them covering the whole selection is what shows that they overlap
+  return state === 'all' || glossary.some(([, glossaryState]) => glossaryState === 'all')
+    ? marker
+    : undefined;
 }
 
 /**
@@ -91,7 +120,7 @@ function getMarkerToReplace(marker: string, appliedMarkers: string[]): string | 
  *   the menu has no coverage (it is only sampled on open).
  * @param marker This row's marker code.
  * @param markerToReplace The applied marker this row would have to replace. Absent when nothing is
- *   applied, or when the two markers can nest.
+ *   applied, when the two markers can nest, or when several markers are applied.
  * @param canRemove Whether a remove operation was supplied.
  * @param canChange Whether a replace operation was supplied.
  */
@@ -141,7 +170,8 @@ function isMarkerRowInert(
  *   operation is optional so a caller can offer only the actions it supports; omit an operation to
  *   disable the actions that need it. The one production caller supplies `removeCharacterMarker`
  *   only, so with no `changeCharacterMarker`, picking a marker while one is applied does nothing —
- *   it never falls back to adding, because adding nests.
+ *   it never falls back to adding, because adding nests. The exception is a glossary marker and any
+ *   other marker, which are meant to nest.
  * @returns The list of character marker menu items, sorted by marker code. Empty when
  *   `parentMarker` is absent or contributes no character markers — whether it has no children at
  *   all (e.g. `c`), only non-character children (e.g. `mt`), or is the `\id` line. That wins over
@@ -168,17 +198,18 @@ export function generateCharacterMarkerMenuListItems(
      * It decides both what each row DOES and what it shows: a row whose marker covers the whole
      * selection removes it, a partially-covering row is inert (extending it needs the editor's
      * extend operation, which this menu has no option for), and a mixed selection swaps the single
-     * remove row for a remove-all row. Both halves of that live here rather than being stamped on
-     * afterwards, so one decision is not split across two files.
+     * remove row for a remove-all row, except on a glossary word that has one other marker. Both
+     * halves of that live here rather than being stamped on afterwards, so one decision is not
+     * split across two files.
      */
     coverage?: CharacterMarkerCoverage;
     /**
      * Replaces the applied character marker with the picked one. `EditorRef` exposes a
-     * replace-character-marker operation, but no caller wires this to it; while this is absent,
-     * every marker row is inert whenever a character marker other than a glossary marker is
-     * applied. It does **not** fall back to `insertMarker`, because inserting over an existing
-     * character marker nests it rather than replacing it (verified against the editor package — see
-     * the comment at the call site).
+     * replace-character-marker operation, but no caller wires this to it; while this is absent, a
+     * marker row is inert whenever another character marker is applied, unless exactly one of the
+     * two is a glossary marker. It does **not** fall back to `insertMarker`, because inserting over
+     * an existing character marker nests it rather than replacing it (verified against the editor
+     * package — see the comment at the call site).
      *
      * TODO(PT-4394): wire this to `EditorRef.replaceCharacterMarker`. Note that operation throws in
      * readonly mode and on unsupported markers, so the caller needs the same error handling the
@@ -221,21 +252,12 @@ export function generateCharacterMarkerMenuListItems(
       : undefined;
 
   // See `isMixedCoverage` for what "mixed" means and why it is not read off `currentCharacterMarker`.
-  // Shared with the trigger's `(mixed)` label so the label and this menu's remove row cannot
-  // disagree about the same selection.
+  // Shared with the trigger's `(mixed)` label.
   const isMixedCoverage = !!coverage && getIsMixedCoverage(coverage);
 
   const currentMarkers = currentCharacterMarker ? [currentCharacterMarker] : [];
   const appliedMarkers = coverage ? Object.keys(coverage.markerStates) : currentMarkers;
-  // The catch-all removal peels the innermost marker, which on a styled glossary word can be the
-  // glossary marker. So when only one other marker is applied, the remove row names that one.
-  const appliedStyleMarkers = appliedMarkers.filter((marker) => !GLOSSARY_MARKERS.has(marker));
-  const styleMarkerOverGlossary =
-    appliedStyleMarkers.length === 1 && appliedMarkers.length > 1
-      ? appliedStyleMarkers[0]
-      : undefined;
-  const markerToRemove =
-    styleMarkerOverGlossary ?? (isMixedCoverage ? undefined : currentCharacterMarker);
+  const markerOverGlossaryWord = getMarkerOverGlossaryWord(coverage);
 
   // Every generated item carries a marker code — `MarkerMenuItem.marker` is optional only for rows
   // like the remove rows below, which are prepended after sorting — so the sort compares codes
@@ -296,7 +318,7 @@ export function generateCharacterMarkerMenuListItems(
             // `removeCharacterMarker` (the option is typed optional) it would otherwise fall through
             // here and nest a duplicate marker.
             else if (selectionState === 'none' || selectionState === undefined) {
-              // Except over a glossary marker, never `insertMarker` while a character marker is
+              // Except between a glossary marker and any other marker, never `insertMarker` while a character marker is
               // already applied: it *nests* rather than replaces. Verified 2026-08-04 against the
               // editor package by driving `getUsjMarkerAction('bd')` over a selection inside an
               // existing `\nd` CharNode, which produced `char:nd > char:bd > "LORD"` — and
@@ -339,6 +361,8 @@ export function generateCharacterMarkerMenuListItems(
   // Removing the character markers a selection covers is ONE argument-less call, not a loop, so a
   // nested OUTER marker survives the pass and the per-marker rows are the exact path for it. See
   // `adr-character-marker-removal-peels-one-layer` for why looping was rejected.
+  const markerToRemove =
+    markerOverGlossaryWord ?? (isMixedCoverage ? undefined : currentCharacterMarker);
   const removeRow: MarkerMenuItem = !markerToRemove
     ? {
         title: localizedStrings[REMOVE_CHARACTER_MARKERS_KEY] ?? REMOVE_CHARACTER_MARKERS_KEY,
@@ -356,7 +380,13 @@ export function generateCharacterMarkerMenuListItems(
         },
       }
     : {
-        title: localizedStrings[REMOVE_CHARACTER_MARKER_KEY] ?? REMOVE_CHARACTER_MARKER_KEY,
+        title: markerOverGlossaryWord
+          ? formatReplacementString(
+              localizedStrings[REMOVE_NAMED_CHARACTER_MARKER_KEY] ??
+                REMOVE_NAMED_CHARACTER_MARKER_KEY,
+              { marker: markerOverGlossaryWord },
+            )
+          : (localizedStrings[REMOVE_CHARACTER_MARKER_KEY] ?? REMOVE_CHARACTER_MARKER_KEY),
         icon: RemoveFormatting,
         // See the row above: never inert.
         isDisabled: false,

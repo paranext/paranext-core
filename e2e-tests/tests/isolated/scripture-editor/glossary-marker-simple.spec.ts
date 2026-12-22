@@ -82,7 +82,9 @@ async function expectSaved(pattern: RegExp): Promise<void> {
     .toMatch(pattern);
 }
 
-test('glossary markers can be chosen from both Simple-mode marker menus', async ({ mainPage }) => {
+test('glossary markers and Paratext 9 reference formats work in Simple mode', async ({
+  mainPage,
+}) => {
   test.slow();
 
   await waitForAppReady(mainPage);
@@ -143,5 +145,14 @@ test('glossary markers can be chosen from both Simple-mode marker menus', async 
     // The remove row comes first
     await editorFrame.locator('[data-slot="popover-content"] [cmdk-item]').first().click();
     await expectSaved(/go to \\w Nineveh\|big\\w\*/);
+  });
+
+  await test.step('a glossary word can be marked inside another marker', async () => {
+    await selectWord(editorFrame, 'wickedness');
+    await pickFromBar(mainPage, editorFrame, 'nd');
+    await expectSaved(/\\nd wickedness\\nd\*/);
+    await selectWord(editorFrame, 'wickedness');
+    await pickFromBar(mainPage, editorFrame, 'w');
+    await expectSaved(/\\nd \\\+w wickedness\\\+w\*\\nd\*/);
   });
 });

@@ -1270,6 +1270,26 @@ describe('BookChapterControl top-match preview', () => {
     );
   });
 
+  test.each([
+    ['Matt 12 5', '30'],
+    ['Matt 12.', '30'],
+    ['Matt 12', '28'],
+  ])('typing "%s" shows a grid that ends at %s', async (typed, lastCell) => {
+    // Matthew has 28 chapters, so 30 cells are verses and 28 are chapters
+    const user = userEvent.setup();
+    render(
+      <BookChapterControl
+        scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
+        handleSubmit={vi.fn()}
+        getEndVerse={() => 30}
+      />,
+    );
+    await user.click(screen.getByRole('combobox'));
+    await user.keyboard(typed);
+    const cells = await screen.findAllByRole('option', { name: /^\d+$/ });
+    expect(cells[cells.length - 1]).toHaveTextContent(lastCell);
+  });
+
   test('activating the top-match row submits the highlighted chapter, not the parsed one', async () => {
     // The row must submit what it displays, whichever way it is activated. This case drives the ROW
     // itself; the Enter path onto the same reference is covered separately below.

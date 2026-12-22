@@ -307,6 +307,15 @@ describe('book-chapter-control.utils', () => {
         });
       });
 
+      test.each([
+        ['Psalms 1', { book: 'PSA', chapterNum: 1, verseNum: undefined }],
+        ['Psalm 151', { book: 'PS2', chapterNum: undefined, verseNum: undefined }],
+        // Could be any of the three
+        ['Psalm 1 12', undefined],
+      ])('Reads "%s" when several books are named Psalm', (query, expected) => {
+        expect(calculateTopMatch(query, ['PSA', 'PS2', 'PS3'])).toEqual(expected);
+      });
+
       test.each(['Psalms 1 2-3', 'Psalms 1 2:3'])(
         'Does not take the chapter in "%s" as part of a book name',
         (query) => {

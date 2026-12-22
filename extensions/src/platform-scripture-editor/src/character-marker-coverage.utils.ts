@@ -79,7 +79,8 @@ export function isEmptyCoverage(coverage: CharacterMarkerCoverage): boolean {
  *
  * This is the test that decides the trigger's `(mixed)` label AND whether the menu swaps its single
  * remove row for the catch-all remove row. Exported so those two answers come from one definition:
- * they must agree, and they live in different files.
+ * they live in different files, and differ only on a glossary word that has one other marker. There
+ * the label is `(mixed)`, but the row names the other marker, so that the glossary link is kept.
  *
  * Deliberately NOT read off a resolved "current marker": the state hook resolves that to a marker
  * whenever exactly one covers the selection, INCLUDING when half the selection is unmarked — so a

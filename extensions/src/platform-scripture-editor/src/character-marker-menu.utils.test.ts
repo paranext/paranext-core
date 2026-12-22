@@ -231,6 +231,32 @@ describe('generateCharacterMarkerMenuListItems', () => {
     expect(insertMarker).not.toHaveBeenCalled();
   });
 
+  it('marks a glossary word inside another marker', () => {
+    const { ref, insertMarker } = makeMockEditorRef();
+    const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      coverage: { markerStates: { wj: 'all' }, hasUncovered: false },
+      removeCharacterMarker: vi.fn(),
+    });
+    const w = items.find((item) => item.marker === 'w');
+
+    expect(w?.isDisabled).toBe(false);
+    w?.action();
+    expect(insertMarker).toHaveBeenCalledWith('w');
+  });
+
+  it('keeps the catch-all remove row when a glossary word is beside another marker', () => {
+    const { ref } = makeMockEditorRef();
+    const removeCharacterMarker = vi.fn();
+    const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      coverage: { markerStates: { w: 'partial', nd: 'partial' }, hasUncovered: false },
+      removeCharacterMarker,
+    });
+
+    items.find((item) => !item.marker)?.action();
+
+    expect(removeCharacterMarker).toHaveBeenCalledWith();
+  });
+
   describe('with a glossary word that also has another marker', () => {
     const coverage = { markerStates: { w: 'all', nd: 'all' }, hasUncovered: false } as const;
 
@@ -250,12 +276,18 @@ describe('generateCharacterMarkerMenuListItems', () => {
     it('removes the other marker from the remove row, keeping the glossary link', () => {
       const { ref } = makeMockEditorRef();
       const removeCharacterMarker = vi.fn();
-      const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      const strings = {
+        '%webView_platformScriptureEditor_characterMarkerMenu_removeNamedMarker%':
+          'Remove character marker {marker}',
+      };
+      const items = generateCharacterMarkerMenuListItems(ref, noop, strings, PARENT, {
         coverage,
         removeCharacterMarker,
       });
+      const removeRow = items.find((item) => !item.marker);
 
-      items.find((item) => !item.marker)?.action();
+      expect(removeRow?.title).toBe('Remove character marker nd');
+      removeRow?.action();
 
       expect(removeCharacterMarker).toHaveBeenCalledTimes(1);
       expect(removeCharacterMarker).toHaveBeenCalledWith('nd');
