@@ -94,7 +94,7 @@ import { commentsBet } from './combined/bets/comments.bet';
 import { CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION } from './combined/bets/comments-data';
 import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
-import { ClosedDesktop } from './combined/bets/auto-update-overlay';
+import { AutoUpdateOverlay, ClosedDesktop } from './combined/bets/auto-update-overlay';
 import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
 import { getItemBookIds } from './combined/combined-project-books';
 import {
@@ -138,9 +138,18 @@ const ALL_BETS: readonly CombinedBet[] = [
   versionHistoryBet,
   commentsBet,
   printExportBet,
-  autoUpdateBet,
   newProjectBet,
   verseOverviewBet,
+];
+
+/**
+ * Default's bets: every bet, with automatic updates that start off. Turning them on in Help starts
+ * the check and the download; the Automatic updates story has the whole flow from the start.
+ */
+const DEFAULT_BETS: readonly CombinedBet[] = [
+  ...ALL_BETS.slice(0, ALL_BETS.indexOf(printExportBet) + 1),
+  { ...autoUpdateBet, overlay: <AutoUpdateOverlay isInitiallyOn={false} /> },
+  ...ALL_BETS.slice(ALL_BETS.indexOf(printExportBet) + 1),
 ];
 
 const PANEL_ID_BY_COLUMN: Record<SimpleColumn, string> = {
@@ -671,6 +680,7 @@ type Story = StoryObj<typeof CombinedDesignsApp>;
  */
 export const Default: Story = {
   args: {
+    bets: DEFAULT_BETS,
     activeTabIds: [
       ...checkingAssistantBet.initialActiveTabIds,
       ...exegeticalBet.initialActiveTabIds,

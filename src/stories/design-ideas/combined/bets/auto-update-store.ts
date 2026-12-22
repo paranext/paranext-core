@@ -191,7 +191,7 @@ export function setAutomaticUpdates(isOn: boolean) {
   if (isOn) {
     setState({ isAutoOn: true });
     emit('turnedOn');
-    if (state.phase === 'idle') startCheck();
+    if (state.phase === 'idle') later(TIMING_MS.firstCheckDelay, startCheck);
     return;
   }
   const wasDownloading = state.phase === 'downloading';
@@ -282,12 +282,15 @@ export function setAlert(alert: UpdateAlert | undefined) {
   setState({ alert });
 }
 
-/** Back to the start: Paratext 0.5.0 just opened, with automatic updates on. */
-export function startAgain() {
+/**
+ * Back to the start: Paratext 0.5.0 just opened, by default with automatic updates on. With them
+ * off nothing is checked until Help › Automatically update Paratext turns them on.
+ */
+export function startAgain(isAutoOn = true) {
   clearTimers();
-  setState(FRESH_STATE);
+  setState({ ...FRESH_STATE, isAutoOn });
   emit('downloadStopped');
-  later(TIMING_MS.firstCheckDelay, startCheck);
+  if (isAutoOn) later(TIMING_MS.firstCheckDelay, startCheck);
 }
 
 /** Stops every timer, as when the window closes. */

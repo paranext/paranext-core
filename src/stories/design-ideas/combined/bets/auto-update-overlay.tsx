@@ -140,17 +140,17 @@ function showReadyToast(duration: number) {
 }
 
 /** Toasts for the updater's events, and the main menu entries' commands. */
-function useAutoUpdateWiring() {
+function useAutoUpdateWiring(isInitiallyOn: boolean) {
   const { onMainMenuCommand } = useCombinedEditor();
   useEffect(() => {
-    // Each window opening is Paratext starting: 0.5.0, automatic updates on, a check soon.
-    startAgain();
+    // Each window opening is Paratext starting: 0.5.0, and with automatic updates on, a check soon.
+    startAgain(isInitiallyOn);
     return () => {
       stopAutoUpdate();
       sonner.dismiss(TOAST_IDS.download);
       sonner.dismiss(TOAST_IDS.ready);
     };
-  }, []);
+  }, [isInitiallyOn]);
   useEffect(
     () =>
       onAutoUpdateEvent((event) => {
@@ -545,8 +545,16 @@ function AlertMessages() {
 }
 
 /** The bet's overlay: rendered once in the window. */
-export function AutoUpdateOverlay() {
-  useAutoUpdateWiring();
+export function AutoUpdateOverlay({
+  isInitiallyOn = true,
+}: {
+  /**
+   * Whether Paratext opens with automatic updates on; off, nothing happens until they are turned
+   * on.
+   */
+  isInitiallyOn?: boolean;
+}) {
+  useAutoUpdateWiring(isInitiallyOn);
   useAutoUpdateMenuItems();
   const state = useAutoUpdateState();
   const badgeHost = useBadgeHost();
