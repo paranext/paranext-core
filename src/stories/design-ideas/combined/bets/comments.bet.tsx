@@ -17,6 +17,8 @@
  */
 import {
   Button,
+  Dialog,
+  DialogContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -64,6 +66,12 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { useDesignOption } from '../combined-design-options';
+import {
+  FULL_APP_INSET_BACKDROP_CLASS_NAME,
+  FULL_APP_INSET_DIALOG_CLASS_NAME,
+} from '../combined-full-app-dialog';
+import { FullViewHeader } from '../combined-full-view-header';
+import { useIsWiderScopeExpandedOnly } from '../combined-list-scope.option';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { bookInfo, COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -132,6 +140,9 @@ import {
 } from './comments-live.store';
 
 const STRINGS = {
+  expand: 'Expand Comments',
+  fullViewTitle: 'Comments',
+  fullViewDescription: 'The comments list, with every scope from the current verse to all books.',
   unsavedTab: (count: number) => `Comments, ${count} unsaved`,
   unsavedReply: 'Unsaved reply',
   unsavedIconSuffix: ' (unsaved reply)',
@@ -424,6 +435,13 @@ type ListView = {
    * the list to it: the list says so instead of pointing at the filters.
    */
   emptyChapter: string | undefined;
+  /** Only the expanded view has a scope; the tab lists the current chapter's comments. */
+  isScopeExpandedOnly: boolean;
+  /** Whether the expanded view is open. */
+  isExpanded: boolean;
+  setExpanded: (isExpanded: boolean) => void;
+  /** A comment picked in the expanded view: closes it and shows the comment, the tab following. */
+  pickFromExpanded: (thread: Thread) => void;
 };
 
 type UnsavedWork = { label: string; text: string; onSave: () => void; onCancel: () => void };
@@ -556,9 +574,20 @@ function CommentsController() {
     () => (listPin ? { ...location, ...listPin.at } : location),
     [listPin, location],
   );
+  // Where only the expanded view has a scope, the tab lists the current chapter's comments, except
+  // the unsaved ones: those are the user's own work, wherever it is.
+  const isScopeExpandedOnly = useIsWiderScopeExpandedOnly();
+  const [isExpanded, setExpanded] = useState(false);
+  const listFilter = useMemo(
+    () =>
+      isScopeExpandedOnly && !isExpanded && !sameFilter({ ...filter, notes: UNSAVED_NOTES }, filter)
+        ? { ...filter, verses: 'chapter' as const }
+        : filter,
+    [isScopeExpandedOnly, isExpanded, filter],
+  );
   const listed = useMemo(
-    () => listedThreads(threads, filter, sort, listLocation, verses, unsavedSet),
-    [threads, filter, sort, listLocation, verses, unsavedSet],
+    () => listedThreads(threads, listFilter, sort, listLocation, verses, unsavedSet),
+    [threads, listFilter, sort, listLocation, verses, unsavedSet],
   );
   const waiting = threads.filter(
     (thread) =>
@@ -1382,14 +1411,23 @@ function CommentsController() {
     },
     unsavedCount,
     emptyChapter:
-      filter.verses !== 'all' &&
+      listFilter.verses !== 'all' &&
       !threads.some((thread) =>
-        filter.verses === 'book'
+        listFilter.verses === 'book'
           ? location.book === COMBINED_BOOK
           : isInChapterOf(thread, location),
       )
-        ? `${bookInfo(location.book)?.name ?? location.book}${filter.verses === 'book' ? '' : ` ${location.chapter}`}`
+        ? `${bookInfo(location.book)?.name ?? location.book}${listFilter.verses === 'book' ? '' : ` ${location.chapter}`}`
         : undefined,
+    isScopeExpandedOnly,
+    isExpanded,
+    setExpanded,
+    pickFromExpanded: movingOn((thread: Thread) => {
+      setExpanded(false);
+      select(thread);
+      // The tab lists the picked comment's chapter, not the one it was showing.
+      setListPin(undefined);
+    }),
     unsavedOf: (thread) => {
       if (!unsavedSet.has(thread.id)) return undefined;
       if (edit?.threadId === thread.id)
@@ -1449,6 +1487,7 @@ function CommentsController() {
   return (
     <>
       <UnsavedTabDot count={unsavedCount} />
+      {isExpanded && <CommentsFullView />}
       {dialog && dialogThread && (
         <CommentThreadDialog
           key={dialog.key}
@@ -1512,6 +1551,24 @@ function CommentsListPanel() {
     },
   );
   if (!view) return undefined;
+  return <CommentsList view={view} panelRef={panelRef} />;
+}
+
+/**
+ * The comments list with its filter bar: the tab's, or (`isInFullView`) the expanded view's. Where
+ * only the expanded view has a scope, the tab's bar has an expand button instead of the scope, and
+ * a link to comments beyond the chapter opens the expanded view; a comment picked there closes it
+ * and shows the comment in the text.
+ */
+function CommentsList({
+  view,
+  panelRef,
+  isInFullView = false,
+}: {
+  view: ListView;
+  panelRef?: (element: HTMLDivElement | null) => void;
+  isInFullView?: boolean;
+}) {
   const {
     filter,
     canRestoreFilter,
@@ -1532,7 +1589,15 @@ function CommentsListPanel() {
     unsavedOf,
     leftNew,
     emptyChapter,
+    isScopeExpandedOnly,
+    setExpanded,
   } = view;
+  const isScopeHere = !isScopeExpandedOnly || isInFullView;
+  /** Applies a wider scope: in the tab that has none, in the expanded view. */
+  const widen = (patch: Partial<ListFilter>) => {
+    applyFilter(patch);
+    if (!isScopeHere) setExpanded(true);
+  };
   const isUnsavedShown = sameFilter({ ...filter, notes: UNSAVED_NOTES }, filter);
   const isNotesFilter = (notes: NotesFilter) => sameFilter({ ...filter, notes }, filter);
   const notesItem = (notes: NotesFilter, label: ReactNode, key: string) => (
@@ -1591,19 +1656,26 @@ function CommentsListPanel() {
             </>
           ),
         }}
-        scope={{
-          name: STRINGS.versesFilter,
-          value: versesLabel,
-          choices: VERSES_SCOPES.map((scope) => (
-            <FilterChoice
-              key={scope.id}
-              isChecked={filter.verses === scope.id}
-              onSelect={() => applyFilter({ verses: scope.id })}
-            >
-              {scope.label}
-            </FilterChoice>
-          )),
-        }}
+        scope={
+          isScopeHere
+            ? {
+                name: STRINGS.versesFilter,
+                value: versesLabel,
+                choices: VERSES_SCOPES.map((scope) => (
+                  <FilterChoice
+                    key={scope.id}
+                    isChecked={filter.verses === scope.id}
+                    onSelect={() => applyFilter({ verses: scope.id })}
+                  >
+                    {scope.label}
+                  </FilterChoice>
+                )),
+              }
+            : undefined
+        }
+        expand={
+          isScopeHere ? undefined : { label: STRINGS.expand, onClick: () => setExpanded(true) }
+        }
         search={filter.search}
         searchLabel={STRINGS.search}
         onSearch={(search) => applyFilter({ search })}
@@ -1671,7 +1743,7 @@ function CommentsListPanel() {
                 variant="link"
                 size="sm"
                 className="tw:h-auto tw:p-0 tw:text-xs"
-                onClick={() => applyFilter({ notes: { kind: 'waiting' }, verses: 'all' })}
+                onClick={() => widen({ notes: { kind: 'waiting' }, verses: 'all' })}
               >
                 {STRINGS.waiting(waiting.length)}
               </Button>
@@ -1685,9 +1757,13 @@ function CommentsListPanel() {
         </div>
       )}
       <div
-        ref={(element) => {
-          listElement.current = element ?? undefined;
-        }}
+        ref={
+          isInFullView
+            ? undefined
+            : (element) => {
+                listElement.current = element ?? undefined;
+              }
+        }
         role="listbox"
         aria-label={STRINGS.comments}
         className="tw:flex-1 tw:overflow-auto tw:[scrollbar-gutter:stable]"
@@ -1718,7 +1794,7 @@ function CommentsListPanel() {
             key={thread.id}
             thread={thread}
             isSelectedElsewhere={selectedElsewhereId === thread.id}
-            onSelect={toggleSelect}
+            onSelect={isInFullView ? view.pickFromExpanded : toggleSelect}
             onOpen={openThread}
             unsaved={unsavedOf(thread)}
           />
@@ -1728,7 +1804,7 @@ function CommentsListPanel() {
           (emptyChapter && !isUnsavedShown ? (
             <div className="tw:space-y-2 tw:p-4 tw:text-sm tw:text-muted-foreground">
               <p>{STRINGS.noCommentsIn(emptyChapter)}</p>
-              <Button variant="outline" size="sm" onClick={() => applyFilter({ verses: 'all' })}>
+              <Button variant="outline" size="sm" onClick={() => widen({ verses: 'all' })}>
                 {STRINGS.showAllBooks}
               </Button>
             </div>
@@ -1745,6 +1821,34 @@ function CommentsListPanel() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The expanded Comments: the list over nearly the whole app area, with its scope. */
+function CommentsFullView() {
+  const view = useListView();
+  if (!view) return undefined;
+  const close = () => view.setExpanded(false);
+  return (
+    <Dialog open onOpenChange={(isOpen) => !isOpen && close()}>
+      <DialogContent
+        showCloseButton={false}
+        className={FULL_APP_INSET_DIALOG_CLASS_NAME}
+        overlayClassName={FULL_APP_INSET_BACKDROP_CLASS_NAME}
+        // Only Escape, Close and ✕ close it: a click outside, such as on the title bar, leaves it
+        // open.
+        onInteractOutside={(event) => event.preventDefault()}
+      >
+        <FullViewHeader
+          title={STRINGS.fullViewTitle}
+          description={STRINGS.fullViewDescription}
+          onClose={close}
+        />
+        <div className="tw:min-h-0 tw:flex-1">
+          <CommentsList view={view} isInFullView />
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

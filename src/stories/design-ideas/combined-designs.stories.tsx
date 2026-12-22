@@ -61,12 +61,11 @@ import {
 } from '../platform/current-app-mock-panels';
 import {
   APP_PROPS_BY_SITUATION,
+  arrivingTeamLayoutFor,
   commitLeftColumnDraft,
   LAYOUT_SITUATION_OPTION,
   STORY_TABS_BY_SITUATION,
-  TEAM_LAYOUT_ARRIVAL_OPTION,
   TeamLayoutLeftColumnSetting,
-  useArrivingTeamLayout,
   useHasLeftColumnDraft,
   WITH_TEAM_LAYOUT,
 } from './combined/combined-layout-and-resources';
@@ -81,6 +80,7 @@ import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
 import { biblicalTermsBet } from './combined/bets/biblical-terms.bet';
 import { OCCURRENCES_PLACE_OPTION } from './combined/combined-occurrences-place.option';
+import { LIST_SCOPE_OPTION } from './combined/combined-list-scope.option';
 import { versionHistoryBet } from './combined/bets/version-history.bet';
 import { commentsBet } from './combined/bets/comments.bet';
 import { CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION } from './combined/bets/comments-data';
@@ -622,7 +622,7 @@ export const Default: Story = {
       ...exegeticalBet.initialActiveTabIds,
     ],
   },
-  parameters: { combinedStoryOptions: [OCCURRENCES_PLACE_OPTION] },
+  parameters: { combinedStoryOptions: [OCCURRENCES_PLACE_OPTION, LIST_SCOPE_OPTION] },
 };
 
 /**
@@ -692,7 +692,14 @@ function betStory(bet: CombinedBet): Story {
 }
 
 export const Find: Story = betStory(findBet);
-export const CheckingAssistant: Story = betStory(checkingAssistantBet);
+/** A bet's story with `options` in the strip. */
+function withStoryOptions(story: Story, options: readonly DesignOption[]): Story {
+  return { ...story, parameters: { ...story.parameters, combinedStoryOptions: options } };
+}
+
+export const CheckingAssistant: Story = withStoryOptions(betStory(checkingAssistantBet), [
+  LIST_SCOPE_OPTION,
+]);
 /** A bet's story with the Biblical terms occurrences switch in the strip. */
 function withOccurrencesPlace(story: Story): Story {
   return {
@@ -702,15 +709,20 @@ function withOccurrencesPlace(story: Story): Story {
 }
 
 export const ExegeticalResearch: Story = withOccurrencesPlace(betStory(exegeticalBet));
-export const BiblicalTerms: Story = withOccurrencesPlace(betStory(biblicalTermsBet));
-export const VersionHistory: Story = betStory(versionHistoryBet);
+export const BiblicalTerms: Story = withStoryOptions(betStory(biblicalTermsBet), [
+  OCCURRENCES_PLACE_OPTION,
+  LIST_SCOPE_OPTION,
+]);
+export const VersionHistory: Story = withStoryOptions(betStory(versionHistoryBet), [
+  LIST_SCOPE_OPTION,
+]);
 const commentsStory = betStory(commentsBet);
 // The conflict note's demo switches matter only where the Comments tab is the story.
 export const Comments: Story = {
   ...commentsStory,
   parameters: {
     ...commentsStory.parameters,
-    combinedStoryOptions: [CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION],
+    combinedStoryOptions: [CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION, LIST_SCOPE_OPTION],
   },
 };
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
@@ -723,7 +735,6 @@ const NO_TAB_IDS: readonly string[] = [];
 function CombinedLayoutAndResources() {
   const situation = useDesignOption(LAYOUT_SITUATION_OPTION);
   const known = situation in STORY_TABS_BY_SITUATION ? situation : WITH_TEAM_LAYOUT;
-  const arrivingTeamLayout = useArrivingTeamLayout(known);
   const hasLeftColumnDraft = useHasLeftColumnDraft(known);
   return (
     <CombinedDesignsApp
@@ -732,10 +743,12 @@ function CombinedLayoutAndResources() {
       bets={NO_BETS}
       activeTabIds={NO_TAB_IDS}
       storyTabs={STORY_TABS_BY_SITUATION[known]}
-      arrivingTeamLayout={arrivingTeamLayout}
-      teamLayoutDialogSettings={<TeamLayoutLeftColumnSetting situation={known} />}
+      arrivingTeamLayout={arrivingTeamLayoutFor(known)}
+      renderTeamLayoutDialogSettings={(projectId) => (
+        <TeamLayoutLeftColumnSetting situation={known} projectId={projectId} />
+      )}
       hasTeamLayoutDialogSettingsChanges={hasLeftColumnDraft}
-      onTeamLayoutSaved={() => commitLeftColumnDraft(known)}
+      onTeamLayoutSaved={(projectId) => commitLeftColumnDraft(known, projectId)}
     />
   );
 }
@@ -744,11 +757,11 @@ export const LayoutAndResources: Story = {
   name: 'Layout and resources',
   args: { bets: NO_BETS },
   parameters: {
-    combinedStoryOptions: [LAYOUT_SITUATION_OPTION, TEAM_LAYOUT_ARRIVAL_OPTION],
+    combinedStoryOptions: [LAYOUT_SITUATION_OPTION],
     docs: {
       description: {
         story:
-          'Setting up the texts around the project. The strip’s Layout picks the situation. With an existing team layout, HPB’s texts come from it: change one with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF has no team layout but shows texts you picked (BSB, LSG, the Old Testament commentary), each picker marked with its panel’s icon; set Team layout to Arrived to see a team layout ask before replacing them, or as an Administrator start one (it starts from your model text). With no existing layout, HNF’s panels start empty: pick texts for yourself, or as an Administrator make a team layout, which fills the empty panels and asks before replacing a text you picked. With no project open (no layout, only free resources), the model text says “No project selected.” with no picker, and Bible texts and Commentaries pick from the whole catalogue in the resource picker: each pick joins the panel’s dropdown, above “Download resources…”. The reference control still moves the panels, over the whole canon, and the picks stay when you switch situations. In the situations with a project, the bar at the top of the left column picks what it shows, a source text, a Model text or a Base text, as your own choice (its icon says so) or, with a team layout, as the layout sets it (an Administrator sets it in the Team layout dialog).',
+          'Setting up the texts around the project. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker has its own team layout (the team layout icon) or none: HPB’s sets the Model text in the left column, MRSYR’s the source text, SW-OBT’s a Base text, each with its own texts. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary) just as a team layout arrives: the panels it would change are blurred and ask to Apply now or Postpone until next sync, and HNF now has a team layout. With no existing layout, HNF has none and its panels start empty: pick texts for yourself, and set up the left column with Texts in its bar, a Model or Base text with the source text and the Enhanced Resource beside it if you like, side by side, stacked or as tabs; or as an Administrator make a team layout, which gives HNF the icon, sets the left column’s kind from the Team layout dialog, fills the empty panels and asks before replacing a text you picked. With no project open (no layout, only free resources), the model text says “No project selected.” with no picker, and Bible texts and Commentaries pick from the whole catalogue in the resource picker: each pick joins the panel’s dropdown, above “Download resources…”. The reference control still moves the panels, over the whole canon, and the picks stay when you switch situations.',
       },
     },
   },

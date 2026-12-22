@@ -36,6 +36,7 @@ import {
 } from '../combined-full-app-dialog';
 import { FullViewHeader } from '../combined-full-view-header';
 import { type InterfaceMode, useInterfaceMode } from '../combined-interface-mode';
+import { useIsWiderScopeExpandedOnly } from '../combined-list-scope.option';
 import {
   type CardSelection,
   cardSelectionClassName,
@@ -111,6 +112,7 @@ const STRINGS = {
   newestVersion: 'This is the newest version in the list',
   oldestVersion: 'This is the oldest version in the list',
   openFullHistory: 'Open full history',
+  expand: 'Expand Version history',
   openFullHistoryTitle: 'Open the full history: every version beside the selected one’s changes',
   fullHistoryDescription: 'Every version of the project, beside the selected version’s changes.',
   backToList: 'Back to the list',
@@ -476,6 +478,8 @@ function VersionListBox({
  */
 function VersionHistoryPanel() {
   const history = useHistoryState();
+  // Where only the full history has a wider scope, the tab lists the chapter's versions alone.
+  const isScopeExpandedOnly = useIsWiderScopeExpandedOnly();
   const { takeover, showProjectText, location } = useCombinedEditor();
   const selectVersion = useSelectVersion();
   const listed = listedVersions(
@@ -496,33 +500,35 @@ function VersionHistoryPanel() {
         aria-label={STRINGS.toolbarLabel}
         className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:overflow-hidden tw:border-b tw:px-2 tw:py-1.5"
       >
-        <ToggleGroup
-          type="single"
-          size="sm"
-          variant="outline"
-          value={history.panelScope}
-          aria-label={STRINGS.showVersionsOf}
-          className="tw:shrink-0"
-          onValueChange={(value) => {
-            if (value === 'chapter' || value === 'book')
-              setHistoryState(() => ({ panelScope: value }));
-          }}
-        >
-          <ToggleGroupItem
-            value="chapter"
-            title={STRINGS.scopeChapter(bookNameOf(history.book), location.chapter)}
-            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        {!isScopeExpandedOnly && (
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            value={history.panelScope}
+            aria-label={STRINGS.showVersionsOf}
+            className="tw:shrink-0"
+            onValueChange={(value) => {
+              if (value === 'chapter' || value === 'book')
+                setHistoryState(() => ({ panelScope: value }));
+            }}
           >
-            {STRINGS.chapterToggle}
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="book"
-            title={STRINGS.allOfBook(bookNameOf(history.book))}
-            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
-          >
-            {STRINGS.bookToggle}
-          </ToggleGroupItem>
-        </ToggleGroup>
+            <ToggleGroupItem
+              value="chapter"
+              title={STRINGS.scopeChapter(bookNameOf(history.book), location.chapter)}
+              className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+            >
+              {STRINGS.chapterToggle}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="book"
+              title={STRINGS.allOfBook(bookNameOf(history.book))}
+              className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+            >
+              {STRINGS.bookToggle}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        )}
         <span className="tw:hidden tw:shrink-0 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground tw:@min-[34rem]:inline">
           {STRINGS.versionCount(listed.length)}
         </span>
@@ -564,7 +570,14 @@ function VersionHistoryPanel() {
  * ends with the tab's close button.
  */
 function VersionHistoryWindow({ isTab = false }: { isTab?: boolean }) {
-  const history = useHistoryState();
+  const storedHistory = useHistoryState();
+  // Where only the full history has a wider scope, Power's tab lists the chapter's versions alone
+  // and opens the full history from its expand button.
+  const isScopeExpandedOnly = useIsWiderScopeExpandedOnly();
+  const isScopeInTab = !(isTab && isScopeExpandedOnly);
+  const history: typeof storedHistory = isScopeInTab
+    ? storedHistory
+    : { ...storedHistory, scope: 'chapter' };
   const { location } = useCombinedEditor();
   const listed = listedVersions(history, location.chapter);
   const selectedId = history.windowSelected;
@@ -604,13 +617,25 @@ function VersionHistoryWindow({ isTab = false }: { isTab?: boolean }) {
           aria-label={STRINGS.toolbarLabel}
           className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-2 tw:py-1.5"
         >
-          <InlineFilters hasScope />
+          <InlineFilters hasScope={isScopeInTab} />
           {!isFiltered && (
             <span className="tw:shrink-0 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground">
               {STRINGS.versionCount(listed.length)}
             </span>
           )}
           {list.steps}
+          {!isScopeInTab && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="tw:size-7 tw:shrink-0"
+              aria-label={STRINGS.expand}
+              title={STRINGS.expand}
+              onClick={() => setHistoryState(() => ({ isFullHistoryOpen: true }))}
+            >
+              <Maximize2 className="tw:size-4" />
+            </Button>
+          )}
           {isTab && <CloseTabButton />}
         </div>
         {isFiltered && (
@@ -713,6 +738,12 @@ function placementFor(mode: InterfaceMode): TabPlacement {
 function VersionHistoryOverlay() {
   const history = useHistoryState();
   const mode = useInterfaceMode();
+  // Simple's tab drops its Chapter | Book toggle where only the full history has a wider scope, so
+  // its versions, and the bar over the text, are the chapter's.
+  const isScopeExpandedOnly = useIsWiderScopeExpandedOnly();
+  useEffect(() => {
+    if (isScopeExpandedOnly) setHistoryState(() => ({ panelScope: 'chapter' }));
+  }, [isScopeExpandedOnly]);
   const { takeover, placeTab, onMainMenuCommand, showProjectText, location } = useCombinedEditor();
   const selectedId = takeover?.owner === 'versionHistory' ? takeover.cardId : undefined;
   const selected = findVersion(history, selectedId);

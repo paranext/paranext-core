@@ -60,6 +60,7 @@ import { useInterfaceMode } from '../combined-interface-mode';
 import { ChapterScopeToggle, OccurrencesHeading } from './exegetical-occurrences.component';
 import type { OccurrenceScope } from './exegetical-store';
 import { useOccurrencesPlace } from '../combined-occurrences-place.option';
+import { useIsWiderScopeExpandedOnly } from '../combined-list-scope.option';
 import {
   WRAPPING_BAR_ACTION_LABEL_CLASS_NAME,
   WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME,
@@ -754,6 +755,8 @@ export function BiblicalTermsPanel() {
   const isDrillDown = occurrencesPlace === 'drillDown';
   // Drawer: the same occurrences in a drawer over the list, leaving its found column showing.
   const isDrawer = occurrencesPlace === 'drawer';
+  // Only the full view may list more than the chapter: the tab drops its scope.
+  const isScopeExpandedOnly = useIsWiderScopeExpandedOnly();
   const isOverList = isDrillDown || isDrawer;
   // The drawer's occurrences come from the place its own scope dropdown says, the terms list's
   // scope in the other modes: the verse, chapter, book or every book.
@@ -780,9 +783,10 @@ export function BiblicalTermsPanel() {
     canGoBack,
   } = useFilterHistory(FIRST_FILTERS, sameFilters);
   // The listed terms and their draft: the editor's chapter's, or with Current book the book's. With
-  // the drawer, the tab lists the chapter's alone and its scope is the drawer's; the full view keeps
-  // the list's scope.
-  const listRange: RangeId = isDrawer && !isFullScreen ? 'chapter' : filters.range;
+  // the drawer, the tab lists the chapter's alone and its scope is the drawer's; so it does where
+  // only the full view has a scope. The full view keeps the list's scope.
+  const listRange: RangeId =
+    (isDrawer || isScopeExpandedOnly) && !isFullScreen ? 'chapter' : filters.range;
   const editorChapter = { book: location.book, chapter: location.chapter };
   // Current book lists the book's terms: those of its chapter 1, the only one with sample data.
   const isBookRange = listRange === 'book';
@@ -1259,9 +1263,10 @@ export function BiblicalTermsPanel() {
               </FilterChoice>
             )),
           }}
-          // With the drawer, the tab's list is always the chapter's: the scope is in the drawer.
+          // With the drawer, the tab's list is always the chapter's: the scope is in the drawer. Where
+          // only the full view has a wider scope, the tab has none.
           scope={
-            isDrawer && !isInFullScreen
+            (isDrawer || isScopeExpandedOnly) && !isInFullScreen
               ? undefined
               : {
                   name: STRINGS.rangeFilter,
@@ -1296,9 +1301,10 @@ export function BiblicalTermsPanel() {
           keepsSelectionOnViewOptions
           // One row at any width: the up and down hide first, then the dropdowns truncate.
           isOneRow
-          // Simple's tab opens the same view in a dialog below the title bar.
+          // Simple's tab opens the same view in a dialog below the title bar; so does Power's where
+          // only that view has a wider scope.
           expand={
-            !isInFullScreen && interfaceMode === 'simple'
+            !isInFullScreen && (interfaceMode === 'simple' || isScopeExpandedOnly)
               ? { label: STRINGS.expand, onClick: () => setIsFullScreen(true) }
               : undefined
           }

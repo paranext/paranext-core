@@ -9,6 +9,8 @@
  */
 import {
   Button,
+  Dialog,
+  DialogContent,
   Select,
   SelectContent,
   SelectItem,
@@ -21,6 +23,7 @@ import {
   CircleAlert,
   CircleCheck,
   EllipsisVertical,
+  Maximize2,
   MessageSquare,
   Play,
   Settings,
@@ -35,6 +38,12 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
+import {
+  FULL_APP_INSET_BACKDROP_CLASS_NAME,
+  FULL_APP_INSET_DIALOG_CLASS_NAME,
+} from '../combined-full-app-dialog';
+import { FullViewHeader } from '../combined-full-view-header';
+import { useIsWiderScopeExpandedOnly } from '../combined-list-scope.option';
 import { bookInfo, COMBINED_BOOK_NAME, COMBINED_CHAPTER } from '../combined-text.data';
 import { basicCheckName, type CheckingResult, resultRef } from './checking-assistant-results.data';
 import {
@@ -110,6 +119,8 @@ const STRINGS = {
   bookSampleOther: (name: string, chapter: number) =>
     `Sample: only ${name} ${chapter} has text, so the book shows the same results as the chapter.`,
   ellipsis: '…',
+  expand: 'Expand Checking Assistant',
+  fullViewDescription: 'The Checking Assistant’s results, checking this chapter or this book.',
 };
 
 /** How many words of the verse a card shows on each side of the marked words. */
@@ -139,7 +150,16 @@ function ResultSnippet({ text, mark }: { text: string; mark: string }) {
   );
 }
 
-function ResultCard({ store, result }: { store: CheckingStore; result: CheckingResult }) {
+function ResultCard({
+  store,
+  result,
+  onPicked,
+}: {
+  store: CheckingStore;
+  result: CheckingResult;
+  /** In the expanded view: the result always opens, and the view closes for it. */
+  onPicked?: () => void;
+}) {
   const verse = useResultVerse(result);
   const state = useCheckingState(store);
   const { open, toggle } = useCheckingSelection(store);
@@ -153,7 +173,8 @@ function ResultCard({ store, result }: { store: CheckingStore; result: CheckingR
     !isOpenResult(state, result.id) &&
     !(selection === 'active' && state.reopened.includes(result.id));
   const select = () => {
-    if (!isCollapsed) {
+    if (onPicked) onPicked();
+    else if (!isCollapsed) {
       toggle(result);
       return;
     }
@@ -346,9 +367,63 @@ function Tile({
   );
 }
 
+/**
+ * The tab: its results, and the expanded view where only that view checks the book. The store is
+ * the tab's, shared by both.
+ */
 function CheckingAssistantPanel() {
   const [store] = useState(createCheckingStore);
+  const [isExpanded, setIsExpanded] = useState(false);
+  useEffect(() => {
+    publishMountedCheckingStore(store);
+    return () => publishMountedCheckingStore(undefined);
+  }, [store]);
+  return (
+    <>
+      <CheckingResults store={store} onExpand={() => setIsExpanded(true)} />
+      {isExpanded && (
+        <Dialog open onOpenChange={(isOpen) => !isOpen && setIsExpanded(false)}>
+          <DialogContent
+            showCloseButton={false}
+            className={FULL_APP_INSET_DIALOG_CLASS_NAME}
+            overlayClassName={FULL_APP_INSET_BACKDROP_CLASS_NAME}
+            // Only Escape, Close and ✕ close it: a click outside, such as on the title bar, leaves
+            // it open.
+            onInteractOutside={(event) => event.preventDefault()}
+          >
+            <FullViewHeader
+              title={STRINGS.tabTitle}
+              description={STRINGS.fullViewDescription}
+              onClose={() => setIsExpanded(false)}
+            />
+            <div className="tw:min-h-0 tw:flex-1">
+              <CheckingResults store={store} onPicked={() => setIsExpanded(false)} />
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/**
+ * The results with their controls: the tab's (`onExpand`), or the expanded view's (`onPicked`).
+ * Where only the expanded view has a scope, the tab checks the chapter and has an expand button in
+ * the scope's place; a result picked in the expanded view closes it and opens in the text.
+ */
+function CheckingResults({
+  store,
+  onExpand,
+  onPicked,
+}: {
+  store: CheckingStore;
+  onExpand?: () => void;
+  onPicked?: () => void;
+}) {
+  const isInFullView = !!onPicked;
+  const isScopeHere = !useIsWiderScopeExpandedOnly() || isInFullView;
   const state = useCheckingState(store);
+  const shownScope = isScopeHere ? state.scope : 'chapter';
   const lists = useCheckingLists(store);
   // Exodus 1 and John 1 are drafted too: in them the tab shows their Basic check results, and the
   // AI checks as not run yet. Every other chapter shows Genesis 1's, as the sample always has.
@@ -358,10 +433,6 @@ function CheckingAssistantPanel() {
     ? `${otherBook?.name ?? otherChapter.book} ${otherChapter.chapter}`
     : undefined;
 
-  useEffect(() => {
-    publishMountedCheckingStore(store);
-    return () => publishMountedCheckingStore(undefined);
-  }, [store]);
   const { lastCardIds, forgetLastCard } = useCombinedEditor();
   const [isSetupMessageClosed, setIsSetupMessageClosed] = useState(false);
   // The chapters ("Exodus 1") whose "AI checks have not run" message was closed, as the setup
@@ -388,7 +459,7 @@ function CheckingAssistantPanel() {
   // eslint-disable-next-line no-null/no-null
   const listRef = useRef<HTMLDivElement>(null);
   useListStepper(
-    CHECKING_ASSISTANT_TAB_ID,
+    isInFullView ? `${CHECKING_ASSISTANT_TAB_ID}-expanded` : CHECKING_ASSISTANT_TAB_ID,
     () => listRef.current,
     (by) => {
       const at = inList.findIndex((result) => result.id === lastCardId);
@@ -417,31 +488,49 @@ function CheckingAssistantPanel() {
             <span className="tw:truncate tw:text-sm tw:text-muted-foreground tw:@sm:hidden tw:@xl:inline">
               {STRINGS.checking}
             </span>
-            <Select
-              value={state.scope}
-              onValueChange={(scope) =>
-                store.update((current) => ({
-                  ...current,
-                  scope: scope === 'book' ? 'book' : 'chapter',
-                }))
-              }
-            >
-              <SelectTrigger
-                size="sm"
-                aria-label={STRINGS.scopeLabel}
-                title={STRINGS.scopeLabel}
-                className="tw:h-7 tw:w-auto tw:min-w-0 tw:gap-1 tw:font-medium"
+            {isScopeHere && (
+              <Select
+                value={state.scope}
+                onValueChange={(scope) =>
+                  store.update((current) => ({
+                    ...current,
+                    scope: scope === 'book' ? 'book' : 'chapter',
+                  }))
+                }
               >
-                <SelectValue />
-              </SelectTrigger>
-              {/* Stays within the viewport, scrolling inside when there is not room. */}
-              <SelectContent className="tw:max-h-(--radix-select-content-available-height) tw:overflow-y-auto">
-                <SelectItem value="chapter">{otherPlace ?? STRINGS.scopeChapter}</SelectItem>
-                <SelectItem value="book">{otherBook?.name ?? STRINGS.scopeBook}</SelectItem>
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  size="sm"
+                  aria-label={STRINGS.scopeLabel}
+                  title={STRINGS.scopeLabel}
+                  className="tw:h-7 tw:w-auto tw:min-w-0 tw:gap-1 tw:font-medium"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                {/* Stays within the viewport, scrolling inside when there is not room. */}
+                <SelectContent className="tw:max-h-(--radix-select-content-available-height) tw:overflow-y-auto">
+                  <SelectItem value="chapter">{otherPlace ?? STRINGS.scopeChapter}</SelectItem>
+                  <SelectItem value="book">{otherBook?.name ?? STRINGS.scopeBook}</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            {!isScopeHere && (
+              <span className="tw:text-sm tw:font-medium">
+                {otherPlace ?? STRINGS.scopeChapter}
+              </span>
+            )}
           </span>
           <span className="tw:order-3 tw:flex tw:shrink-0 tw:items-center tw:gap-1.5 tw:@sm:order-6">
+            {!isScopeHere && onExpand && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={STRINGS.expand}
+                title={STRINGS.expand}
+                onClick={onExpand}
+              >
+                <Maximize2 />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -475,12 +564,12 @@ function CheckingAssistantPanel() {
             <span className="tw:@sm:hidden tw:@md:inline">{STRINGS.runAiChecks}</span>
           </Button>
           <span className="tw:order-6 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@sm:order-3">
-            {otherChapter && state.scope === 'book' && otherBook
+            {otherChapter && shownScope === 'book' && otherBook
               ? STRINGS.aiNotRunBook(otherBook.name, otherBook.verseCounts.length)
               : undefined}
-            {otherChapter && state.scope !== 'book' ? STRINGS.aiNotRunChapter : undefined}
+            {otherChapter && shownScope !== 'book' ? STRINGS.aiNotRunChapter : undefined}
             {!otherChapter &&
-              (state.scope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus)}
+              (shownScope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus)}
           </span>
         </div>
         <div className="tw:flex tw:items-center tw:gap-2">
@@ -533,7 +622,7 @@ function CheckingAssistantPanel() {
           isClosed={isSetupMessageClosed}
           onClose={() => setIsSetupMessageClosed(true)}
         />
-        {state.scope === 'book' && (
+        {shownScope === 'book' && (
           <p className="tw:text-xs tw:text-muted-foreground">
             {otherChapter && otherBook
               ? STRINGS.bookSampleOther(otherBook.name, otherChapter.chapter)
@@ -564,7 +653,7 @@ function CheckingAssistantPanel() {
             </div>
           )}
         {inList.map((result) => (
-          <ResultCard key={result.id} store={store} result={result} />
+          <ResultCard key={result.id} store={store} result={result} onPicked={onPicked} />
         ))}
         {inList.length === 0 && (
           <p className="tw:py-6 tw:text-center tw:text-sm tw:font-light tw:text-muted-foreground">
@@ -590,7 +679,7 @@ function CheckingAssistantPanel() {
             </button>
             {state.isAnsweredOpen &&
               answered.map((result) => (
-                <ResultCard key={result.id} store={store} result={result} />
+                <ResultCard key={result.id} store={store} result={result} onPicked={onPicked} />
               ))}
           </div>
         )}
@@ -611,7 +700,7 @@ function CheckingAssistantPanel() {
           </div>
         )}
       </div>
-      <ConfigureBasicChecksDialog store={store} />
+      {!isInFullView && <ConfigureBasicChecksDialog store={store} />}
     </div>
   );
 }
