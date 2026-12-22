@@ -31,7 +31,15 @@ import {
   useEvent,
 } from 'platform-bible-react';
 import { formatScrRef, type ScrollGroupId } from 'platform-bible-utils';
-import { useCallback, useState } from 'react';
+import {
+  createContext,
+  type RefObject,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 /** How many places each of the Back and Forward columns lists before its "…" row. */
 const PLACES_PER_COLUMN = 3;
@@ -45,6 +53,54 @@ export type HistoryFavorites = {
   /** Called with the whole new list when a favorite is added or removed. */
   onFavoritesChange: (favorites: SerializedVerseRef[]) => void;
 };
+
+/**
+ * The joined split button around the history menu and the book/chapter/verse control, which both
+ * open their popovers centred under it rather than under their own half.
+ */
+export const SplitButtonGroupContext = createContext<RefObject<HTMLElement | null> | undefined>(
+  undefined,
+);
+
+/**
+ * Radix `align` and `alignOffset` that centre an open popover under the whole split button from
+ * {@link SplitButtonGroupContext}. Radix ignores `alignOffset` with `align="center"`, so the popover
+ * is aligned to its trigger's start and shifted by the distance from there to where a centred
+ * popover starts. Measured each time it opens; Radix's collision handling still keeps it on screen.
+ * Without the context, the popover keeps `fallbackAlign`.
+ *
+ * Give the returned `contentRef` to the popover content. It is a callback ref because Radix mounts
+ * the content a render after it opens, too late for an effect that runs on opening to find it.
+ */
+export function useCenterUnderSplitButton<A extends string>(
+  triggerRef: RefObject<HTMLElement | null>,
+  isOpen: boolean,
+  fallbackAlign: A,
+): { align: A | 'start'; alignOffset?: number; contentRef: (content: HTMLElement | null) => void } {
+  const groupRef = useContext(SplitButtonGroupContext);
+  const [alignOffset, setAlignOffset] = useState(0);
+  // The content element is not mounted until the popover opens.
+  // eslint-disable-next-line no-null/no-null
+  const [content, setContent] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const group = groupRef?.current;
+    const trigger = triggerRef.current;
+    if (!isOpen || !group || !trigger || !content) return;
+    const groupRect = group.getBoundingClientRect();
+    const triggerRect = trigger.getBoundingClientRect();
+    const groupMiddle = groupRect.left + groupRect.width / 2;
+    const width = content.offsetWidth;
+    // In right-to-left, "start" is the trigger's right edge and the offset runs leftward.
+    setAlignOffset(
+      getComputedStyle(trigger).direction === 'rtl'
+        ? triggerRect.right - (groupMiddle + width / 2)
+        : groupMiddle - width / 2 - triggerRect.left,
+    );
+  }, [groupRef, triggerRef, content, isOpen]);
+  return groupRef
+    ? { align: 'start', alignOffset, contentRef: setContent }
+    : { align: fallbackAlign, contentRef: setContent };
+}
 
 const label = (scrRef: SerializedVerseRef) => formatScrRef(scrRef, 'English');
 
@@ -94,6 +150,11 @@ export function HistorySplitButtonMenu({
     },
     [scrollGroupId],
   );
+  const [isOpen, setIsOpen] = useState(false);
+  // React refs start as null until the elements mount.
+  // eslint-disable-next-line no-null/no-null
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const placement = useCenterUnderSplitButton(triggerRef, isOpen, 'start');
   // Which columns show every place rather than the first few. Each opening starts collapsed.
   const [expanded, setExpanded] = useState<{ back?: boolean; forward?: boolean }>({});
 
@@ -165,8 +226,10 @@ export function HistorySplitButtonMenu({
 
   return (
     <DropdownMenu
-      onOpenChange={(isOpen) => {
-        if (isOpen) setExpanded({});
+      open={isOpen}
+      onOpenChange={(open) => {
+        setIsOpen(open);
+        if (open) setExpanded({});
       }}
     >
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
@@ -174,6 +237,7 @@ export function HistorySplitButtonMenu({
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
               <Button
+                ref={triggerRef}
                 variant="outline"
                 size="icon"
                 className={cn('tw:h-8', className)}
@@ -190,7 +254,9 @@ export function HistorySplitButtonMenu({
         </Tooltip>
       </TooltipProvider>
       <DropdownMenuContent
-        align="start"
+        ref={placement.contentRef}
+        align={placement.align}
+        alignOffset={placement.alignOffset}
         className="tw:w-[26rem] tw:max-w-[calc(100vw-1rem)]"
         data-testid="toolbar-history-split-button-content"
       >

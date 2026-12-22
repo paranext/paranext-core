@@ -4,10 +4,11 @@
 // toggle buttons with a chevron that collapse or expand their section, all expanded at first and
 // kept as the user left them while the control stays mounted. While a search is typed every section
 // shows its matches with a plain heading, so a collapsed section never hides a match. Book rows come
-// from the forked `book-item.component.tsx` (the "read-only" badge). The unexported helpers it needs
-// are unchanged copies in this folder. The trigger's up/down chevron is lucide's ChevronsUpDown rather
-// than the library's tabler IconSelector, because tabler's types do not compile against the app's React
-// types.
+// from the forked `book-item.component.tsx` (the "read-only" badge). Inside the title bar's history
+// split button, the popover opens centred under the whole split button (`useCenterUnderSplitButton`).
+// The unexported helpers it needs are unchanged copies in this folder. The trigger's up/down chevron is
+// lucide's ChevronsUpDown rather than the library's tabler IconSelector, because tabler's types do not
+// compile against the app's React types.
 import {
   Button,
   ButtonGroup,
@@ -84,6 +85,7 @@ import {
 } from './book-chapter-control.utils';
 import { ChapterGrid } from './chapter-grid.component';
 import { VerseGrid } from './verse-grid.component';
+import { useCenterUnderSplitButton } from '../../platform/current-app-history-split-button';
 
 /**
  * Elements that can hold a tab stop. Deliberately narrower than `getFocusableElements` in
@@ -223,6 +225,15 @@ export function BookChapterControl({
   // Reference to the popover content, so Escape handling can tell whether focus is inside it
   // eslint-disable-next-line no-null/no-null
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const placement = useCenterUnderSplitButton(triggerRef, isCommandOpen, align);
+  const { contentRef: measureContent } = placement;
+  const setContentRef = useCallback(
+    (content: HTMLDivElement | null) => {
+      contentRef.current = content;
+      measureContent(content);
+    },
+    [measureContent],
+  );
   // Reference to the Command component
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   const commandRef = useRef<HTMLDivElement>(undefined!);
@@ -1408,10 +1419,11 @@ export function BookChapterControl({
         // window-blur focus return both follow the link), so a given id is applied to both, and
         // only when one is given.
         {...(id !== undefined ? { id } : {})}
-        ref={contentRef}
+        ref={setContentRef}
         forceMount
         className="tw:w-[280px] tw:p-0"
-        align={align}
+        align={placement.align}
+        alignOffset={placement.alignOffset}
         // Capture-phase handler at the popover root so grid / view-switch key handling works
         // regardless of which element inside the popover has focus. When `modal` is true Radix's
         // FocusScope frequently lands focus on the popover wrapper after a view transition (e.g.

@@ -59,7 +59,7 @@ import { HighlightPanel } from '../combined-highlight-panel.component';
 import { useInterfaceMode } from '../combined-interface-mode';
 import { ChapterScopeToggle, OccurrencesHeading } from './exegetical-occurrences.component';
 import type { OccurrenceScope } from './exegetical-store';
-import { useIsOccurrencesInTextOnly } from '../combined-occurrences-place.option';
+import { useOccurrencesPlace } from '../combined-occurrences-place.option';
 import {
   WRAPPING_BAR_ACTION_LABEL_CLASS_NAME,
   WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME,
@@ -100,6 +100,7 @@ import {
   AddRenderingButton,
   BiblicalTermOccurrences,
   OccurrencesActions,
+  TermOccurrencesDrillDown,
   filteredOccurrences,
   type OccurrenceFilter,
   OccurrenceFilterToggle,
@@ -729,8 +730,10 @@ export function BiblicalTermsPanel() {
   const [occurrenceScope, setOccurrenceScope] = useState<OccurrenceScope>('chapter');
   const isAcrossBooks = occurrenceScope === 'all';
   // In the text only: the occurrences are only highlighted in the project text, never listed
-  // beside it; the full view still lists them.
-  const isInTextOnly = useIsOccurrencesInTextOnly();
+  // beside it; the full view still lists them. Drill down: the tab lists them over its terms list.
+  const occurrencesPlace = useOccurrencesPlace();
+  const isInTextOnly = occurrencesPlace === 'textOnly';
+  const isDrillDown = occurrencesPlace === 'drillDown';
   // Whether the occurrences panel is expanded over the project text, with whole verses.
   const [isOccurrencesExpanded, setIsOccurrencesExpanded] = useState(false);
   // The filters, with every filter before them to step back through.
@@ -774,6 +777,11 @@ export function BiblicalTermsPanel() {
   // The term whose occurrences the project text highlights; the editor lists them beside the text.
   const highlightedTermId =
     highlight?.owner === BIBLICAL_TERMS_OWNER ? highlight.cardId : undefined;
+  // Drilling down, the highlighted term's occurrences cover the tab's terms list until Back to term
+  // list; another term highlighted (chosen, or stepped to) shows its occurrences again.
+  const [isBackAtTerms, setIsBackAtTerms] = useState(false);
+  useEffect(() => setIsBackAtTerms(false), [highlightedTermId]);
+  const isDrilledDown = isDrillDown && !!highlightedTermId && !isBackAtTerms;
 
   const comparativeTexts = comparativeNames
     .map((name) => COMPARATIVE_TEXTS.find((text) => text.shortName === name))
@@ -894,7 +902,7 @@ export function BiblicalTermsPanel() {
       // As the Dictionary's: the text reads normally until an occurrence is selected.
       isUndimmedUntilSelected: true,
       stepsThroughMatches: true,
-      areMatchesClickable: isInTextOnly,
+      areMatchesClickable: isInTextOnly || isDrillDown,
     });
   };
 
@@ -949,7 +957,7 @@ export function BiblicalTermsPanel() {
         (isAcrossBooks ? termCounterparts(highlightedTerm) : [highlightedTerm]).map((each) =>
           termOccurrences(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
         ),
-      ) + String(isInTextOnly)
+      ) + occurrencesPlace
     : '';
   useEffect(() => {
     if (highlightedTermId) openTerm(highlightedTermId, highlight?.selectedMatch);
@@ -1018,8 +1026,22 @@ export function BiblicalTermsPanel() {
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);
-    if (activeTermId === termId) showProjectText();
+    // Drilling down, choosing the term always shows its occurrences, even when it is open already.
+    if (isDrillDown) {
+      setIsBackAtTerms(false);
+      if (activeTermId !== termId) openTerm(termId);
+    } else if (activeTermId === termId) showProjectText();
     else openTerm(termId);
+  };
+
+  /** The terms list again, from the drilled-down occurrences, with the term still selected. */
+  const backToTerms = () => {
+    setIsBackAtTerms(true);
+    requestAnimationFrame(() => {
+      const row = cursorId ? document.getElementById(`biblical-terms-row-${cursorId}`) : undefined;
+      row?.scrollIntoView({ block: 'nearest' });
+      listRef.current?.focus({ preventScroll: true });
+    });
   };
 
   /** The keyboard in the tab's list, or (`isInFullScreen`) in the full-screen table. */
@@ -1135,6 +1157,24 @@ export function BiblicalTermsPanel() {
   );
 
   const sortLabel = SORTS.find((option) => isSameSort(option.sort, sort))?.label ?? '';
+
+  /** The selected term's occurrences, the scope toggle and actions with them. */
+  const occurrencesScope = (
+    <ChapterScopeToggle
+      chapter={highlightTarget ?? editorChapter}
+      value={occurrenceScope}
+      onChange={setOccurrenceScope}
+    />
+  );
+  const occurrencesActions = (termId: string) =>
+    isMissingListed || snap.guessedTermIds.includes(termId) ? (
+      <>
+        {isMissingListed && (
+          <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
+        )}
+        <OccurrencesActions termId={termId} />
+      </>
+    ) : undefined;
 
   const renderTerms = (isInFullScreen: boolean) => {
     const asTable = isInFullScreen || isWide;
@@ -1278,124 +1318,141 @@ export function BiblicalTermsPanel() {
             )
           }
         />
-        {!asTable && shown.length > 0 && (
-          <div className="tw:grid tw:shrink-0 tw:grid-cols-[52px_minmax(0,1fr)_auto] tw:border-b tw:py-1 tw:ps-3 tw:pe-1 tw:text-[11.5px] tw:leading-snug tw:font-semibold tw:text-muted-foreground">
-            <span aria-hidden>{STRINGS.headFound}</span>
-            <span aria-hidden>{STRINGS.headTermGloss}</span>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={`tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:size-6 tw:self-center ${sort ? 'tw:text-foreground' : ''}`}
-                  aria-label={fill(STRINGS.sort, { sort: sortLabel })}
-                  title={fill(STRINGS.sort, { sort: sortLabel })}
-                >
-                  <ArrowUpDown className="tw:size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent collisionPadding={8} align="end">
-                {SORTS.map((option) => (
-                  <FilterChoice
-                    key={option.label}
-                    isChecked={isSameSort(option.sort, sort)}
-                    onSelect={() => setSort(option.sort)}
+        {/* The list's part under the filters, which drilled-down occurrences cover in the tab. */}
+        <div className="tw:relative tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+          {!asTable && shown.length > 0 && (
+            <div className="tw:grid tw:shrink-0 tw:grid-cols-[52px_minmax(0,1fr)_auto] tw:border-b tw:py-1 tw:ps-3 tw:pe-1 tw:text-[11.5px] tw:leading-snug tw:font-semibold tw:text-muted-foreground">
+              <span aria-hidden>{STRINGS.headFound}</span>
+              <span aria-hidden>{STRINGS.headTermGloss}</span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={`tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:size-6 tw:self-center ${sort ? 'tw:text-foreground' : ''}`}
+                    aria-label={fill(STRINGS.sort, { sort: sortLabel })}
+                    title={fill(STRINGS.sort, { sort: sortLabel })}
                   >
-                    {option.label}
-                  </FilterChoice>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <span aria-hidden className="tw:col-start-2">
-              {STRINGS.headRenderings}
-            </span>
-          </div>
-        )}
-        {shown.length === 0 && (
-          <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:items-center tw:gap-2 tw:p-6 tw:text-center tw:text-muted-foreground">
-            <p>{STRINGS.noMatches}</p>
-          </div>
-        )}
-        {shown.length > 0 && asTable && (
-          <div
-            ref={isInFullScreen ? fullScreenListRef : listRef}
-            className="tw:min-h-0 tw:flex-1 tw:overflow-auto"
-          >
-            <Table
+                    <ArrowUpDown className="tw:size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent collisionPadding={8} align="end">
+                  {SORTS.map((option) => (
+                    <FilterChoice
+                      key={option.label}
+                      isChecked={isSameSort(option.sort, sort)}
+                      onSelect={() => setSort(option.sort)}
+                    >
+                      {option.label}
+                    </FilterChoice>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <span aria-hidden className="tw:col-start-2">
+                {STRINGS.headRenderings}
+              </span>
+            </div>
+          )}
+          {shown.length === 0 && (
+            <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:items-center tw:gap-2 tw:p-6 tw:text-center tw:text-muted-foreground">
+              <p>{STRINGS.noMatches}</p>
+            </div>
+          )}
+          {shown.length > 0 && asTable && (
+            <div
+              ref={isInFullScreen ? fullScreenListRef : listRef}
+              className="tw:min-h-0 tw:flex-1 tw:overflow-auto"
+            >
+              <Table
+                aria-label={STRINGS.terms}
+                aria-labelledby={undefined}
+                aria-activedescendant={cursorTermId && `${idPrefix}${cursorTermId}`}
+                onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
+                className="tw:group/terms"
+              >
+                <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
+                  <tr className="tw:border-b">
+                    {/* The found marker's column is narrow, its heading named for screen readers. */}
+                    <SortableHead
+                      label={STRINGS.headFound}
+                      column="found"
+                      sort={sort}
+                      onSort={setSort}
+                      isLabelHidden
+                    />
+                    <SortableHead
+                      label={STRINGS.headTerm}
+                      column="term"
+                      sort={sort}
+                      onSort={setSort}
+                    />
+                    <TableHead className="tw:h-8 tw:px-2 tw:text-muted-foreground">
+                      {STRINGS.headRenderings}
+                    </TableHead>
+                    <SortableHead
+                      label={STRINGS.headGloss}
+                      column="gloss"
+                      sort={sort}
+                      onSort={setSort}
+                    />
+                    {[
+                      ...comparativeTexts.map((text) =>
+                        fill(STRINGS.headComparative, { name: text.shortName }),
+                      ),
+                    ].map((heading) => (
+                      <TableHead key={heading} className="tw:h-8 tw:px-2 tw:text-muted-foreground">
+                        {heading}
+                      </TableHead>
+                    ))}
+                  </tr>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((term) => (
+                    <WideTermRow key={term.id} {...rowProps(term, isInFullScreen)} />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          {shown.length > 0 && !asTable && (
+            <div
+              ref={isInFullScreen ? fullScreenListRef : listRef}
+              role="listbox"
+              tabIndex={0}
               aria-label={STRINGS.terms}
-              aria-labelledby={undefined}
               aria-activedescendant={cursorTermId && `${idPrefix}${cursorTermId}`}
               onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
-              className="tw:group/terms"
+              className="tw:group/terms tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
             >
-              <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
-                <tr className="tw:border-b">
-                  {/* The found marker's column is narrow, its heading named for screen readers. */}
-                  <SortableHead
-                    label={STRINGS.headFound}
-                    column="found"
-                    sort={sort}
-                    onSort={setSort}
-                    isLabelHidden
-                  />
-                  <SortableHead
-                    label={STRINGS.headTerm}
-                    column="term"
-                    sort={sort}
-                    onSort={setSort}
-                  />
-                  <TableHead className="tw:h-8 tw:px-2 tw:text-muted-foreground">
-                    {STRINGS.headRenderings}
-                  </TableHead>
-                  <SortableHead
-                    label={STRINGS.headGloss}
-                    column="gloss"
-                    sort={sort}
-                    onSort={setSort}
-                  />
-                  {[
-                    ...comparativeTexts.map((text) =>
-                      fill(STRINGS.headComparative, { name: text.shortName }),
-                    ),
-                  ].map((heading) => (
-                    <TableHead key={heading} className="tw:h-8 tw:px-2 tw:text-muted-foreground">
-                      {heading}
-                    </TableHead>
-                  ))}
-                </tr>
-              </TableHeader>
-              <TableBody>
-                {shown.map((term) => (
-                  <WideTermRow key={term.id} {...rowProps(term, isInFullScreen)} />
-                ))}
-              </TableBody>
-            </Table>
+              {shown.map((term) => (
+                <NarrowTermRow key={term.id} {...rowProps(term, isInFullScreen)} />
+              ))}
+            </div>
+          )}
+          <div className="tw:flex tw:shrink-0 tw:justify-between tw:gap-2 tw:border-t tw:px-2.5 tw:py-1 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground">
+            <span className="tw:truncate">
+              {fill(STRINGS.status, { range: rangeLabel, ref: reference })}
+            </span>
+            <span>
+              {shown.length < chapterTerms.length
+                ? fill(STRINGS.filteredCount, { shown: shown.length, count: chapterTerms.length })
+                : fill(STRINGS.termCount, { count: chapterTerms.length })}
+            </span>
           </div>
-        )}
-        {shown.length > 0 && !asTable && (
-          <div
-            ref={isInFullScreen ? fullScreenListRef : listRef}
-            role="listbox"
-            tabIndex={0}
-            aria-label={STRINGS.terms}
-            aria-activedescendant={cursorTermId && `${idPrefix}${cursorTermId}`}
-            onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
-            className="tw:group/terms tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
-          >
-            {shown.map((term) => (
-              <NarrowTermRow key={term.id} {...rowProps(term, isInFullScreen)} />
-            ))}
-          </div>
-        )}
-        <div className="tw:flex tw:shrink-0 tw:justify-between tw:gap-2 tw:border-t tw:px-2.5 tw:py-1 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground">
-          <span className="tw:truncate">
-            {fill(STRINGS.status, { range: rangeLabel, ref: reference })}
-          </span>
-          <span>
-            {shown.length < chapterTerms.length
-              ? fill(STRINGS.filteredCount, { shown: shown.length, count: chapterTerms.length })
-              : fill(STRINGS.termCount, { count: chapterTerms.length })}
-          </span>
+          {!isInFullScreen && isDrilledDown && highlightedTermId && (
+            <TermOccurrencesDrillDown
+              termId={highlightedTermId}
+              toolbar={
+                <>
+                  {occurrencesScope}
+                  {occurrencesActions(highlightedTermId)}
+                </>
+              }
+              filter={shownOccurrences}
+              isAllBooks={isAcrossBooks}
+              onBack={backToTerms}
+            />
+          )}
         </div>
       </div>
     );
@@ -1404,31 +1461,12 @@ export function BiblicalTermsPanel() {
   return (
     <div ref={rootRef} className="tw:h-full tw:min-h-0">
       {renderTerms(false)}
-      {highlightedTermId && !isInTextOnly && (
+      {highlightedTermId && !isInTextOnly && !isDrillDown && (
         <HighlightPanel
-          title={
-            <OccurrencesHeading
-              toggle={
-                <ChapterScopeToggle
-                  chapter={highlightTarget ?? editorChapter}
-                  value={occurrenceScope}
-                  onChange={setOccurrenceScope}
-                />
-              }
-            />
-          }
+          title={<OccurrencesHeading toggle={occurrencesScope} />}
           // All | Missing while the terms missing renderings are listed, and Approve guessed
           // renderings while the term has guesses; with neither, no actions row.
-          actions={
-            isMissingListed || snap.guessedTermIds.includes(highlightedTermId) ? (
-              <>
-                {isMissingListed && (
-                  <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
-                )}
-                <OccurrencesActions termId={highlightedTermId} />
-              </>
-            ) : undefined
-          }
+          actions={occurrencesActions(highlightedTermId)}
           onClose={showProjectText}
           expansion={{
             isExpanded: isOccurrencesExpanded,

@@ -16,6 +16,7 @@ import {
 } from '@renderer/components/docking/simple-layout.data';
 import { TooltipProvider } from 'platform-bible-react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
+import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import { type ComponentProps, Fragment, useCallback, useMemo, useState } from 'react';
 import type {
   CurrentAppShellBox,
@@ -45,6 +46,7 @@ import {
 } from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
+import { NotInStoryPlaceholder } from './combined/combined-not-in-story.component';
 import {
   type DesignOption,
   useDesignOption,
@@ -179,7 +181,40 @@ function withActiveTab(
 }
 
 /** Adds the bets' tabs to Simple's columns and opens the given tabs. */
+/**
+ * Existing tabs, by web view type, that each bet works with besides its own tabs: the project
+ * editor for every bet that works on the text. A bet missing here uses none.
+ */
+const TABS_USED_BY_BET: Partial<Record<CombinedBet['id'], readonly string[]>> = {
+  find: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  checkingAssistant: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  exegetical: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  biblicalTerms: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  versionHistory: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  comments: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  // The PDF dialog opens from the project editor's ☰ menu and prints its text.
+  printExport: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+  verseOverview: [SCRIPTURE_EDITOR_WEBVIEW_TYPE],
+};
+
+/** Whether a bet's own story shows the tab: one of the bet's tabs, or one the bet works with. */
+function isTabUsedByBet(bet: CombinedBet, tab: CurrentAppShellPanel['tabs'][number]) {
+  const webViewType = webViewTypeOf(tab);
+  return (
+    bet.tabs.some(
+      (betTab) =>
+        betTab.tab.id === tab.id || (!!webViewType && betTab.replacesWebViewType === webViewType),
+    ) ||
+    (!!webViewType && !!TABS_USED_BY_BET[bet.id]?.includes(webViewType))
+  );
+}
+
+/**
+ * Puts the bets' tabs in Simple's columns. With a single bet (its own story), the tabs it does not
+ * use keep their title and icon but show {@link NotInStoryPlaceholder}.
+ */
 function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readonly string[]) {
+  const ownStoryBet = bets.length === 1 ? bets[0] : undefined;
   const transform = (box: CurrentAppShellBox): CurrentAppShellBox => ({
     ...box,
     children: box.children.map((child) => {
@@ -189,7 +224,14 @@ function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readon
       const columnTabs = bets.flatMap((bet) =>
         bet.tabs.filter((betTab) => betTab.column === column),
       );
-      return withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
+      const panel = withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
+      if (!ownStoryBet) return panel;
+      return {
+        ...panel,
+        tabs: panel.tabs.map((tab) =>
+          isTabUsedByBet(ownStoryBet, tab) ? tab : { ...tab, content: <NotInStoryPlaceholder /> },
+        ),
+      };
     }),
   });
   return transform;

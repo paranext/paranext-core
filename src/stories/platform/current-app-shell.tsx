@@ -125,7 +125,11 @@ import {
 import { InterfaceModeMockContext } from '../../../.storybook/mocks/interface-mode-mock-channel';
 import { MainMenuMockContext } from '../../../.storybook/mocks/main-menu-mock-channel';
 import { type CurrentAppMode, getCurrentAppMainMenu } from './current-app-menus';
-import { type HistoryFavorites, HistorySplitButtonMenu } from './current-app-history-split-button';
+import {
+  type HistoryFavorites,
+  HistorySplitButtonMenu,
+  SplitButtonGroupContext,
+} from './current-app-history-split-button';
 import { WindowControls, type WindowControlsOs } from './current-app-window-controls';
 
 export type { CurrentAppMode } from './current-app-menus';
@@ -431,25 +435,30 @@ const HISTORY_MENU_RECENT_LIMIT = 8;
 
 /** The ring the history split button flashes when the book or chapter changes. */
 const REFERENCE_FLASH_RING = '0 0 0 3px color-mix(in oklab, var(--primary) 45%, transparent)';
+/** The same ring fully transparent, so fading to it changes only the color, never the size. */
+const REFERENCE_FLASH_RING_FADED = '0 0 0 3px transparent';
+/** How long the flash lasts in all, and the share of it the ring holds at full strength. */
+const REFERENCE_FLASH_MS = 1800;
+const REFERENCE_FLASH_HOLD_UNTIL = 0.6;
 
 /**
- * Flashes `element` with a ring once, to draw the eye to a new book or chapter: a pulse of about
- * 800 ms, or under reduced motion a ring that just shows briefly and goes. While it runs the
- * element carries `data-reference-flash`.
+ * Flashes `element` with a ring once, to draw the eye to a new book or chapter: the ring grows in,
+ * holds, then fades, about 1.8 s in all. Under reduced motion the ring shows at once at its full
+ * size, holds and fades, with no growth. While it runs the element carries `data-reference-flash`.
  */
 function flashReference(element: HTMLElement | null) {
   if (!element) return;
   element.getAnimations().forEach((animation) => animation.cancel());
   const isReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const animation = element.animate(
-    isReducedMotion
-      ? [{ boxShadow: REFERENCE_FLASH_RING }, { boxShadow: REFERENCE_FLASH_RING }]
-      : [
-          { boxShadow: '0 0 0 0 transparent' },
-          { boxShadow: REFERENCE_FLASH_RING, offset: 0.25 },
-          { boxShadow: '0 0 0 0 transparent' },
-        ],
-    { duration: isReducedMotion ? 700 : 800, easing: 'ease-out' },
+    [
+      ...(isReducedMotion
+        ? [{ boxShadow: REFERENCE_FLASH_RING }]
+        : [{ boxShadow: '0 0 0 0 transparent' }, { boxShadow: REFERENCE_FLASH_RING, offset: 0.1 }]),
+      { boxShadow: REFERENCE_FLASH_RING, offset: REFERENCE_FLASH_HOLD_UNTIL, easing: 'ease-in' },
+      { boxShadow: REFERENCE_FLASH_RING_FADED },
+    ],
+    { duration: REFERENCE_FLASH_MS, easing: 'ease-out' },
   );
   element.setAttribute('data-reference-flash', '');
   const clear = () => {
@@ -1024,18 +1033,20 @@ export function CurrentAppToolbar({
             // Rounded like its buttons, so the flash's ring follows the control's outline.
             className="tw:rounded-lg"
           >
-            <HistorySplitButtonMenu
-              key={scrollGroupId}
-              scrollGroupId={scrollGroupId}
-              scrRef={scrRef}
-              onGoTo={setScrRef}
-              favorites={historySplitButton.favorites}
-              onFavoritesChange={historySplitButton.onFavoritesChange}
-              isDisabled={isScrRefDisabled}
-              disabledReason={scrRefDisabledReason}
-              shortcutLabels={shortcutLabels}
-            />
-            {bookChapterControl}
+            <SplitButtonGroupContext.Provider value={referenceGroupRef}>
+              <HistorySplitButtonMenu
+                key={scrollGroupId}
+                scrollGroupId={scrollGroupId}
+                scrRef={scrRef}
+                onGoTo={setScrRef}
+                favorites={historySplitButton.favorites}
+                onFavoritesChange={historySplitButton.onFavoritesChange}
+                isDisabled={isScrRefDisabled}
+                disabledReason={scrRefDisabledReason}
+                shortcutLabels={shortcutLabels}
+              />
+              {bookChapterControl}
+            </SplitButtonGroupContext.Provider>
           </ButtonGroup>
         ) : (
           !referenceControlsSlot && bookChapterControl

@@ -17,8 +17,8 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from 'platform-bible-react';
-import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
-import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Ban, Check, CircleCheck, CircleX, Plus, X } from 'lucide-react';
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BarStepButton } from '../combined-project-text.component';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -78,6 +78,13 @@ const STRINGS = {
   insertNote: 'Insert note…',
   showComments: 'Show comments ({count})',
   noteDraft: '{gloss} ({lemma}): ',
+  drilledRegion: 'Occurrences of {gloss}',
+  renderingsLine: 'Renderings: {renderings}',
+  guessedSuffix: ' (guessed)',
+  noRenderings: 'No renderings yet',
+  backToTerms: 'Back to term list',
+  closeOccurrences: 'Close the occurrences list',
+  closeOccurrencesTooltip: 'Close the occurrences list (Esc)',
 };
 
 const fill = (template: string, values: Record<string, string | number>) =>
@@ -671,5 +678,114 @@ export function BiblicalTermOccurrences({
         {STRINGS.help}
       </div>
     </div>
+  );
+}
+
+/**
+ * The selected term's occurrences over the tab's terms list, as Drill down in the list shows them:
+ * a header with the term, its gloss and its renderings, Back to term list and ✕ (or Esc) to return
+ * to the list, the occurrences' scope and actions, and the occurrences, each with its whole verse.
+ * The terms list stays mounted underneath, so going back finds it as it was left.
+ */
+export function TermOccurrencesDrillDown({
+  termId,
+  toolbar,
+  filter,
+  isAllBooks,
+  onBack,
+}: {
+  termId: string;
+  /** The occurrences' scope toggle and actions, in a row under the header. */
+  toolbar?: ReactNode;
+  filter: OccurrenceFilter;
+  isAllBooks: boolean;
+  onBack: () => void;
+}) {
+  const snap = useTermsStore();
+  const term = findTerm(termId);
+  const [summarySlot, setSummarySlot] = useState<HTMLElement | undefined>(undefined);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const sectionRef = useRef<HTMLElement>(null);
+  // Esc from the occurrences, or from the terms list they cover, goes back to the list. Caught
+  // before the occurrences' own Esc (which ends the highlight) and the list's.
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  useEffect(() => {
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      const area = sectionRef.current?.parentElement;
+      if (
+        event.key !== 'Escape' ||
+        !(event.target instanceof Node) ||
+        !area?.contains(event.target)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      onBackRef.current();
+    };
+    document.addEventListener('keydown', handleEscape, true);
+    return () => document.removeEventListener('keydown', handleEscape, true);
+  }, []);
+  if (!term) return undefined;
+  const renderings = snap.renderings[termId] ?? [];
+  const isGuessed = snap.guessedTermIds.includes(termId);
+  return (
+    <section
+      ref={sectionRef}
+      aria-label={fill(STRINGS.drilledRegion, { gloss: term.gloss })}
+      className="tw:absolute tw:inset-0 tw:z-20 tw:flex tw:flex-col tw:bg-background"
+    >
+      {/* Narrow, Back to term list shows its arrow only. */}
+      <div className="tw:@container tw:flex tw:shrink-0 tw:items-start tw:gap-1.5 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-2">
+        <div className="tw:min-w-0 tw:flex-1">
+          <TermTitle termId={termId} />
+          <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">
+            {renderings.length > 0
+              ? fill(STRINGS.renderingsLine, { renderings: renderings.join(', ') }) +
+                (isGuessed ? STRINGS.guessedSuffix : '')
+              : STRINGS.noRenderings}
+          </p>
+          <div ref={(element) => setSummarySlot(element ?? undefined)} />
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="tw:shrink-0 tw:px-2 tw:@min-[20rem]:px-2.5"
+          aria-label={STRINGS.backToTerms}
+          title={STRINGS.backToTerms}
+          onClick={onBack}
+        >
+          <ArrowLeft />
+          <span className="tw:hidden tw:@min-[20rem]:inline">{STRINGS.backToTerms}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="tw:size-7 tw:shrink-0"
+          aria-label={STRINGS.closeOccurrences}
+          title={STRINGS.closeOccurrencesTooltip}
+          onClick={onBack}
+        >
+          <X />
+        </Button>
+      </div>
+      {toolbar && (
+        <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1">
+          {toolbar}
+        </div>
+      )}
+      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+        <BiblicalTermOccurrences
+          key={termId}
+          termId={termId}
+          filter={filter}
+          isAllBooks={isAllBooks}
+          isWholeVerse
+          isReferenceBeside
+          summaryContainer={summarySlot}
+        />
+      </div>
+    </section>
   );
 }
