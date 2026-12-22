@@ -96,8 +96,12 @@ export function setOfferedDesignOptions(ids: readonly string[]) {
  */
 export function useOfferedDesignOption(option: DesignOption): string {
   const value = useDesignOption(option);
-  const isOffered = useSyncExternalStore(subscribe, () => offeredIds.has(option.id));
-  return isOffered ? value : option.defaultValue;
+  return useIsDesignOptionOffered(option) ? value : option.defaultValue;
+}
+
+/** Whether the current story's strip offers `option`. */
+export function useIsDesignOptionOffered(option: DesignOption): boolean {
+  return useSyncExternalStore(subscribe, () => offeredIds.has(option.id));
 }
 
 export function setDesignOption(id: string, value: string) {

@@ -152,13 +152,17 @@ const ALL_BETS: readonly CombinedBet[] = [
 ];
 
 /**
- * Default's bets: every bet, with automatic updates that start off. Turning them on in Help starts
- * the check and the download; the Automatic updates story has the whole flow from the start.
+ * Default's bets: every bet, with automatic updates that start off (turning them on in Help starts
+ * the check and the download; the Automatic updates story has the whole flow from the start), the
+ * Sync button without the Sync story's strip options, and Project settings.
  */
 const DEFAULT_BETS: readonly CombinedBet[] = [
   ...ALL_BETS.slice(0, ALL_BETS.indexOf(printExportBet) + 1),
   { ...autoUpdateBet, overlay: <AutoUpdateOverlay isInitiallyOn={false} /> },
-  ...ALL_BETS.slice(ALL_BETS.indexOf(printExportBet) + 1),
+  ...ALL_BETS.slice(ALL_BETS.indexOf(printExportBet) + 1).map((bet) =>
+    bet === syncBet ? { ...syncBet, designOptions: [] } : bet,
+  ),
+  projectSettingsBet,
 ];
 
 const PANEL_ID_BY_COLUMN: Record<SimpleColumn, string> = {

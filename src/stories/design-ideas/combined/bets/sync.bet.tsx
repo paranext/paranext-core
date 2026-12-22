@@ -23,7 +23,13 @@ import {
   syncButtonClassName,
 } from '../../sync-statuses';
 import type { CombinedBet } from '../combined-bet.model';
-import { type DesignOption, setDesignOption, useDesignOption } from '../combined-design-options';
+import {
+  type DesignOption,
+  setDesignOption,
+  useDesignOption,
+  useIsDesignOptionOffered,
+  useOfferedDesignOption,
+} from '../combined-design-options';
 import { useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_PROJECT_SHORT_NAME } from '../combined-text.data';
 
@@ -655,11 +661,18 @@ function Version7({
   }
 }
 
-/** The title bar's Sync button in the strip's situation, opening the strip's version of the popover. */
+/**
+ * The title bar's Sync button in the strip's situation, opening the strip's version of the popover.
+ * In a story whose strip does not offer the options, it starts in sync, keeps its situation to
+ * itself and opens version 1.
+ */
 function SyncStatus() {
+  const isSituationOffered = useIsDesignOptionOffered(SYNC_SITUATION_OPTION);
   const chosen = useDesignOption(SYNC_SITUATION_OPTION);
-  const situation: LocalSituation = isSituation(chosen) ? chosen : 'inSync';
-  const version = useDesignOption(SYNC_CLICK_OPTION);
+  const [ownSituation, setOwnSituation] = useState<LocalSituation>('inSync');
+  const shown = isSituationOffered ? chosen : ownSituation;
+  const situation: LocalSituation = isSituation(shown) ? shown : 'inSync';
+  const version = useOfferedDesignOption(SYNC_CLICK_OPTION);
   const { activateTab, navigateToVerse } = useCombinedEditor();
   const [isOpen, setIsOpen] = useState(false);
   const [direction, setDirection] = useState<SyncDirection>('both');
@@ -667,7 +680,8 @@ function SyncStatus() {
   const runRef = useRef<{ from: LocalSituation; timer: ReturnType<typeof setTimeout> } | undefined>(
     undefined,
   );
-  const setSituation = (next: LocalSituation) => setDesignOption(SYNC_SITUATION_OPTION.id, next);
+  const setSituation = (next: LocalSituation) =>
+    isSituationOffered ? setDesignOption(SYNC_SITUATION_OPTION.id, next) : setOwnSituation(next);
   // Picking another situation in the strip drops a sync started here.
   useEffect(() => {
     if (situation === 'syncing' || !runRef.current) return;
