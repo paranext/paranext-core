@@ -26,17 +26,11 @@
  */
 import { Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
-import {
-  SAMPLE_WEB_PROJECT_ID,
-  waitForAppReady,
-  waitForProjectMetadata,
-} from '../../../fixtures/helpers';
+import { SAMPLE_WEB_PROJECT_ID, waitForAppReady } from '../../../fixtures/helpers';
 import {
   navigateToolbarBcv,
   openScriptureEditorForProject,
 } from '../../../fixtures/scripture-editor-helpers';
-
-const WEBSOCKET_PORT = 8876;
 
 /** The top toolbar's BookChapterControl trigger — the only one in the main frame. */
 const BCV_TRIGGER = '[aria-label="book-chapter-trigger"]';
@@ -112,12 +106,6 @@ test.describe('Reference history', () => {
   // none on its own.
   test.beforeEach(async ({ mainPage }) => {
     await waitForAppReady(mainPage, { timeout: 180_000 });
-    await waitForProjectMetadata(
-      (project) => project.id?.toLowerCase() === SAMPLE_WEB_PROJECT_ID,
-      'the bundled sample WEB project',
-      WEBSOCKET_PORT,
-      60_000,
-    );
     await openScriptureEditorForProject(mainPage, SAMPLE_WEB_PROJECT_ID);
     // The open editor becomes the navigation target, so the control MUST enable. A hard
     // expectation, not a skip-if-disabled, so a regression fails loudly.
