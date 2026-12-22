@@ -4,8 +4,7 @@ import {
   computeTargetGridItem,
   fetchEndChapter,
   calculateTopMatch,
-  hasChapterVerseSeparator,
-  isChapterVerseSeparatorReserved,
+  getChapterVerseSeparator,
   deriveBookChapterControlBookLists,
   GRID_COLUMNS,
   SCRIPTURE_REGEX_PATTERNS,
@@ -299,14 +298,6 @@ describe('book-chapter-control.utils', () => {
         expect(calculateTopMatch(query, ['GEN', 'MAT', 'JHN'])).toBeUndefined();
       });
 
-      test('Reserves only the submit keys, and only after the chapter number', () => {
-        expect(isChapterVerseSeparatorReserved('GEN 1-5', [' ', '-'])).toBe(true);
-        expect(isChapterVerseSeparatorReserved('GEN 1-', [' ', '-'])).toBe(true);
-        expect(isChapterVerseSeparatorReserved('GEN 1:5', [' ', '-'])).toBe(false);
-        expect(isChapterVerseSeparatorReserved('GEN 1 5', [' ', '-'])).toBe(false);
-        expect(isChapterVerseSeparatorReserved('GEN 1-5')).toBe(false);
-      });
-
       test('Prefers an exact book name over a partial match that includes the chapter', () => {
         // PS3 is named "Psalms 152-155", which contains "Psalms 1"
         expect(calculateTopMatch('Psalms 1 12', ['PSA', 'PS2', 'PS3'])).toEqual({
@@ -328,13 +319,16 @@ describe('book-chapter-control.utils', () => {
         });
       });
 
-      test('Finds a separator only when it follows the chapter number', () => {
-        expect(hasChapterVerseSeparator('MAT 1:')).toBe(true);
-        expect(hasChapterVerseSeparator('MAT 1.')).toBe(true);
-        expect(hasChapterVerseSeparator('MAT 1.2')).toBe(true);
-        expect(hasChapterVerseSeparator('MAT 1')).toBe(false);
-        expect(hasChapterVerseSeparator('Korintus 1 5')).toBe(false);
-        expect(hasChapterVerseSeparator('1. Mose 3')).toBe(false);
+      test.each([
+        ['MAT 1:', ':'],
+        ['MAT 1.', '.'],
+        ['MAT 1.2', '.'],
+        ['MAT 1 - 2', '-'],
+        ['MAT 1', undefined],
+        ['Korintus 1 5', undefined],
+        ['1. Mose 3', undefined],
+      ])('Finds the separator after the chapter number in "%s"', (query, separator) => {
+        expect(getChapterVerseSeparator(query)).toBe(separator);
       });
 
       test('Caps chapter number with verse', () => {

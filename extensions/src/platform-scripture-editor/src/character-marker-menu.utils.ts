@@ -81,14 +81,15 @@ function canNestWithAppliedMarker(marker: string, currentCharacterMarker: string
  * @param selectionState How much of the selection this row's marker covers, or `undefined` while
  *   the menu has no coverage (it is only sampled on open).
  * @param marker This row's marker code.
- * @param currentCharacterMarker The marker the menu treats as applied, if any.
+ * @param markerToReplace The applied marker this row would have to replace. Absent when nothing is
+ *   applied, or when the two markers can nest.
  * @param canRemove Whether a remove operation was supplied.
  * @param canChange Whether a replace operation was supplied.
  */
 function isMarkerRowInert(
   selectionState: CharacterMarkerSelectionState | undefined,
   marker: string,
-  currentCharacterMarker: string | undefined,
+  markerToReplace: string | undefined,
   canRemove: boolean,
   canChange: boolean,
 ): boolean {
@@ -103,11 +104,10 @@ function isMarkerRowInert(
   // supplied.
   if (selectionState === 'all') return !canRemove;
   // Nothing applied: picking a marker adds it, which always works.
-  if (!currentCharacterMarker) return false;
-  if (canNestWithAppliedMarker(marker, currentCharacterMarker)) return false;
+  if (!markerToReplace) return false;
   // A marker IS applied: picking the same one again has no defined meaning, and picking a different
   // one needs the replace operation.
-  return marker === currentCharacterMarker || !canChange;
+  return marker === markerToReplace || !canChange;
 }
 
 /**
@@ -243,6 +243,11 @@ export function generateCharacterMarkerMenuListItems(
         const selectionState: CharacterMarkerSelectionState | undefined = coverage
           ? (coveredState ?? 'none')
           : undefined;
+        // The applied marker this row would have to replace; none when the two can nest
+        const markerToReplace =
+          currentCharacterMarker && !canNestWithAppliedMarker(marker, currentCharacterMarker)
+            ? currentCharacterMarker
+            : undefined;
         return {
           marker,
           title:
@@ -251,7 +256,7 @@ export function generateCharacterMarkerMenuListItems(
           isDisabled: isMarkerRowInert(
             selectionState,
             marker,
-            currentCharacterMarker,
+            markerToReplace,
             !!removeCharacterMarker,
             !!changeCharacterMarker,
           ),
@@ -283,12 +288,8 @@ export function generateCharacterMarkerMenuListItems(
               // (`libs/shared-react/src/plugins/usj/CharNodePlugin.tsx`) only coalesces *sibling*
               // CharNodes, so the nesting survives into the saved USJ. So when a marker is applied,
               // change it if the editor can, and otherwise stay inert.
-              if (
-                currentCharacterMarker &&
-                !canNestWithAppliedMarker(marker, currentCharacterMarker)
-              ) {
-                if (marker !== currentCharacterMarker)
-                  changeCharacterMarker?.(currentCharacterMarker, marker);
+              if (markerToReplace) {
+                if (marker !== markerToReplace) changeCharacterMarker?.(markerToReplace, marker);
               } else editorRef.current?.insertMarker(marker);
             }
             closeMarkersMenu();

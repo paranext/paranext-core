@@ -65,8 +65,7 @@ import {
   computeTargetGridItem,
   fetchEndChapter,
   groupBooksBySection,
-  hasChapterVerseSeparator,
-  isChapterVerseSeparatorReserved,
+  getChapterVerseSeparator,
   isBookBefore,
   isChapterBefore,
   isVerseBefore,
@@ -251,13 +250,18 @@ export function BookChapterControl({
     localizedBookNames,
   ]);
 
+  const chapterVerseSeparator = getChapterVerseSeparator(inputValue);
+  // In a range picker, where `-` ends the start reference, `GEN 1-5` must not read as Genesis 1:5
+  const isSeparatorReserved =
+    chapterVerseSeparator !== undefined && !!submitKeys?.includes(chapterVerseSeparator);
+
   // Get the current top match
   const topMatch = useMemo(
     () =>
-      isChapterVerseSeparatorReserved(inputValue, submitKeys)
+      isSeparatorReserved
         ? undefined
         : calculateTopMatch(inputValue, reachableBooks, localizedBookNames),
-    [inputValue, reachableBooks, localizedBookNames, submitKeys],
+    [isSeparatorReserved, inputValue, reachableBooks, localizedBookNames],
   );
 
   // The reference the top-match row shows, and the one selecting that row submits. Both read this
@@ -580,18 +584,12 @@ export function BookChapterControl({
     };
   }, []);
 
-  // Whether the current input contains a chapter-verse separator (punctuation, not a space)
-  const hasVerseSeparatorInInput = useMemo(
-    () => hasChapterVerseSeparator(inputValue),
-    [inputValue],
-  );
-
   // Whether we should show a verse grid for the current top match
   const shouldShowVerseGridForTopMatch = useMemo(() => {
     if (!getEndVerse || !topMatch || !topMatch.chapterNum) return false;
-    if (!hasVerseSeparatorInInput && topMatch.verseNum === undefined) return false;
+    if (!chapterVerseSeparator && topMatch.verseNum === undefined) return false;
     return getEndVerse(topMatch.book, topMatch.chapterNum) > 0;
-  }, [getEndVerse, topMatch, hasVerseSeparatorInInput]);
+  }, [getEndVerse, topMatch, chapterVerseSeparator]);
 
   // Only offer the expansion while browsing: searching already spans every reachable book, so the
   // control would sit there doing nothing.

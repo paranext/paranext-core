@@ -1,52 +1,35 @@
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import { getChaptersForBook, Section } from 'platform-bible-utils';
-import { ALL_ENGLISH_BOOK_NAMES, doesBookMatchQuery } from '@/components/shared/book.utils';
+import {
+  doesBookMatchQuery,
+  getLocalizedBookId,
+  getLocalizedBookName,
+} from '@/components/shared/book.utils';
 import { ArrowKey } from '@/utils/keyboard.util';
 import { Direction } from '@/utils/dir-helper.util';
 import { BookWithOptionalChapterAndVerse } from './book-chapter-control.types';
 
 // Smart parsing regex patterns
 export const SCRIPTURE_REGEX_PATTERNS = {
-  // Matches start of string (`^`), one or more non-colon/space words, optionally followed by space and more words (`([^:\s]+(?:\s+[^:\s]+)*)`), end of string (`$`), case-insensitive (`i`)
-  BOOK_ONLY: /^([^:\s]+(?:\s+[^:\s]+)*)$/i,
-  // Same as above, but followed by a space and a chapter number (`\s+(\d+)`)
-  BOOK_CHAPTER: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)$/i,
-  // Same as above, but followed by a space or any one punctuation mark or symbol, as in Paratext 9
-  // (`(?:\s*[\p{P}\p{S}]\s*|\s+)`), and optionally a verse number (`(\d*)`)
-  BOOK_CHAPTER_VERSE: /^([^:\s]+(?:\s+[^:\s]+)*)\s+(\d+)(?:\s*[\p{P}\p{S}]\s*|\s+)(\d*)$/iu,
+  // Matches one or more words that contain no colon (`(?<book>...)`)
+  BOOK_ONLY: /^(?<book>[^:\s]+(?:\s+[^:\s]+)*)$/i,
+  // Same as above, but followed by a space and a chapter number
+  BOOK_CHAPTER: /^(?<book>[^:\s]+(?:\s+[^:\s]+)*)\s+(?<chapter>\d+)$/i,
+  // Same as above, but followed by a space or any one punctuation mark or symbol, as in Paratext 9,
+  // and optionally a verse number
+  BOOK_CHAPTER_VERSE:
+    /^(?<book>[^:\s]+(?:\s+[^:\s]+)*)\s+(?<chapter>\d+)(?:\s*(?<separator>[\p{P}\p{S}])\s*|\s+)(?<verse>\d*)$/iu,
 } as const;
 
-export const SEARCH_QUERY_FORMATS = [
-  SCRIPTURE_REGEX_PATTERNS.BOOK_ONLY,
-  SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER,
-  SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER_VERSE,
-];
-
-/** A chapter number, a punctuation mark or symbol (captured), and optionally a verse number */
-const CHAPTER_VERSE_SEPARATOR_REGEX = /\s\d+\s*([\p{P}\p{S}])\s*\d*$/u;
-
 /**
- * Returns true if the query ends in a chapter number, a punctuation mark or symbol such as `:` or
- * `.`, and optionally a verse number. Used to decide whether to switch to verse selection when the
- * user is typing.
+ * Returns the punctuation mark or symbol the query has after the chapter number, such as `:` or
+ * `.`, if any.
  *
- * A space is not counted: in a book name that ends in a number, `Korintus 1 5` is chapter 5 of that
- * book, so only {@link calculateTopMatch} can tell whether the last number is a verse.
+ * A space is not returned: in a book name that ends in a number, `Korintus 1 5` is chapter 5 of
+ * that book, so only {@link calculateTopMatch} can tell whether the last number is a verse.
  */
-export function hasChapterVerseSeparator(query: string): boolean {
-  return CHAPTER_VERSE_SEPARATOR_REGEX.test(query.trim());
-}
-
-/**
- * Returns true if the character between the chapter and verse is one of `submitKeys`. In a range
- * picker, where `-` ends the start reference, `GEN 1-5` must not be read as Genesis 1:5.
- */
-export function isChapterVerseSeparatorReserved(
-  query: string,
-  submitKeys: readonly string[] = [],
-): boolean {
-  const separator = CHAPTER_VERSE_SEPARATOR_REGEX.exec(query.trim())?.[1];
-  return separator !== undefined && submitKeys.includes(separator);
+export function getChapterVerseSeparator(query: string): string | undefined {
+  return SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER_VERSE.exec(query.trim())?.groups?.separator;
 }
 
 /** Returns true if `bookId` appears strictly before `lowerBound.book` in canon order. */
@@ -93,94 +76,70 @@ export function fetchEndChapter(bookId: string) {
   return getChaptersForBook(Canon.bookIdToNumber(bookId));
 }
 
+type LocalizedBookNames = Map<string, { localizedId: string; localizedName: string }>;
+
 /** Finds the available book whose English or localized id or full name is exactly `book`. */
 function findExactBook(
   book: string,
   availableBooks: string[],
-  localizedBookNames?: Map<string, { localizedId: string; localizedName: string }>,
+  localizedBookNames?: LocalizedBookNames,
 ): string | undefined {
   const query = book.toLowerCase();
-  const localizedBooks = Array.from(localizedBookNames?.entries() ?? []);
+  // In priority order: an id wins over a name
   return [
-    Canon.isBookIdValid(book) ? book.toUpperCase() : undefined,
-    localizedBooks.find(([, { localizedId }]) => localizedId.toLowerCase() === query)?.[0],
-    Object.keys(ALL_ENGLISH_BOOK_NAMES).find(
-      (bookId) => ALL_ENGLISH_BOOK_NAMES[bookId].toLowerCase() === query,
-    ),
-    localizedBooks.find(([, { localizedName }]) => localizedName.toLowerCase() === query)?.[0],
-  ].find((bookId) => bookId !== undefined && availableBooks.includes(bookId));
+    (bookId: string) => bookId,
+    (bookId: string) => getLocalizedBookId(bookId, localizedBookNames),
+    (bookId: string) => getLocalizedBookName(bookId),
+    (bookId: string) => getLocalizedBookName(bookId, localizedBookNames),
+  ]
+    .map((getLabel) => availableBooks.find((bookId) => getLabel(bookId).toLowerCase() === query))
+    .find((bookId) => bookId !== undefined);
+}
+
+/** Finds the available book that `book` partly matches, if exactly one does. */
+function findOnlyPartialBook(
+  book: string,
+  availableBooks: string[],
+  localizedBookNames?: LocalizedBookNames,
+): string | undefined {
+  const matches = availableBooks.filter((bookId) =>
+    doesBookMatchQuery(bookId, book, localizedBookNames),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function calculateTopMatch(
   query: string,
   availableBooks: string[],
-  localizedBookNames?: Map<string, { localizedId: string; localizedName: string }>,
+  localizedBookNames?: LocalizedBookNames,
 ): BookWithOptionalChapterAndVerse | undefined {
-  if (!query.trim() || availableBooks.length === 0) return undefined;
+  const trimmedQuery = query.trim();
 
-  // First try smart parsing with regex patterns
-  const topMatch = SEARCH_QUERY_FORMATS.reduce(
-    (result: BookWithOptionalChapterAndVerse | undefined, format) => {
-      if (result) return result;
+  const readAs = (
+    format: RegExp,
+    findBook: typeof findExactBook,
+  ): BookWithOptionalChapterAndVerse | undefined => {
+    const { book, chapter, verse } = format.exec(trimmedQuery)?.groups ?? {};
+    const bookId = book && findBook(book, availableBooks, localizedBookNames);
+    if (!bookId) return undefined;
 
-      const matches = format.exec(query.trim());
-      if (matches) {
-        const [book, chapter = undefined, verse = undefined] = matches.slice(1);
+    let chapterNum = chapter ? parseInt(chapter, 10) : undefined;
+    if (chapterNum && chapterNum > fetchEndChapter(bookId))
+      chapterNum = Math.max(fetchEndChapter(bookId), 1);
+    return { book: bookId, chapterNum, verseNum: verse ? parseInt(verse, 10) : undefined };
+  };
 
-        // `Psalms 1 12` also reads as chapter 12 of a book called "Psalms 1", which partly matches
-        // "Psalms 152-155". Leave it to the verse format when only that reading names a book exactly.
-        if (format === SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER) {
-          const verseMatch = SCRIPTURE_REGEX_PATTERNS.BOOK_CHAPTER_VERSE.exec(query.trim());
-          if (
-            verseMatch &&
-            findExactBook(verseMatch[1], availableBooks, localizedBookNames) &&
-            !findExactBook(book, availableBooks, localizedBookNames)
-          )
-            return undefined;
-        }
-
-        let validBookId: string | undefined;
-
-        // Match for partial book name or id
-
-        const allPotentialMatches = availableBooks.filter((bookId) => {
-          return doesBookMatchQuery(bookId, book, localizedBookNames);
-        });
-
-        // Only create a topMatch if exactly one book could match
-        if (allPotentialMatches.length === 1) {
-          [validBookId] = allPotentialMatches;
-        }
-
-        // Match for exact book id or name. This is only performed when a chapter number is provided,
-        // to prevent edge cases where a search for e.g. `jud` would generate a top match for 'Jude',
-        // even though 'Judges' would also be a valid match, or `john` only matches `John` but not
-        // `1 John`, `2 John` and `3 John`
-        if (!validBookId && chapter)
-          validBookId = findExactBook(book, availableBooks, localizedBookNames);
-
-        if (validBookId) {
-          let chapterNum = chapter ? parseInt(chapter, 10) : undefined;
-          if (chapterNum && chapterNum > fetchEndChapter(validBookId))
-            chapterNum = Math.max(fetchEndChapter(validBookId), 1);
-          const verseNum = verse ? parseInt(verse, 10) : undefined;
-
-          return {
-            book: validBookId,
-            chapterNum,
-            verseNum,
-          };
-        }
-      }
-
-      return undefined;
-    },
-    undefined,
+  const { BOOK_ONLY, BOOK_CHAPTER, BOOK_CHAPTER_VERSE } = SCRIPTURE_REGEX_PATTERNS;
+  // Without a chapter, an exact name is not enough: `jud` could be Jude or Judges, and `john` could
+  // be John or 1 John. With one, an exact name wins over a partial match, so `Psalms 1 12` is Psalms
+  // 1:12 rather than chapter 12 of "Psalms 152-155".
+  return (
+    readAs(BOOK_ONLY, findOnlyPartialBook) ??
+    readAs(BOOK_CHAPTER, findExactBook) ??
+    readAs(BOOK_CHAPTER_VERSE, findExactBook) ??
+    readAs(BOOK_CHAPTER, findOnlyPartialBook) ??
+    readAs(BOOK_CHAPTER_VERSE, findOnlyPartialBook)
   );
-
-  if (topMatch) return topMatch;
-
-  return undefined;
 }
 
 /** Grouped and flattened book lists a `BookChapterControl` renders. */

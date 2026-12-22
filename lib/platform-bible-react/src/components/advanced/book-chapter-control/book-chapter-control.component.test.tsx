@@ -554,27 +554,8 @@ describe('BookChapterControl additional books', () => {
     expect(await screen.findByRole('option', { name: /Revelation 1:1/ })).toBeInTheDocument();
   });
 
-  test('a typed reference to an additional book submits', async () => {
-    const handleSubmit = vi.fn();
-    render(
-      <BookChapterControl
-        scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
-        handleSubmit={handleSubmit}
-        getActiveBookIds={getProjectBooks}
-        getAdditionalBookIds={getExtraBooks}
-      />,
-    );
-
-    await userEvent.click(getTrigger());
-    await userEvent.type(getSearchInput(), 'rev 3:4{Enter}');
-
-    await waitFor(() =>
-      expect(handleSubmit).toHaveBeenCalledWith({ book: 'REV', chapterNum: 3, verseNum: 4 }),
-    );
-  });
-
-  test.each(['rev 3.4{Enter}', 'rev 3 4{Enter}'])(
-    'a reference typed in the Paratext 9 format "%s" submits',
+  test.each(['rev 3:4{Enter}', 'rev 3.4{Enter}', 'rev 3 4{Enter}'])(
+    'a reference to an additional book typed as "%s" submits',
     async (typed) => {
       const handleSubmit = vi.fn();
       render(
@@ -583,7 +564,6 @@ describe('BookChapterControl additional books', () => {
           handleSubmit={handleSubmit}
           getActiveBookIds={getProjectBooks}
           getAdditionalBookIds={getExtraBooks}
-          getEndVerse={() => 30}
         />,
       );
 
