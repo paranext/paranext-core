@@ -433,17 +433,21 @@ const CONFIGURE_AREA_FULL_WIDTH_CSS = `
 /** How many past places the history menu's Recent group lists. */
 const HISTORY_MENU_RECENT_LIMIT = 8;
 
-/** The ring the history split button flashes when the book or chapter changes. */
-const REFERENCE_FLASH_RING = '0 0 0 3px color-mix(in oklab, var(--primary) 45%, transparent)';
+/**
+ * The ring the history split button flashes when the book or chapter changes: Tailwind's
+ * yellow-400, a step deeper than the highlight yellow its halves take on.
+ */
+const REFERENCE_FLASH_RING = '0 0 0 3px oklch(85.2% 0.199 91.936)';
 /** The same ring fully transparent, so fading to it changes only the color, never the size. */
 const REFERENCE_FLASH_RING_FADED = '0 0 0 3px transparent';
 /**
- * The theme's warning colors, which both halves of the split button take on during the flash. The
- * foreground is the pair made to be read on the warning background in light and dark themes.
+ * The highlight colors both halves of the split button take on during the flash: the design
+ * stories' highlight yellow, Tailwind's yellow-200 with black text, the same in the light and the
+ * dark theme (`HIGHLIGHT_MARK_CLASS_NAME` in `design-ideas/combined/combined-highlight-mark.ts`).
  */
 const REFERENCE_FLASH_BUTTON = {
-  backgroundColor: 'var(--warning)',
-  color: 'var(--warning-foreground)',
+  backgroundColor: 'oklch(94.5% 0.129 101.54)',
+  color: 'black',
 };
 /** How long the flash lasts in all, and the share of it held at full strength. */
 const REFERENCE_FLASH_MS = 3000;
@@ -453,9 +457,9 @@ const REFERENCE_FLASH_IN = 0.05;
 
 /**
  * Flashes the history split button once, to draw the eye to a new book or chapter: a ring around
- * `element` and the warning colors on both its halves come in, hold for about 2 s, then fade, about
- * 3 s in all. Under reduced motion they show at once at full strength, with no growing ring, then
- * fade in color only. While it runs the element carries `data-reference-flash`.
+ * `element` and the highlight colors on both its halves come in, hold for about 2 s, then fade,
+ * about 3 s in all. Under reduced motion they show at once at full strength, with no growing ring,
+ * then fade in color only. While it runs the element carries `data-reference-flash`.
  */
 function flashReference(element: HTMLElement | null) {
   if (!element) return;

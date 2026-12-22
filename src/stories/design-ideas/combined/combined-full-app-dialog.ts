@@ -47,7 +47,13 @@ export function useFullAppDialogArea() {
     let top = '';
     const update = () => {
       const titleBar = document.querySelector(TITLE_BAR_SELECTOR);
-      const next = titleBar ? `${Math.round(titleBar.getBoundingClientRect().bottom)}px` : '';
+      // Dialogs are placed in `<body>`'s box, which is the whole page unless `<body>` is drawn as a
+      // smaller, possibly scaled, window (see `WINDOWED_CSS` in the design strip).
+      const body = document.body.getBoundingClientRect();
+      const scale = document.body.offsetWidth ? body.width / document.body.offsetWidth : 1;
+      const next = titleBar
+        ? `${Math.round((titleBar.getBoundingClientRect().bottom - body.top) / scale)}px`
+        : '';
       if (next === top) return;
       top = next;
       if (next) root.style.setProperty(APP_TOP_VARIABLE, next);

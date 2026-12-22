@@ -133,7 +133,8 @@ function buildPicker(){
     }
   }
   place();
-  new MutationObserver(place).observe(document.body,{childList:true,subtree:true});
+  // The whole page: the design strip moves out of <body> while its window is not maximized.
+  new MutationObserver(place).observe(document.documentElement,{childList:true,subtree:true});
 }
 // A notice over the whole page on every load: what this artifact is, and that nothing in it is
 // decided. It closes with its button, Escape or a click outside the card.

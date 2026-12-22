@@ -4,8 +4,10 @@
  * design questions of the story and its bets. Styled apart from the app on purpose, so it never
  * reads as part of the design under review.
  */
-import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { WindowSizeContext } from '../../platform/current-app-window-controls';
+import { toggleWindowMaximized, useIsWindowMaximized } from './combined-window-size';
 import { ThemeMockContext } from '../../../../.storybook/mocks/theme-mock-channel';
 import { useFullAppDialogArea } from './combined-full-app-dialog';
 import { useCombinedThemeMock } from './combined-theme';
@@ -238,6 +240,118 @@ const FRAME_CSS = `
   height: 100%;
 }`;
 
+/** The window's size when it is not maximized, and its least distance from the desktop's edges. */
+const WINDOW_WIDTH_PX = 1280;
+const WINDOW_HEIGHT_PX = 720;
+const DESKTOP_MARGIN_PX = 24;
+
+/**
+ * The window when it is not maximized: `<body>` becomes the 1280 × 720 window, centred on a desktop
+ * under the strip, which moves out of `<body>` to the top of the page. Making `<body>` the window
+ * keeps what portals to `<body>` (dialogs, popovers, menus, tooltips, full views) inside it: the
+ * window's transform makes it the containing block of their fixed positions. They are not clipped
+ * to it: popovers still keep clear of the canvas's edges rather than the window's, so one opened by
+ * the window's edge may reach past it, rather than being cut off; the story's own root is clipped
+ * to the window instead. Radix places popovers, menus, selects and tooltips in the canvas's
+ * coordinates (Floating UI never takes `<body>` for their containing block), so their wrappers are
+ * moved back by the window's offset and scale: they sit where Radix means them to, at the canvas's
+ * size rather than the window's. On a canvas too small for it, the window is scaled down whole, so
+ * its layout stays the one it has at 1280 × 720. {@link useDesktopPlacement} sets the variables.
+ */
+const WINDOWED_CSS = `
+html {
+  overflow: hidden;
+  background: linear-gradient(160deg, #6b7a8c, #3f4a57) fixed !important;
+}
+html body {
+  position: fixed !important;
+  left: var(--combined-window-left, 0px) !important;
+  top: var(--combined-window-top, 0px) !important;
+  width: ${WINDOW_WIDTH_PX}px !important;
+  height: ${WINDOW_HEIGHT_PX}px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  transform: scale(var(--combined-window-scale, 1));
+  transform-origin: 0 0;
+  background: var(--background);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35), 0 24px 64px rgb(0 0 0 / 0.45);
+}
+[data-combined-window-root] {
+  height: ${WINDOW_HEIGHT_PX}px;
+}
+html body #storybook-root {
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+[data-radix-popper-content-wrapper] {
+  translate: calc(var(--combined-window-left, 0px) / var(--combined-window-scale, 1) * -1)
+    calc(var(--combined-window-top, 0px) / var(--combined-window-scale, 1) * -1);
+  scale: calc(1 / var(--combined-window-scale, 1));
+  transform-origin: 0 0 !important;
+}`;
+
+/** MacOS rounds a window's corners. */
+const WINDOWED_MACOS_CSS = `
+html body {
+  border-radius: 10px;
+}`;
+
+const DESKTOP_VARIABLES = [
+  '--combined-window-left',
+  '--combined-window-top',
+  '--combined-window-scale',
+] as const;
+
+/**
+ * A place for the strip outside `<body>` while the window is not maximized, appended to `<html>`
+ * while mounted. React portals aimed at `<html>` itself land in `<body>`, so it needs its own.
+ */
+function useDesktopStripHost(isMaximized: boolean): HTMLElement | undefined {
+  const [host] = useState(() => document.createElement('div'));
+  useLayoutEffect(() => {
+    if (isMaximized) return undefined;
+    host.setAttribute('data-combined-desktop-strip', '');
+    host.style.cssText = 'position: fixed; inset: 0 0 auto 0;';
+    document.documentElement.appendChild(host);
+    return () => host.remove();
+  }, [host, isMaximized]);
+  return isMaximized ? undefined : host;
+}
+
+/**
+ * While the window is not maximized, centres it on the desktop below the strip and scales it down
+ * when the desktop is smaller than the window, through variables on `<html>` that
+ * {@link WINDOWED_CSS} reads.
+ */
+function useDesktopPlacement(isMaximized: boolean) {
+  useLayoutEffect(() => {
+    if (isMaximized) return undefined;
+    const root = document.documentElement;
+    const place = () => {
+      const width = window.innerWidth;
+      const height = window.innerHeight - DESIGN_STRIP_HEIGHT_PX;
+      const scale = Math.min(
+        1,
+        (width - 2 * DESKTOP_MARGIN_PX) / WINDOW_WIDTH_PX,
+        (height - 2 * DESKTOP_MARGIN_PX) / WINDOW_HEIGHT_PX,
+      );
+      const left = (width - WINDOW_WIDTH_PX * scale) / 2;
+      const top = DESIGN_STRIP_HEIGHT_PX + (height - WINDOW_HEIGHT_PX * scale) / 2;
+      root.style.setProperty('--combined-window-left', `${left}px`);
+      root.style.setProperty('--combined-window-top', `${top}px`);
+      root.style.setProperty('--combined-window-scale', String(scale));
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      DESKTOP_VARIABLES.forEach((variable) => root.style.removeProperty(variable));
+    };
+  }, [isMaximized]);
+}
+
 /**
  * The strip above `children`, together exactly the screen's height. The window's user menu sets the
  * appearance, and full-app dialogs learn where the app area starts.
@@ -254,22 +368,47 @@ export function WithCombinedDesignStrip({
 }) {
   const themeMock = useCombinedThemeMock();
   const panelColours = usePanelColours();
+  const windowOs = useWindowOs();
+  const isMaximized = useIsWindowMaximized();
+  const windowSize = useMemo(
+    () => ({ isMaximized, onToggleMaximized: toggleWindowMaximized }),
+    [isMaximized],
+  );
   useFullAppDialogArea();
+  useDesktopPlacement(isMaximized);
+  const desktopStripHost = useDesktopStripHost(isMaximized);
+  const strip = <CombinedDesignStrip bets={bets} storyOptions={storyOptions} />;
   return (
     <ThemeMockContext.Provider value={themeMock}>
-      <div className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden">
-        <CombinedDesignStrip bets={bets} storyOptions={storyOptions} />
+      <WindowSizeContext.Provider value={windowSize}>
         <div
-          data-design-strip-frame
-          data-panel-colours={panelColours}
-          className="tw:relative tw:min-h-0 tw:flex-1"
+          data-combined-window-root
+          className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden"
         >
-          <style>{FRAME_CSS}</style>
-          <style>{PANEL_COLOURS_CSS}</style>
-          <style>{LOGO_THEME_CSS}</style>
-          {children}
+          {/* Out of the window while it is not maximized, at the top of the page. The window's content
+            keeps its place in the tree either way, so toggling never remounts it. */}
+          {desktopStripHost
+            ? createPortal(
+                <>
+                  {strip}
+                  <style>{WINDOWED_CSS}</style>
+                  {windowOs === 'macos' && <style>{WINDOWED_MACOS_CSS}</style>}
+                </>,
+                desktopStripHost,
+              )
+            : strip}
+          <div
+            data-design-strip-frame
+            data-panel-colours={panelColours}
+            className="tw:relative tw:min-h-0 tw:flex-1"
+          >
+            <style>{FRAME_CSS}</style>
+            <style>{PANEL_COLOURS_CSS}</style>
+            <style>{LOGO_THEME_CSS}</style>
+            {children}
+          </div>
         </div>
-      </div>
+      </WindowSizeContext.Provider>
     </ThemeMockContext.Provider>
   );
 }
