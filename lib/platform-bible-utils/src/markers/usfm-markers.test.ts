@@ -40,6 +40,7 @@ describe('isCharacterMarker', () => {
     expect(isCharacterMarker('bd')).toBe(true);
     expect(isCharacterMarker('it')).toBe(true);
     expect(isCharacterMarker('k')).toBe(true);
+    expect(isCharacterMarker('w')).toBe(true);
   });
 
   // `v`, `va`, `vp`, and `ca` are chapter/verse numbering markers typed `MarkerType.Character` even
@@ -69,6 +70,17 @@ describe('isCharacterMarker', () => {
     expect(isCharacterMarker('')).toBe(false);
     expect(isCharacterMarker('notamarker')).toBe(false);
   });
+});
+
+describe('glossary and index markers', () => {
+  it.each(['w', 'wa', 'wg', 'wh', 'ndx'])(
+    'offers \\%s in body text, notes and references',
+    (marker) => {
+      ['p', 'q1', 's1', 'li1', 'f', 'x'].forEach((parent) => {
+        expect(Object.values(usfmMarkers[parent].children ?? {}).flat()).toContain(marker);
+      });
+    },
+  );
 });
 
 describe('isCharacterMarker and isBlockMarker invariants', () => {

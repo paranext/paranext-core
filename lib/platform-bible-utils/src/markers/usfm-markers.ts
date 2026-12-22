@@ -316,6 +316,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   io1: {
@@ -342,6 +343,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   io2: {
@@ -368,6 +370,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   io3: {
@@ -394,6 +397,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   io4: {
@@ -420,6 +424,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ior: {
@@ -454,6 +459,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   im: {
@@ -480,6 +486,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ipi: {
@@ -506,6 +513,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   imi: {
@@ -532,6 +540,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ili: {
@@ -558,6 +567,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ili1: {
@@ -584,6 +594,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ili2: {
@@ -610,6 +621,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ipq: {
@@ -636,6 +648,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   imq: {
@@ -662,6 +675,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ipr: {
@@ -688,6 +702,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ib: {
@@ -723,6 +738,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   iq1: {
@@ -749,6 +765,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   iq2: {
@@ -775,6 +792,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   iq3: {
@@ -801,6 +819,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   iex: {
@@ -881,6 +900,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   v: {
@@ -953,6 +973,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   m: {
@@ -983,6 +1004,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   po: {
@@ -1012,6 +1034,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pr: {
@@ -1042,6 +1065,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   cls: {
@@ -1079,6 +1103,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pm: {
@@ -1107,6 +1132,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pmc: {
@@ -1135,6 +1161,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pmr: {
@@ -1163,6 +1190,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pi: {
@@ -1192,6 +1220,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pi1: {
@@ -1221,6 +1250,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pi2: {
@@ -1250,6 +1280,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pi3: {
@@ -1279,6 +1310,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   pc: {
@@ -1308,6 +1340,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   mi: {
@@ -1337,6 +1370,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   nb: {
@@ -1366,6 +1400,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   q: {
@@ -1417,6 +1452,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   q1: {
@@ -1468,6 +1504,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   q2: {
@@ -1519,6 +1556,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   q3: {
@@ -1570,6 +1608,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   q4: {
@@ -1621,6 +1660,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qc: {
@@ -1650,6 +1690,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qr: {
@@ -1679,6 +1720,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qs: {
@@ -1752,6 +1794,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qm1: {
@@ -1780,6 +1823,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qm2: {
@@ -1808,6 +1852,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qm3: {
@@ -1836,6 +1881,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   qd: {
@@ -1864,6 +1910,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   b: {
@@ -1992,6 +2039,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ms1: {
@@ -2019,6 +2067,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ms2: {
@@ -2046,6 +2095,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   ms3: {
@@ -2090,6 +2140,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   s1: {
@@ -2117,6 +2168,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   s2: {
@@ -2144,6 +2196,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   s3: {
@@ -2171,6 +2224,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['no', 'it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   s4: {
@@ -2197,6 +2251,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   sr: {
@@ -2238,6 +2293,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   d: {
@@ -2264,6 +2320,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   sd: {
@@ -2326,6 +2383,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   li: {
@@ -2354,6 +2412,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   li1: {
@@ -2382,6 +2441,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   li2: {
@@ -2410,6 +2470,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   li3: {
@@ -2438,6 +2499,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   li4: {
@@ -2466,6 +2528,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   lf: {
@@ -2493,6 +2556,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   lim: {
@@ -2521,6 +2585,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   lim1: {
@@ -2549,6 +2614,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   lim2: {
@@ -2577,6 +2643,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   lim3: {
@@ -2605,6 +2672,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   lim4: {
@@ -2633,6 +2701,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   litl: {
@@ -2716,6 +2785,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   fe: {
@@ -2743,6 +2813,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
         'add',
       ],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   fr: {
@@ -2830,6 +2901,7 @@ export const usfmMarkers: { [marker: string]: Marker } = {
     children: {
       CrossReferences: ['xo', 'xop', 'xt', 'xta', 'xk', 'xq', 'xot', 'xnt', 'xdc'],
       CharacterStyling: ['it', 'bd', 'bdit', 'em', 'sc', 'sup'],
+      PeripheralReferences: ['w', 'wa', 'wg', 'wh', 'ndx'],
     },
   },
   xo: {
@@ -3053,6 +3125,41 @@ export const usfmMarkers: { [marker: string]: Marker } = {
     category: MarkerCategoryType.CharacterStyling,
     type: MarkerType.Character,
     description: '%markerMenu_marker_sup_description%',
+    hasEndMarker: true,
+    children: undefined,
+  },
+  w: {
+    category: MarkerCategoryType.PeripheralReferences,
+    type: MarkerType.Character,
+    description: '%markerMenu_marker_w_description%',
+    hasEndMarker: true,
+    children: undefined,
+  },
+  wa: {
+    category: MarkerCategoryType.PeripheralReferences,
+    type: MarkerType.Character,
+    description: '%markerMenu_marker_wa_description%',
+    hasEndMarker: true,
+    children: undefined,
+  },
+  wg: {
+    category: MarkerCategoryType.PeripheralReferences,
+    type: MarkerType.Character,
+    description: '%markerMenu_marker_wg_description%',
+    hasEndMarker: true,
+    children: undefined,
+  },
+  wh: {
+    category: MarkerCategoryType.PeripheralReferences,
+    type: MarkerType.Character,
+    description: '%markerMenu_marker_wh_description%',
+    hasEndMarker: true,
+    children: undefined,
+  },
+  ndx: {
+    category: MarkerCategoryType.PeripheralReferences,
+    type: MarkerType.Character,
+    description: '%markerMenu_marker_ndx_description%',
     hasEndMarker: true,
     children: undefined,
   },
