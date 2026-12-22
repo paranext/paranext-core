@@ -1,11 +1,13 @@
 /**
  * The Layout and resources story's own pieces: the strip's choice of layout situation, the left
  * column whose kind of text (source, model or base) can be picked as well as the text, and the
- * reading panels for the situation with no project open.
+ * reading panels of the situation with only free resources: a local project, never shared, so never
+ * with a team layout.
  *
- * The no-project panels follow PT-4326 ("Allow selecting free resources for columns 1 & 3 when no
- * project is open", paranext/paranext-core#2774): their copy is that branch's localized strings.
- * Paratext 10 only starts with a valid registration, so the user picks from the whole catalogue.
+ * Those reading panels follow PT-4326's `ResourceTextPanel` ("Allow selecting free resources for
+ * columns 1 & 3 when no project is open", paranext/paranext-core#2774) with a project open: its
+ * resource picker, selector dropdown and states, in that branch's localized strings. Paratext 10
+ * only starts with a valid registration, so the user picks from the whole catalogue.
  */
 import {
   Button,
@@ -77,6 +79,7 @@ import {
   useHasTeamLayout,
 } from '../unified-designs.stories';
 import { FULL_CATALOG } from '../unified-items.data';
+import type { UnifiedItem } from '../home-unified.component';
 import { getItemBookIds } from './combined-project-books';
 import type { CombinedDesignsApp, StoryTabs } from '../combined-designs.stories';
 import type { TeamLayoutDesignResult } from '../team-layout-design.component';
@@ -93,10 +96,14 @@ import {
 
 const STRINGS = {
   // PT-4326's strings (platform-scripture-editor's localizedStrings on its branch).
-  modelTextNoProject: 'No project selected.',
-  editorNoProject: 'No project selected',
-  bibleTextsEmpty: 'No Bible texts selected. Pick one to read.',
-  commentariesEmpty: 'No commentaries selected. Pick one to read.',
+  bibleTextsEmpty:
+    'No Bible texts selected. Pick one to display a reference translation alongside your project.',
+  commentariesEmpty:
+    'No commentaries selected. Pick one to display a commentary alongside your project.',
+  moreInfo: 'More info',
+  lessInfo: 'Less info',
+  bibleTextsMoreInfo:
+    "These are the Bible texts your team cares about for making a good translation. You can add some of your own, and you'll see your team's choices in addition to your own.",
   bibleTextsPick: 'Pick Bible texts…',
   commentariesPick: 'Pick commentaries…',
   bibleTextsBookNotAvailable: 'This book does not exist in this Bible text.',
@@ -136,6 +143,7 @@ const isLeftColumnKind = (value: string): value is LeftColumnKind =>
 
 export const WITH_TEAM_LAYOUT = 'teamLayout';
 export const CUSTOM_LAYOUT = 'customLayout';
+export const CUSTOM_LAYOUT_ARRIVED = 'customLayoutArrived';
 export const NO_LAYOUT = 'noLayout';
 export const FREE_RESOURCES_ONLY = 'freeResources';
 
@@ -144,10 +152,11 @@ export const LAYOUT_SITUATION_OPTION: DesignOption = {
   id: 'layoutResources.situation',
   label: 'Layout',
   question:
-    'What the user finds when they set up the window’s texts, and which project opens. With a team layout (HPB), the project’s administrator chose the texts and the kind of text in the left column, and the user changes texts within it (an administrator edits it from the project editor’s toolbar). With a custom layout (HNF), there is no team layout but the user picked texts for themselves, marked with the panel’s icon in each picker, and a team layout has just arrived: it asks before replacing them. Without one (HNF), the panels start empty and the user picks texts for themselves, sets up the left column (a Model or Base text, with the source text and the Enhanced Resource beside it if they like, side by side, stacked or as tabs), or as an administrator makes a team layout. With no project open there is no layout at all: the model text says no project is selected and offers no picker, and Bible texts and Commentaries can be read, picked from the whole catalogue. Each project in the title bar’s picker has its own team layout or none.',
+    'What the user finds when they set up the window’s texts, and which project opens. With a team layout (HPB), the project’s administrator chose the texts and the kind of text in the left column, and the user changes texts within it (an administrator edits it from the project editor’s toolbar). With a custom layout (HNF), there is no team layout but the user picked texts for themselves, marked with the panel’s icon in each picker, and changes them freely. With a custom layout where a team layout has just arrived, it asks before replacing them: Apply now, or Postpone until next sync, which leaves the user’s own layout as theirs to change until then. Without one (HNF), the panels start empty and the user picks texts for themselves, sets up the left column (a Model or Base text, with the source text and the Enhanced Resource beside it if they like, side by side, stacked or as tabs), or as an administrator makes a team layout. With only free resources, the user’s project (MYDRAFT) is on this computer only, so it has no team and no team layout: its text is empty, and the user picks every text, the Bible texts and Commentaries from the whole catalogue. Each project in the title bar’s picker shows the layout it has: a team layout, a custom layout, or none.',
   choices: [
     { value: WITH_TEAM_LAYOUT, label: 'With existing team layout' },
     { value: CUSTOM_LAYOUT, label: 'Custom layout' },
+    { value: CUSTOM_LAYOUT_ARRIVED, label: 'Custom, team layout arrived' },
     { value: NO_LAYOUT, label: 'No existing layout' },
     { value: FREE_RESOURCES_ONLY, label: 'No layout, only free resources' },
   ],
@@ -155,8 +164,8 @@ export const LAYOUT_SITUATION_OPTION: DesignOption = {
 };
 
 /**
- * The team layout that arrives as the Custom layout's window opens, as after the user synced: ESV
- * as the model text, ESV and KJV as Bible texts, and the New Testament commentary.
+ * The team layout that arrives as the window opens on a custom layout, as after the user synced:
+ * ESV as the model text, ESV and KJV as Bible texts, and the New Testament commentary.
  */
 const ARRIVING_TEAM_LAYOUT: TeamLayoutDesignResult = {
   modelTextId: 'r-esv',
@@ -167,7 +176,7 @@ const ARRIVING_TEAM_LAYOUT: TeamLayoutDesignResult = {
 
 /** The team layout that arrives for the situation's project, if one does. */
 export function arrivingTeamLayoutFor(situation: string): TeamLayoutDesignResult | undefined {
-  return situation === CUSTOM_LAYOUT ? ARRIVING_TEAM_LAYOUT : undefined;
+  return situation === CUSTOM_LAYOUT_ARRIVED ? ARRIVING_TEAM_LAYOUT : undefined;
 }
 
 /** The two reading panels' resource types, as the real panels name them. */
@@ -219,35 +228,33 @@ const CATALOG: readonly DblResourceData[] = [
 const INSTALL_DELAY_MS = 1200;
 
 /**
- * The app-scoped no-project reading choice, `platformScriptureEditor.noProjectReferencedResources`:
- * one list of DBL resource references for both panels, newest pick first, each panel showing the
- * entries of its own type. App settings, not a project's, so it stays across stories and
- * situations, the way the setting stays across restarts. Installed resources are tracked beside
- * it.
+ * The local project's referenced resources: one list of DBL resource references for both panels,
+ * newest pick first, each panel showing the entries of its own type. The sketch keeps it for the
+ * session, so it stays across situations. Installed resources are tracked beside it.
  */
-type NoProjectState = {
+type ReadingState = {
   items: readonly { id: string; name: string }[];
   installedIds: readonly string[];
   selectedByType: Partial<Record<ReadingType, string>>;
 };
-let noProjectState: NoProjectState = { items: [], installedIds: [], selectedByType: {} };
-const noProjectListeners = new Set<() => void>();
-const subscribeNoProject = (listener: () => void) => {
-  noProjectListeners.add(listener);
-  return () => noProjectListeners.delete(listener);
+let readingState: ReadingState = { items: [], installedIds: [], selectedByType: {} };
+const readingListeners = new Set<() => void>();
+const subscribeReading = (listener: () => void) => {
+  readingListeners.add(listener);
+  return () => readingListeners.delete(listener);
 };
-const getNoProjectState = () => noProjectState;
-function updateNoProjectState(update: (state: NoProjectState) => NoProjectState) {
-  noProjectState = update(noProjectState);
-  noProjectListeners.forEach((listener) => listener());
+const getReadingState = () => readingState;
+function updateReadingState(update: (state: ReadingState) => ReadingState) {
+  readingState = update(readingState);
+  readingListeners.forEach((listener) => listener());
 }
 
 /**
  * Adds a pick as `selectTextConnection` does: the resource goes to the front of the list, any
  * earlier entry for it removed, and it becomes the panel's selection.
  */
-function addNoProjectPick(resource: DblResourceData, type: ReadingType) {
-  updateNoProjectState((state) => ({
+function addReadingPick(resource: DblResourceData, type: ReadingType) {
+  updateReadingState((state) => ({
     ...state,
     items: [
       { id: resource.dblEntryUid, name: resource.displayName },
@@ -260,7 +267,7 @@ function addNoProjectPick(resource: DblResourceData, type: ReadingType) {
   }));
 }
 
-const isInstalled = (resource: DblResourceData, state: NoProjectState) =>
+const isInstalled = (resource: DblResourceData, state: ReadingState) =>
   resource.installed || state.installedIds.includes(resource.dblEntryUid);
 
 /** `getRefLabel`: short name first, then the full name. */
@@ -269,11 +276,11 @@ const labelOf = (resource: DblResourceData) => `${resource.displayName} - ${reso
 const RESOURCE_PICKER_STRINGS = getLocalizedStrings([...RESOURCE_PICKER_DIALOG_STRING_KEYS]);
 
 /**
- * The resource picker dialog (`platform.resourcePicker`) as the no-project panels open it for a
+ * The resource picker dialog (`platform.resourcePicker`) as the reading panels open it for a
  * registered user: the whole catalogue of the panel's type, no notice, the panel's picks as
  * selected.
  */
-function NoProjectResourcePicker({
+function ReadingResourcePicker({
   type,
   selectedIds,
   open,
@@ -286,7 +293,7 @@ function NoProjectResourcePicker({
   onOpenChange: (open: boolean) => void;
   onSelect: (resource: DblResourceData) => void;
 }) {
-  const state = useSyncExternalStore(subscribeNoProject, getNoProjectState);
+  const state = useSyncExternalStore(subscribeReading, getReadingState);
   const resources = useMemo(
     () => CATALOG.map((resource) => ({ ...resource, installed: isInstalled(resource, state) })),
     [state],
@@ -329,7 +336,7 @@ function hasBook(resource: DblResourceData, book: string) {
 }
 
 /** The selected resource's text in the title bar's chapter, or why there is none. */
-function NoProjectResourceContent({ resource }: { resource: DblResourceData }) {
+function ReadingResourceContent({ resource }: { resource: DblResourceData }) {
   const where = useSampleChapter();
   const message = (text: string) => (
     <p className="tw:px-6 tw:py-8 tw:text-center tw:text-sm tw:text-muted-foreground">{text}</p>
@@ -357,15 +364,15 @@ function NoProjectResourceContent({ resource }: { resource: DblResourceData }) {
 }
 
 /**
- * Bible texts or Commentaries with no project open, for a registered user, as PT-4326's
+ * Bible texts or Commentaries of a project without a team, for a registered user, as PT-4326's
  * `ResourceTextPanel` renders them: a pick in flight ("Selecting resource…"), the empty state with
- * its pick button, or the selector dropdown (every pick of the panel's type, then "Download
- * resources…") above the selected resource's text. The selection falls back to the first pick when
- * it is not in the list. The catalogue and the stored list are local to the sketch, so the loading,
- * unreadable-setting and catalogue-error states do not occur.
+ * its pick button (Bible texts' with More info), or the selector dropdown (every pick of the
+ * panel's type, then "Download resources…") above the selected resource's text. The selection falls
+ * back to the first pick when it is not in the list. The catalogue and the stored list are local to
+ * the sketch, so the loading, unreadable-setting and catalogue-error states do not occur.
  */
-export function NoProjectReadingPanel({ type }: { type: ReadingType }) {
-  const state = useSyncExternalStore(subscribeNoProject, getNoProjectState);
+export function ReadingPanel({ type }: { type: ReadingType }) {
+  const state = useSyncExternalStore(subscribeReading, getReadingState);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
   const rows = state.items
@@ -377,17 +384,17 @@ export function NoProjectReadingPanel({ type }: { type: ReadingType }) {
   const pick = (resource: DblResourceData) => {
     setIsPickerOpen(false);
     if (isInstalled(resource, state)) {
-      addNoProjectPick(resource, type);
+      addReadingPick(resource, type);
       return;
     }
     setIsSelecting(true);
     setTimeout(() => {
-      addNoProjectPick(resource, type);
+      addReadingPick(resource, type);
       setIsSelecting(false);
     }, INSTALL_DELAY_MS);
   };
   const picker = (
-    <NoProjectResourcePicker
+    <ReadingResourcePicker
       type={type}
       selectedIds={rows.map((row) => row.dblEntryUid)}
       open={isPickerOpen}
@@ -411,6 +418,8 @@ export function NoProjectReadingPanel({ type }: { type: ReadingType }) {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
+            {/* The Commentaries prompt says what it asks for, so only Bible texts explain more. */}
+            {isBible && <MoreInfo body={STRINGS.bibleTextsMoreInfo} />}
             <Button onClick={() => setIsPickerOpen(true)}>
               {isBible ? STRINGS.bibleTextsPick : STRINGS.commentariesPick}
             </Button>
@@ -441,7 +450,7 @@ export function NoProjectReadingPanel({ type }: { type: ReadingType }) {
                 key={row.dblEntryUid}
                 checked={row.dblEntryUid === selected.dblEntryUid}
                 onCheckedChange={() =>
-                  updateNoProjectState((current) => ({
+                  updateReadingState((current) => ({
                     ...current,
                     selectedByType: { ...current.selectedByType, [type]: row.dblEntryUid },
                   }))
@@ -459,36 +468,33 @@ export function NoProjectReadingPanel({ type }: { type: ReadingType }) {
         </DropdownMenu>
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
-        <NoProjectResourceContent resource={selected} />
+        <ReadingResourceContent resource={selected} />
       </div>
       {picker}
     </div>
   );
 }
 
-/** A panel's message with no project open, such as the model text's. */
-function NoProjectMessage({ message }: { message: string }) {
+/** `ExpandableInfo`: a link that shows the prompt's longer explanation, or hides it again. */
+function MoreInfo({ body }: { body: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const bodyId = useId();
   return (
-    <div
-      role="status"
-      className="tw:flex tw:h-full tw:items-center tw:justify-center tw:bg-background tw:p-6 tw:text-center tw:text-sm tw:text-muted-foreground"
-    >
-      {message}
-    </div>
+    <>
+      <Button
+        variant="link"
+        className="tw:h-auto tw:p-0 tw:text-sm"
+        aria-expanded={isOpen}
+        aria-controls={bodyId}
+        onClick={() => setIsOpen((wasOpen) => !wasOpen)}
+      >
+        {isOpen ? STRINGS.lessInfo : STRINGS.moreInfo}
+      </Button>
+      <div id={bodyId} hidden={!isOpen} className="tw:max-w-xs tw:text-sm tw:text-muted-foreground">
+        {body}
+      </div>
+    </>
   );
-}
-
-/**
- * Column 1 with no project: nothing to read and nothing to pick, as PT-4326 scopes it. Changing a
- * model text is possible now (PT-4780), so the ticket notes this may offer a picker later.
- */
-export function NoProjectModelTextPanel() {
-  return <NoProjectMessage message={STRINGS.modelTextNoProject} />;
-}
-
-/** Column 2 with no project open; the title bar's project picker opens one. */
-export function NoProjectEditorPanel() {
-  return <NoProjectMessage message={STRINGS.editorNoProject} />;
 }
 
 /** How the source text and the Enhanced Resource line up with the Base or Model text. */
@@ -957,39 +963,56 @@ const layoutStoryTabs = (situation: string): StoryTabs => ({
 });
 
 /**
- * The story's tabs in each situation. With no project open, only Bible texts and Commentaries can
- * be read, which leaves the Text Collection out of scope.
+ * The story's tabs in each situation. With only free resources, Bible texts and Commentaries are
+ * PT-4326's reading panels.
  */
 export const STORY_TABS_BY_SITUATION: Readonly<Record<string, StoryTabs>> = {
   [WITH_TEAM_LAYOUT]: layoutStoryTabs(WITH_TEAM_LAYOUT),
   [CUSTOM_LAYOUT]: layoutStoryTabs(CUSTOM_LAYOUT),
+  [CUSTOM_LAYOUT_ARRIVED]: layoutStoryTabs(CUSTOM_LAYOUT_ARRIVED),
   [NO_LAYOUT]: layoutStoryTabs(NO_LAYOUT),
   [FREE_RESOURCES_ONLY]: {
-    usedWebViewTypes: [
-      MODEL_TEXT_WEB_VIEW_TYPE,
-      SCRIPTURE_EDITOR_WEBVIEW_TYPE,
-      BIBLE_TEXTS_WEB_VIEW_TYPE,
-      COMMENTARIES_WEB_VIEW_TYPE,
-    ],
+    usedWebViewTypes: LAYOUT_WEB_VIEW_TYPES,
     contentByWebViewType: {
-      [MODEL_TEXT_WEB_VIEW_TYPE]: <NoProjectModelTextPanel />,
-      [SCRIPTURE_EDITOR_WEBVIEW_TYPE]: <NoProjectEditorPanel />,
-      [BIBLE_TEXTS_WEB_VIEW_TYPE]: <NoProjectReadingPanel type="ScriptureResource" />,
-      [COMMENTARIES_WEB_VIEW_TYPE]: <NoProjectReadingPanel type="CommentaryResource" />,
+      [MODEL_TEXT_WEB_VIEW_TYPE]: <LayoutLeftColumn situation={FREE_RESOURCES_ONLY} />,
+      [BIBLE_TEXTS_WEB_VIEW_TYPE]: <ReadingPanel type="ScriptureResource" />,
+      [COMMENTARIES_WEB_VIEW_TYPE]: <ReadingPanel type="CommentaryResource" />,
     },
   },
 };
 
 /**
+ * The user's own project, on this computer only: a draft never shared with a team, as one imported
+ * from Paratext 9 is until it is sent to the server.
+ */
+const LOCAL_PROJECT: UnifiedItem = {
+  id: 'p-mydraft',
+  isAdmin: true,
+  isLocalOnly: true,
+  shortName: 'MYDRAFT',
+  fullName: 'My Personal Draft',
+  language: 'English',
+  type: 'Project',
+  status: 'installedProject',
+  lastUsedIso: new Date().toISOString(),
+};
+
+/**
  * The project the window opens on in each situation: HPB, whose team layout sets its texts; HNF, a
- * project the user administers that has no team layout and starts with no texts (as the Unified
- * designs' "Tour without team layout – admin"); or none.
+ * project the user administers that has no team layout, with texts the user picked or none (as the
+ * Unified designs' "Tour without team layout – admin"); or MYDRAFT, on this computer only, with
+ * none.
  */
 export const APP_PROPS_BY_SITUATION: Readonly<
   Record<string, Partial<ComponentProps<typeof CombinedDesignsApp>>>
 > = {
   [WITH_TEAM_LAYOUT]: {},
   [CUSTOM_LAYOUT]: { initialProjectId: 'p-hnf', isInitialProjectUserPicked: true },
+  [CUSTOM_LAYOUT_ARRIVED]: { initialProjectId: 'p-hnf', isInitialProjectUserPicked: true },
   [NO_LAYOUT]: { initialProjectId: 'p-hnf', isInitialProjectEmpty: true },
-  [FREE_RESOURCES_ONLY]: { initialProjectId: '' },
+  [FREE_RESOURCES_ONLY]: {
+    initialProjectId: LOCAL_PROJECT.id,
+    isInitialProjectEmpty: true,
+    extraCatalogItems: [LOCAL_PROJECT],
+  },
 };

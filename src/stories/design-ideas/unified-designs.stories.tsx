@@ -1050,6 +1050,11 @@ export function useCurrentProjectId(): string | undefined {
   return useSelection().currentProject?.id;
 }
 
+/** The short name of the project open in the window, if any. */
+export function useCurrentProjectShortName(): string | undefined {
+  return useSelection().currentProject?.shortName;
+}
+
 /** The short name of the model text the window shows, such as "ESV"; undefined while none is picked. */
 export function useModelTextShortName(): string | undefined {
   const { catalog, modelTextId } = useSelection();
@@ -2502,9 +2507,18 @@ type UnifiedDesignsAppProps = {
   isInitialProjectUserPicked?: boolean;
   /**
    * A team layout that arrives for the open project, as after its administrator saved one and the
-   * user synced: each new value is received once, and from then on the project has a team layout.
+   * user synced: each new value is received once. The project has the team layout once every panel
+   * it changes has applied it; until then, a postponed panel keeps the user's own layout, which
+   * stays theirs to change.
    */
   arrivingTeamLayout?: TeamLayoutDesignResult;
+  /** Projects on this computer beyond the sample's, listed first. */
+  extraCatalogItems?: readonly UnifiedItem[];
+  /**
+   * The title bar's picker also marks the projects without a team layout whose panels show texts
+   * the user picked, with the custom layout icon.
+   */
+  isCustomLayoutMarked?: boolean;
   /**
    * More settings for the Team layout dialog's first column, for the project with this id, and
    * whether they changed.
@@ -2782,6 +2796,8 @@ export function UnifiedDesignsApp({
   isInitialProjectEmpty = false,
   isInitialProjectUserPicked = false,
   arrivingTeamLayout,
+  extraCatalogItems,
+  isCustomLayoutMarked = false,
   renderTeamLayoutDialogSettings,
   hasTeamLayoutDialogSettingsChanges,
   onTeamLayoutSaved,
@@ -2862,7 +2878,10 @@ export function UnifiedDesignsApp({
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>('simple');
   // Read once: setup's handoff describes the moment the window opened.
   const [startCatalog] = useState(() => {
-    const catalog = firstRun ? catalogAfterFirstRun(firstRun) : undefined;
+    const afterSetup = firstRun ? catalogAfterFirstRun(firstRun) : undefined;
+    const catalog = extraCatalogItems
+      ? [...extraCatalogItems, ...(afterSetup ?? FULL_CATALOG)]
+      : afterSetup;
     return renamedItems ? withRenames(catalog ?? FULL_CATALOG, renamedItems) : catalog;
   });
   const fullCatalog = useUnifiedCatalog(startCatalog);
@@ -2993,6 +3012,25 @@ export function UnifiedDesignsApp({
     [startCatalog, firstRun, isInitialProjectEmpty, isInitialProjectUserPicked, initialProjectId],
   );
   const selections = selectionsByProject[currentProjectId] ?? startSelections(currentProjectId);
+  // Projects without a team layout whose panels show texts the user picked: their custom layouts.
+  const customLayoutProjectIds = useMemo(() => {
+    if (!isCustomLayoutMarked) return undefined;
+    const hasPicks = (picked: PanelSelections) =>
+      !!picked.modelTextId ||
+      !!picked.bibleTextId ||
+      !!picked.commentaryId ||
+      picked.collectionIds.length > 0;
+    return new Set(
+      catalog.items
+        .filter(
+          (item) =>
+            item.type === 'Project' &&
+            !item.hasTeamLayout &&
+            hasPicks(selectionsByProject[item.id] ?? startSelections(item.id)),
+        )
+        .map((item) => item.id),
+    );
+  }, [isCustomLayoutMarked, catalog.items, selectionsByProject, startSelections]);
   const { modelTextId, bibleTextId, commentaryId, collectionIds, removedTeamCommentaryIds } =
     selections;
   const updateSelections = useCallback(
@@ -3080,16 +3118,36 @@ export function UnifiedDesignsApp({
     [currentProjectId],
   );
   const receivedTeamLayoutRef = useRef<TeamLayoutDesignResult | undefined>(undefined);
+  // Arrived team layouts not yet applied in every panel they change, by project.
+  const [unappliedTeamLayouts, setUnappliedTeamLayouts] = useState<
+    Readonly<Record<string, TeamLayoutDesignResult>>
+  >({});
   useEffect(() => {
     if (!arrivingTeamLayout || receivedTeamLayoutRef.current === arrivingTeamLayout) return;
     receivedTeamLayoutRef.current = arrivingTeamLayout;
     receiveTeamLayout(currentProjectId, arrivingTeamLayout, false);
-    // The lists are what makes a resource a team resource, as when an administrator saves.
-    setTeamResources(currentProjectId, [
-      ...arrivingTeamLayout.scriptureIds,
-      ...arrivingTeamLayout.commentaryIds,
-    ]);
-  }, [arrivingTeamLayout, receiveTeamLayout, currentProjectId, setTeamResources]);
+    setUnappliedTeamLayouts((byProject) => ({
+      ...byProject,
+      [currentProjectId]: arrivingTeamLayout,
+    }));
+  }, [arrivingTeamLayout, receiveTeamLayout, currentProjectId]);
+  // Once no panel still asks, or waits for the next sync, the project has the team layout.
+  useEffect(() => {
+    const applied = Object.keys(unappliedTeamLayouts).filter(
+      (projectId) => Object.keys(arrivalsByProject[projectId] ?? {}).length === 0,
+    );
+    if (applied.length === 0) return;
+    applied.forEach((projectId) => {
+      const layout = unappliedTeamLayouts[projectId];
+      // The lists are what makes a resource a team resource, as when an administrator saves.
+      setTeamResources(projectId, [...layout.scriptureIds, ...layout.commentaryIds]);
+    });
+    setUnappliedTeamLayouts((byProject) =>
+      Object.fromEntries(
+        Object.entries(byProject).filter(([projectId]) => !applied.includes(projectId)),
+      ),
+    );
+  }, [unappliedTeamLayouts, arrivalsByProject, setTeamResources]);
   // A sync of a project brings back the layout changes postponed until it.
   const previousInFlightIdsRef = useRef(catalog.inFlightIds);
   useEffect(() => {
@@ -3905,6 +3963,7 @@ export function UnifiedDesignsApp({
                               <UnifiedProjectPicker
                                 items={catalog.items}
                                 kind="projects"
+                                customLayoutProjectIds={customLayoutProjectIds}
                                 selectedId={currentProjectId}
                                 // Opening a project makes it the last used, so it leads "Recent" next time.
                                 onSelect={(item) => {

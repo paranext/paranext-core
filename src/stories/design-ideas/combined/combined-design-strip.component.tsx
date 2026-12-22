@@ -1,10 +1,11 @@
 /**
- * The reviewer's control bar above the combined window: the artifact's story picker, the role, the
- * operating system whose window buttons frame the title bar, the questions for every story, and the
- * open design questions of the story and its bets. Styled apart from the app on purpose, so it
- * never reads as part of the design under review.
+ * The reviewer's control bar above the combined window: the operating system whose window buttons
+ * frame the title bar, the artifact's story picker, the role, the panel colours, and the open
+ * design questions of the story and its bets. Styled apart from the app on purpose, so it never
+ * reads as part of the design under review.
  */
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ThemeMockContext } from '../../../../.storybook/mocks/theme-mock-channel';
 import { useFullAppDialogArea } from './combined-full-app-dialog';
 import { useCombinedThemeMock } from './combined-theme';
@@ -23,9 +24,6 @@ import {
   WINDOW_OSES,
 } from './combined-design-options';
 
-/** Questions for every story, after the role and the OS and before the story's own. */
-const GLOBAL_OPTIONS: readonly DesignOption[] = [PANEL_COLOURS_OPTION];
-
 /** The strip's height; the window below it takes the rest of the screen. */
 export const DESIGN_STRIP_HEIGHT_PX = 40;
 
@@ -34,6 +32,21 @@ export const DESIGN_STRIP_HEIGHT_PX = 40;
  * it exists. Without the artifact build there is no picker and the slot stays empty.
  */
 const STORY_PICKER_SLOT_ID = 'artifact-story-slot';
+
+/**
+ * `.storybook-artifact/picker.js`'s picker element, and the named slot in it, right after its Theme
+ * select, where the panel colours show in the artifact build.
+ */
+const STORY_PICKER_ID = 'artifact-story-picker';
+const STORY_PICKER_AFTER_THEME_SLOT = 'after-theme';
+
+/** The artifact picker, when it offers a place beside its Theme select; otherwise undefined. */
+function findPickerAfterTheme(): HTMLElement | undefined {
+  const picker = document.getElementById(STORY_PICKER_ID);
+  return picker?.shadowRoot?.querySelector(`slot[name='${STORY_PICKER_AFTER_THEME_SLOT}']`)
+    ? picker
+    : undefined;
+}
 
 /** Choices up to this many, with labels this short in total, show as buttons; longer ones a select. */
 const MAX_SEGMENTED_CHOICES = 3;
@@ -95,6 +108,49 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** A select for `option`, named by its label. */
+function DesignOptionSelect({ option }: { option: DesignOption }) {
+  const value = useDesignOption(option);
+  return (
+    <select
+      aria-label={option.label}
+      value={value}
+      onChange={(event) => setDesignOption(option.id, event.target.value)}
+    >
+      {option.choices.map((choice) => (
+        <option key={choice.value} value={choice.value}>
+          {choice.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * The panel colours, a question for every story, as a select. In the artifact build it shows in the
+ * picker, right after the Theme select; in plain Storybook, where there is no picker, it shows in
+ * the strip after the role. It reads and sets the same option store either way.
+ */
+function PanelColoursControl() {
+  const [pickerHost] = useState(findPickerAfterTheme);
+  if (pickerHost)
+    return createPortal(
+      <span
+        slot={STORY_PICKER_AFTER_THEME_SLOT}
+        className="tw:inline-flex tw:items-center tw:gap-1.5"
+      >
+        <span>{PANEL_COLOURS_OPTION.label}</span>
+        <DesignOptionSelect option={PANEL_COLOURS_OPTION} />
+      </span>,
+      pickerHost,
+    );
+  return (
+    <Labelled label={PANEL_COLOURS_OPTION.label}>
+      <DesignOptionSelect option={PANEL_COLOURS_OPTION} />
+    </Labelled>
+  );
+}
+
 function DesignOptionControl({ option }: { option: DesignOption }) {
   const value = useDesignOption(option);
   const labelLength = option.choices.reduce((total, choice) => total + choice.label.length, 0);
@@ -110,17 +166,7 @@ function DesignOptionControl({ option }: { option: DesignOption }) {
           onChange={(next) => setDesignOption(option.id, next)}
         />
       ) : (
-        <select
-          aria-label={option.label}
-          value={value}
-          onChange={(event) => setDesignOption(option.id, event.target.value)}
-        >
-          {option.choices.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
+        <DesignOptionSelect option={option} />
       )}
     </Labelled>
   );
@@ -153,6 +199,20 @@ export function CombinedDesignStrip({
       style={STRIP_STYLE}
     >
       <style>{STRIP_CSS}</style>
+      <select
+        aria-label="Operating system"
+        value={windowOs}
+        onChange={(event) => {
+          const next = WINDOW_OSES.find((each) => each.value === event.target.value);
+          if (next) setWindowOs(next.value);
+        }}
+      >
+        {WINDOW_OSES.map((each) => (
+          <option key={each.value} value={each.value}>
+            {each.label}
+          </option>
+        ))}
+      </select>
       <div
         id={STORY_PICKER_SLOT_ID}
         className="tw:flex tw:shrink-0 tw:items-center tw:empty:hidden"
@@ -160,25 +220,7 @@ export function CombinedDesignStrip({
       <Labelled label="Role">
         <Segments label="Role" choices={ROLES} value={role} onChange={setRole} />
       </Labelled>
-      <Labelled label="OS">
-        <select
-          aria-label="OS"
-          value={windowOs}
-          onChange={(event) => {
-            const next = WINDOW_OSES.find((each) => each.value === event.target.value);
-            if (next) setWindowOs(next.value);
-          }}
-        >
-          {WINDOW_OSES.map((each) => (
-            <option key={each.value} value={each.value}>
-              {each.label}
-            </option>
-          ))}
-        </select>
-      </Labelled>
-      {GLOBAL_OPTIONS.map((option) => (
-        <DesignOptionControl key={option.id} option={option} />
-      ))}
+      <PanelColoursControl />
       {options.length > 0 && <Divider />}
       {options.map((option) => (
         <DesignOptionControl key={option.id} option={option} />

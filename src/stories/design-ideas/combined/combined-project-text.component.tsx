@@ -1110,7 +1110,10 @@ function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
   );
 }
 
-/** The bar at the top of the project editor: as tall as the side columns' headers, or taller. */
+/**
+ * The bar at the top of the project editor: as tall as the side columns' headers, or taller. Every
+ * such bar carries `data-tool-header`, which the panel colours option restyles.
+ */
 const BAR_CLASS_NAME =
   'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-1.5';
 
@@ -1365,6 +1368,7 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
       data-second-action-label={tierState(2)}
       data-action-labels={tierState(3)}
       data-step-labels={tierState(4)}
+      data-tool-header=""
       className={`tw:group/bar ${BAR_CLASS_NAME} ${isWrapped ? 'tw:flex-wrap' : ''}`}
     >
       <BarEndButton ends={ends} />
@@ -1384,7 +1388,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
   const { highlight } = useCombinedEditor();
   if (bar.variant === 'history')
     return (
-      <header className={HISTORY_BAR_CLASS_NAME}>
+      <header data-tool-header="" className={HISTORY_BAR_CLASS_NAME}>
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
           <BarEndButton ends={ends} />
           {bar.middle}
@@ -1399,7 +1403,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
     return <WrappingMatchStepsBar bar={bar} ends={ends} />;
   if (ends === 'highlight' && highlight?.stepsThroughMatches)
     return (
-      <div className={BAR_CLASS_NAME}>
+      <div data-tool-header="" className={BAR_CLASS_NAME}>
         <BarEndButton ends={ends} />
         <BarTitle bar={bar} />
         {bar.actions}
@@ -1408,7 +1412,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
     );
   if (bar.center)
     return (
-      <div className={BAR_CLASS_NAME}>
+      <div data-tool-header="" className={BAR_CLASS_NAME}>
         <BarEndButton ends={ends} />
         <div className="tw:flex tw:min-w-0 tw:flex-1">
           <BarTitle bar={bar} />
@@ -1422,7 +1426,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
       </div>
     );
   return (
-    <div className={BAR_CLASS_NAME}>
+    <div data-tool-header="" className={BAR_CLASS_NAME}>
       <BarEndButton ends={ends} />
       <BarTitle bar={bar} />
       {bar.actions}
@@ -1517,7 +1521,7 @@ function ProjectTextOrTakeover() {
       ) : (
         <>
           {focus?.toolbar && (
-            <div className={BAR_CLASS_NAME}>
+            <div data-tool-header="" className={BAR_CLASS_NAME}>
               <BarEndButton ends="focus" />
               <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
                 {focus.toolbar}

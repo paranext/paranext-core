@@ -56,7 +56,7 @@ import { CombinedProjectText } from './combined/combined-project-text.component'
 import { CombinedRealEditor } from './combined/combined-real-editor.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
 import { NotInStoryPlaceholder } from './combined/combined-not-in-story.component';
-import { ReadOnlyPanel } from './combined/combined-panel-colours';
+import { ProjectScopedEditorBody, ProjectScopedToolTab } from './combined/combined-project-scope';
 import {
   BIBLE_TEXTS_WEB_VIEW_TYPE,
   TEXT_COLLECTION_WEB_VIEW_TYPE,
@@ -241,16 +241,20 @@ const READ_ONLY_WEB_VIEW_TYPES: readonly string[] = [
   'platformScriptureEditor.commentaries',
 ];
 
-/** Marks the panel's read-only text tabs, unless a tab shows the placeholder instead. */
-function withReadOnlyPanels(panel: CurrentAppShellPanel): CurrentAppShellPanel {
+/**
+ * Scopes the panel's tool tabs to the sample project, leaving its read-only text tabs, the editor
+ * and placeholder tabs as they are.
+ */
+function withProjectScopedToolTabs(panel: CurrentAppShellPanel): CurrentAppShellPanel {
   return {
     ...panel,
     tabs: panel.tabs.map((tab) => {
       const webViewType = webViewTypeOf(tab);
-      if (!webViewType || !READ_ONLY_WEB_VIEW_TYPES.includes(webViewType)) return tab;
       const { content } = tab;
       if (!isValidElement(content) || content.type === NotInStoryPlaceholder) return tab;
-      return { ...tab, content: <ReadOnlyPanel>{content}</ReadOnlyPanel> };
+      if (webViewType && READ_ONLY_WEB_VIEW_TYPES.includes(webViewType)) return tab;
+      if (webViewType === SCRIPTURE_EDITOR_WEBVIEW_TYPE) return tab;
+      return { ...tab, content: <ProjectScopedToolTab>{content}</ProjectScopedToolTab> };
     }),
   };
 }
@@ -328,7 +332,7 @@ function buildLayoutTransform(
   const transform = (box: CurrentAppShellBox): CurrentAppShellBox => ({
     ...box,
     children: box.children.map((child) =>
-      isPanel(child) ? withReadOnlyPanels(transformPanel(child)) : transform(child),
+      isPanel(child) ? withProjectScopedToolTabs(transformPanel(child)) : transform(child),
     ),
   });
   return transform;
@@ -543,7 +547,13 @@ function ConnectedUnifiedDesignsApp({
             {...unifiedProps}
             renamedItems={COMBINED_PROJECT_NAMES}
             isTitleBarProjectNameShrinking
-            projectEditorBody={isRealEditor ? <CombinedRealEditor /> : <CombinedProjectText />}
+            projectEditorBody={
+              <ProjectScopedEditorBody>
+                {isRealEditor ? <CombinedRealEditor /> : <CombinedProjectText />}
+              </ProjectScopedEditorBody>
+            }
+            // Each project in the title bar's picker shows its stored layout: team, custom or none.
+            isCustomLayoutMarked
             extraMainMenuItems={mainMenuItems}
             onMainMenuCommand={dispatchMainMenuCommand}
             scrRefRequest={scrRefRequest}
@@ -785,7 +795,7 @@ export const LayoutAndResources: Story = {
     docs: {
       description: {
         story:
-          'Setting up the texts around the project. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker has its own team layout (the team layout icon) or none: HPB’s sets the Model text in the left column, MRSYR’s the source text, SW-OBT’s a Base text, each with its own texts. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary) just as a team layout arrives: the panels it would change are blurred and ask to Apply now or Postpone until next sync, and HNF now has a team layout. With no existing layout, HNF has none and its panels start empty: pick texts for yourself, and set up the left column with Texts in its bar, a Model or Base text with the source text and the Enhanced Resource beside it if you like, side by side, stacked or as tabs; or as an Administrator make a team layout, which gives HNF the icon, sets the left column’s kind from the Team layout dialog, fills the empty panels and asks before replacing a text you picked. With no project open (no layout, only free resources), the model text says “No project selected.” with no picker, and Bible texts and Commentaries pick from the whole catalogue in the resource picker: each pick joins the panel’s dropdown, above “Download resources…”. The reference control still moves the panels, over the whole canon, and the picks stay when you switch situations.',
+          'Setting up the texts around the project. The strip’s Layout picks the situation, and with it the project that opens and what it has. Each project in the title bar’s picker shows the layout it has: the team layout icon, the custom layout icon (texts you picked, no team layout), or nothing. HPB’s team layout sets the Model text in the left column, MRSYR’s the source text, SW-OBT’s a Base text, each with its own texts. With an existing team layout, HPB opens: change a text with a panel’s picker, and as an Administrator (strip) edit the team layout from the project editor’s toolbar. With a custom layout, HNF opens on texts you picked (BSB, LSG, the Old Testament commentary), yours to change. With a custom layout and a team layout arrived, the panels it would change are blurred and ask to Apply now or Postpone until next sync: postponed, your own layout stays yours to change until the next sync, and HNF has the team layout once every panel has applied it. With no existing layout, HNF has none and its panels start empty: pick texts for yourself, and set up the left column with Texts in its bar, a Model or Base text with the source text and the Enhanced Resource beside it if you like, side by side, stacked or as tabs; or as an Administrator make a team layout, which gives HNF the icon, sets the left column’s kind from the Team layout dialog, fills the empty panels and asks before replacing a text you picked. With only free resources, MYDRAFT opens: your own project, on this computer only, so it has no team and can have no team layout. Its text is empty, and you pick every text; Bible texts and Commentaries pick from the whole catalogue in the resource picker, each pick joining the panel’s dropdown above “Download resources…”.',
       },
     },
   },

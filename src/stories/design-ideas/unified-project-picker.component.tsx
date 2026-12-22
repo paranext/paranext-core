@@ -50,7 +50,7 @@
  */
 
 import { ReactNode, useCallback, useEffect, useMemo } from 'react';
-import { BookOpen, HomeIcon, PanelsTopLeft, X } from 'lucide-react';
+import { BookOpen, HomeIcon, PanelsTopLeft, UserRound, X } from 'lucide-react';
 import type { ButtonProps } from 'platform-bible-react';
 import { compareProjectsByName, makeProjectSelectorCustomData } from 'platform-bible-utils';
 import {
@@ -91,6 +91,11 @@ export type UnifiedProjectPickerProps = {
   kind: UnifiedProjectPickerKind;
   /** Which context sections `kind: 'resources'` uses. Ignored for `'projects'`. */
   interfaceMode?: 'simple' | 'power';
+  /**
+   * `kind: 'projects'` in Simple: the projects without a team layout whose panels show texts the
+   * user picked, which show the custom layout icon. Leave it out to mark team layouts only.
+   */
+  customLayoutProjectIds?: ReadonlySet<string>;
   /**
    * The project the picker is opened from. `kind: 'resources'` leaves it out of "Projects" and, in
    * Simple, lists its team's resources under "Team resources".
@@ -389,6 +394,7 @@ const STRINGS = {
   sectionLastUsedRecent: 'Recent',
   sectionLastUsedOther: 'Other',
   hasTeamLayout: 'Has a team layout',
+  hasCustomLayout: 'Custom layout: texts you picked',
   get: 'Get',
   install: 'Install',
   getHintTooltip: 'Get this project from the Send/Receive server',
@@ -549,6 +555,7 @@ export function UnifiedProjectPicker({
   items,
   kind,
   interfaceMode = 'simple',
+  customLayoutProjectIds,
   currentProjectId,
   currentProjectShortName: currentProjectShortNameProp,
   selectedId,
@@ -1055,8 +1062,14 @@ export function UnifiedProjectPicker({
     (project: ProjectSelectorProject, activeGrouping: string) => {
       if (kind === 'projects') {
         // Team layouts are Simple-only, like the title bar picker that shows them.
-        if (interfaceMode === 'power' || !itemsById.get(project.id)?.hasTeamLayout)
-          return undefined;
+        if (interfaceMode === 'power') return undefined;
+        if (!itemsById.get(project.id)?.hasTeamLayout) {
+          if (!customLayoutProjectIds?.has(project.id)) return undefined;
+          return {
+            node: <UserRound role="img" aria-label={STRINGS.hasCustomLayout} size={14} />,
+            label: STRINGS.hasCustomLayout,
+          };
+        }
         return {
           node: <PanelsTopLeft role="img" aria-label={STRINGS.hasTeamLayout} size={14} />,
           label: STRINGS.hasTeamLayout,
@@ -1077,7 +1090,7 @@ export function UnifiedProjectPicker({
         label,
       };
     },
-    [kind, itemsById, interfaceMode, usedByNames],
+    [kind, itemsById, interfaceMode, usedByNames, customLayoutProjectIds],
   );
 
   // "Remove from recent list", on the rows of that section that are not picked: a picked one is

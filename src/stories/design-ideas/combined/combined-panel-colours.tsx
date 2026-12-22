@@ -1,15 +1,12 @@
 /**
- * Which panels carry the selection colour: the project editor's tool bars (Current), or the
- * read-only text panels around the editor (Flipped). Applies to every story, so the strip shows it
- * after the role and the OS.
+ * Which of two bars in the project editor's column carries which background: a tool's header above
+ * the project text (Find, Comments, Checks, Biblical terms, Version history and the others), and
+ * the "Read-only" notice right below it. Applies to every story.
  *
- * Flipped, the read-only text panels (the left column, Bible texts, Text Collection and
- * Commentaries) take the selection colour, primary at 20% as the Dictionary's selected word and the
- * verse-number pill use it, and the bars above the project text take the "last selected" colour,
- * `muted`, as a card or row keeps once the editor is back to the project text
- * (`cardSelectionClassName`'s `'last'`).
+ * Current: the header in primary at 10%, the read-only notice in muted at 40%. Flipped: the two
+ * swap, so the header is muted at 40% and the notice primary at 10%. Only the backgrounds swap;
+ * borders and text stay as they are.
  */
-import type { ReactNode } from 'react';
 import { type DesignOption, useDesignOption } from './combined-design-options';
 
 const CURRENT = 'current';
@@ -19,7 +16,7 @@ export const PANEL_COLOURS_OPTION: DesignOption = {
   id: 'panelColours',
   label: 'Panel colours',
   question:
-    'Which panels are tinted: the tool bars above the project text (primary tint) with plain read-only text panels, or the read-only text panels (the selection colour) with the bars in the last-selected colour (muted).',
+    'Which bar takes which background: the tool header above the project text in the primary tint and the read-only notice below it in muted, or the other way round.',
   choices: [
     { value: CURRENT, label: 'Current' },
     { value: FLIPPED, label: 'Flipped' },
@@ -32,34 +29,19 @@ export function usePanelColours(): string {
   return useDesignOption(PANEL_COLOURS_OPTION);
 }
 
+/** The two backgrounds, as the bars' Tailwind classes draw them (`bg-primary/10`, `bg-muted/40`). */
+const TOOL_HEADER_BACKGROUND = 'color-mix(in oklab, var(--primary) 10%, transparent)';
+const READ_ONLY_BAR_BACKGROUND = 'color-mix(in oklab, var(--muted) 40%, transparent)';
+
 /**
- * Flipped colours, for the frame that carries `data-panel-colours`.
- *
- * A read-only panel redefines `--background` for everything in it, so its own and its controls'
- * `bg-background` take the tint too. The frame keeps the theme's background in its own variable,
- * since a variable cannot be mixed from itself.
- *
- * The bars are the project editor's (`BAR_CLASS_NAME` and `HISTORY_BAR_CLASS_NAME` in
- * `combined-project-text.component.tsx`, and Version history's compare header), found by the
- * classes they share: a bottom border in primary at 40% over a primary tint at 10%.
+ * Flipped colours, for the frame that carries `data-panel-colours`. The tool headers carry
+ * `data-tool-header` (`combined-project-text.component.tsx` and Version history's compare header);
+ * the read-only notice carries `data-read-only-banner`.
  */
 export const PANEL_COLOURS_CSS = `
-[data-panel-colours] {
-  --combined-page-background: var(--background);
+[data-panel-colours='${FLIPPED}'] [data-tool-header] {
+  background-color: ${READ_ONLY_BAR_BACKGROUND};
 }
-[data-panel-colours='${FLIPPED}'] [data-read-only-panel] {
-  --background: color-mix(in oklab, var(--primary) 20%, var(--combined-page-background));
-  background-color: var(--background);
-}
-[data-panel-colours='${FLIPPED}'] .tw\\:border-b.tw\\:border-primary\\/40.tw\\:bg-primary\\/10 {
-  background-color: var(--muted);
+[data-panel-colours='${FLIPPED}'] [data-read-only-banner] {
+  background-color: ${TOOL_HEADER_BACKGROUND};
 }`;
-
-/** Marks a read-only text panel, which the flipped colours tint. */
-export function ReadOnlyPanel({ children }: { children: ReactNode }) {
-  return (
-    <div data-read-only-panel="" className="tw:h-full">
-      {children}
-    </div>
-  );
-}

@@ -964,7 +964,10 @@ export function VersionDetail({ versionId }: { versionId: string | undefined }) 
   const scope = history.scope === 'chapter' ? 'chapter' : 'book';
   return (
     <>
-      <header className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-2 tw:text-sm">
+      <header
+        data-tool-header=""
+        className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-2 tw:text-sm"
+      >
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
           <Button
             size="sm"
