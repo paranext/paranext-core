@@ -17,7 +17,17 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from 'platform-bible-react';
-import { ArrowLeft, Ban, Check, CircleCheck, CircleX, Plus, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Ban,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  CircleX,
+  Plus,
+  X,
+} from 'lucide-react';
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BarStepButton } from '../combined-project-text.component';
@@ -88,6 +98,8 @@ const STRINGS = {
   closeDrawer: 'Close the occurrences drawer',
   closeDrawerTooltip: 'Close the occurrences drawer (Esc)',
   resizeDrawer: 'Resize the occurrences drawer',
+  deniedStatus: 'Denied: this verse doesn’t need the term',
+  groupCount: '{count} results',
 };
 
 /** The drawer's narrowest width, and how far an arrow key on its handle resizes it. */
@@ -313,8 +325,20 @@ export function BiblicalTermOccurrences({
   isReferenceBeside = false,
   stepsContainer,
   summaryContainer,
+  bookOnly,
+  verseOnly,
+  isStatusLeading = false,
 }: {
   termId: string;
+  /** With `isAllBooks`, only this book's occurrences. */
+  bookOnly?: string;
+  /** Only this verse's occurrences, in the term's chapter. */
+  verseOnly?: number;
+  /**
+   * Whether each occurrence's status (found, missing or denied) leads its row, before its
+   * reference, with Deny or Undo denial left at its end as a button of its own.
+   */
+  isStatusLeading?: boolean;
   /** Where to show the term's category and found count; without it they don't show. */
   summaryContainer?: HTMLElement;
   /**
@@ -373,6 +397,19 @@ export function BiblicalTermOccurrences({
       ?.querySelector('[role="option"][aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest' });
   }, [selectedMatch, localIndex]);
+  // The chapters whose occurrences are collapsed under their heading; all start expanded. Reaching
+  // an occurrence in a collapsed chapter (a step, or the arrow keys) expands it.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const currentGroupRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const reached = currentGroupRef.current;
+    if (reached && collapsed.has(reached))
+      setCollapsed(new Set([...collapsed].filter((key) => key !== reached)));
+  }, [collapsed, selectedMatch, localIndex]);
+  const toggleGroup = (key: string) =>
+    setCollapsed((was) =>
+      was.has(key) ? new Set([...was].filter((each) => each !== key)) : new Set([...was, key]),
+    );
 
   if (!term) return undefined;
   // In the tab, the selected occurrence is the one emphasised in the project text's highlight.
@@ -386,24 +423,35 @@ export function BiblicalTermOccurrences({
   const isInShownChapter =
     isAllBooks || (shownChapter.book === chapter.book && shownChapter.chapter === chapter.chapter);
   // The listed occurrences, each with its term (the same lemma's, in its chapter) and draft.
-  const listedTerms = isAllBooks ? termCounterparts(term) : [term];
+  const listedTerms = isAllBooks
+    ? termCounterparts(term).filter((each) => !bookOnly || termChapter(each).book === bookOnly)
+    : [term];
   const occurrences = isInShownChapter
     ? listedTerms.flatMap((each) => {
         const { book, chapter: number } = termChapter(each);
         const verses = draftOf(book, number);
-        return filteredOccurrences(snap, each, verses, filter).map((occurrence) => ({
-          ...occurrence,
-          term: each,
-          book,
-          chapter: number,
-          verses,
-        }));
+        return filteredOccurrences(snap, each, verses, filter)
+          .filter((occurrence) => verseOnly === undefined || occurrence.verse === verseOnly)
+          .map((occurrence) => ({
+            ...occurrence,
+            term: each,
+            book,
+            chapter: number,
+            verses,
+          }));
       })
     : [];
   // The term's category and found count, counted as the terms list counts it.
   const counts = sumOfTermCounts(snap, listedTerms, draftOf);
   let currentIndex = localIndex;
   if (canDrillIn) currentIndex = isHighlighted ? (highlight.selectedMatch ?? -1) : -1;
+  const groupOf = (occurrence: { book: string; chapter: number }) =>
+    `${occurrence.book} ${occurrence.chapter}`;
+  const currentOccurrence = occurrences[currentIndex];
+  // The selected occurrence's chapter shows at once; the effect above keeps it expanded.
+  currentGroupRef.current =
+    isAllBooks && currentOccurrence ? groupOf(currentOccurrence) : undefined;
+  const isGroupShown = (key: string) => !collapsed.has(key) || key === currentGroupRef.current;
 
   const select = (index: number, shouldScroll: boolean) => {
     if (canDrillIn) selectHighlightMatch(index);
@@ -532,7 +580,47 @@ export function BiblicalTermOccurrences({
               ? threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length
               : 0;
             const renderingInVerse = findRenderings(text, renderings)[0];
-            const statusControls = (
+            const statusLabel = {
+              found: STRINGS.found,
+              missing: STRINGS.missing,
+              denied: STRINGS.deniedStatus,
+            }[status];
+            const leadingStatus = (
+              <span
+                className="tw:flex tw:size-6 tw:shrink-0 tw:items-center tw:justify-center"
+                role="img"
+                aria-label={statusLabel}
+                title={status === 'found' ? STRINGS.foundCantDeny : statusLabel}
+              >
+                {statusIcon}
+              </span>
+            );
+            const statusControls = isStatusLeading ? (
+              // The status leads the row; Deny or Undo denial stays at its end, without the icon.
+              <>
+                {status === 'denied' && (
+                  <Badge variant="muted" className="tw:font-sans">
+                    {STRINGS.deniedTag}
+                  </Badge>
+                )}
+                {status !== 'found' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="tw:ms-auto tw:h-6 tw:shrink-0 tw:px-2"
+                    aria-label={STRINGS[status]}
+                    title={STRINGS[status]}
+                    onClick={(event) => {
+                      // The deny button is the verse's own control, not a way into the text.
+                      event.stopPropagation();
+                      toggleDenied(each, verse, ref);
+                    }}
+                  >
+                    {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
+                  </Button>
+                )}
+              </>
+            ) : (
               <>
                 {status === 'denied' && (
                   <Badge variant="muted" className="tw:font-sans">
@@ -580,115 +668,148 @@ export function BiblicalTermOccurrences({
                   wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : undefined}
                 />
               );
+            const group = groupOf(occurrence);
+            const isShown = !isAllBooks || isGroupShown(group);
+            const groupCount = isFirstInChapter
+              ? occurrences.filter((other) => groupOf(other) === group).length
+              : 0;
             return (
               <Fragment key={`${ref}:${occurrence.start ?? 'verse'}`}>
                 {isFirstInChapter && (
-                  <h3 className="tw:m-0 tw:border-b tw:px-3 tw:pt-3 tw:pb-1 tw:text-sm tw:font-semibold">
-                    {chapterName(occurrence)}
+                  // Each chapter's heading collapses its occurrences, with their number beside it.
+                  <h3 className="tw:m-0 tw:border-b tw:pt-2 tw:text-sm tw:font-semibold">
+                    <button
+                      type="button"
+                      aria-expanded={isGroupShown(group)}
+                      onClick={() => toggleGroup(group)}
+                      className="tw:flex tw:w-full tw:items-center tw:gap-1 tw:rounded-sm tw:px-1 tw:py-1 tw:text-start tw:hover:bg-muted/50 tw:focus-visible:outline-2 tw:focus-visible:outline-ring"
+                    >
+                      {isGroupShown(group) ? (
+                        <ChevronDown className="tw:size-4 tw:shrink-0 tw:text-muted-foreground" />
+                      ) : (
+                        <ChevronRight className="tw:size-4 tw:shrink-0 tw:text-muted-foreground tw:rtl:rotate-180" />
+                      )}
+                      <span className="tw:min-w-0 tw:flex-1 tw:truncate">
+                        {chapterName(occurrence)}
+                      </span>
+                      <span
+                        className="tw:shrink-0 tw:text-xs tw:font-normal tw:text-muted-foreground tw:tabular-nums"
+                        title={fill(STRINGS.groupCount, { count: groupCount })}
+                      >
+                        {groupCount}
+                      </span>
+                    </button>
                   </h3>
                 )}
-                <ContextMenu>
-                  <ContextMenuTrigger asChild>
-                    {/* Keyboard selection is the listbox's (arrow keys); a click selects the occurrence too. */}
-                    {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
-                    <div
-                      id={`biblical-terms-occurrence-${index}`}
-                      data-occurrence={verse}
-                      data-occurrence-index={index}
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={isCurrent}
-                      // A click shows the occurrence in the project text, and a click on the one
-                      // shown clears the selection (the list stays open); words selected by
-                      // dragging stay for Add rendering instead.
-                      onClick={() => {
-                        if (!document.getSelection()?.isCollapsed) return;
-                        if (canDrillIn && isCurrent) selectHighlightMatch(undefined);
-                        else select(index, false);
-                      }}
-                      onContextMenu={(event) => {
-                        const selection = document.getSelection();
-                        const isInThisVerse =
-                          !!selection?.anchorNode &&
-                          event.currentTarget.contains(selection.anchorNode);
-                        setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
-                      }}
-                      title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
-                      className={`tw:flex tw:cursor-pointer tw:rounded-lg tw:px-3 ${isReferenceBeside ? 'tw:items-start tw:gap-3 tw:py-0.5' : 'tw:flex-col tw:gap-0.5 tw:py-2'} ${
-                        isCurrent
-                          ? 'tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset'
-                          : 'tw:hover:bg-muted/50'
-                      }`}
-                    >
-                      {isReferenceBeside ? (
-                        // The reference, the verse and the verse's status, side by side.
-                        <>
-                          <span className="tw:w-20 tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
-                            {ref}
-                          </span>
-                          <p
-                            data-occurrence-text
-                            className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
-                          >
-                            {verseText}
-                          </p>
-                          <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-                            {statusControls}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          {/* The reference line holds the status, the Denied badge and Deny or Undo
-                        denial, so the verse text below keeps the row's full width and never
-                        reflows when they change. */}
-                          <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
-                            <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+                {isShown && (
+                  <ContextMenu>
+                    <ContextMenuTrigger asChild>
+                      {/* Keyboard selection is the listbox's (arrow keys); a click selects the occurrence too. */}
+                      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
+                      <div
+                        id={`biblical-terms-occurrence-${index}`}
+                        data-occurrence={verse}
+                        data-occurrence-index={index}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={isCurrent}
+                        // A click shows the occurrence in the project text, and a click on the one
+                        // shown clears the selection (the list stays open); words selected by
+                        // dragging stay for Add rendering instead.
+                        onClick={() => {
+                          if (!document.getSelection()?.isCollapsed) return;
+                          if (canDrillIn && isCurrent) selectHighlightMatch(undefined);
+                          else select(index, false);
+                        }}
+                        onContextMenu={(event) => {
+                          const selection = document.getSelection();
+                          const isInThisVerse =
+                            !!selection?.anchorNode &&
+                            event.currentTarget.contains(selection.anchorNode);
+                          setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
+                        }}
+                        title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
+                        className={`tw:flex tw:cursor-pointer tw:rounded-lg tw:px-3 ${isReferenceBeside ? 'tw:items-start tw:gap-3 tw:py-0.5' : 'tw:flex-col tw:gap-0.5 tw:py-2'} ${
+                          isCurrent
+                            ? 'tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset'
+                            : 'tw:hover:bg-muted/50'
+                        }`}
+                      >
+                        {isReferenceBeside ? (
+                          // The reference, the verse and the verse's status, side by side; or the
+                          // status first, then the reference, the verse and Deny or Undo denial.
+                          <>
+                            {isStatusLeading && leadingStatus}
+                            <span className="tw:w-20 tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
                               {ref}
                             </span>
-                            {statusControls}
-                          </div>
-                          <p
-                            data-occurrence-text
-                            className="tw:m-0 tw:min-w-0 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
-                          >
-                            {verseText}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent>
-                    <ContextMenuItem
-                      disabled={!hasComments}
-                      onSelect={() =>
-                        requestComments({
-                          kind: 'new',
-                          chapter: COMBINED_CHAPTER,
-                          verse,
-                          anchorText:
-                            noteAnchor ||
-                            (renderingInVerse
-                              ? text.slice(renderingInVerse.start, renderingInVerse.end)
-                              : undefined),
-                          draft: fill(STRINGS.noteDraft, { gloss: each.gloss, lemma: each.lemma }),
-                          returnTo: {
-                            tabId: 'combined-biblical-terms-tab',
-                            label: 'Biblical terms',
-                          },
-                        })
-                      }
-                    >
-                      {STRINGS.insertNote}
-                    </ContextMenuItem>
-                    {threadCount > 0 && (
+                            <p
+                              data-occurrence-text
+                              className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
+                            >
+                              {verseText}
+                            </p>
+                            <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+                              {statusControls}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            {/* The reference line holds the status, the Denied badge and Deny or Undo
+                        denial, so the verse text below keeps the row's full width and never
+                        reflows when they change. */}
+                            <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
+                              <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+                                {ref}
+                              </span>
+                              {statusControls}
+                            </div>
+                            <p
+                              data-occurrence-text
+                              className="tw:m-0 tw:min-w-0 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
+                            >
+                              {verseText}
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
                       <ContextMenuItem
-                        onSelect={() => openVerseComments(commentSummaries, verse, {})}
+                        disabled={!hasComments}
+                        onSelect={() =>
+                          requestComments({
+                            kind: 'new',
+                            chapter: COMBINED_CHAPTER,
+                            verse,
+                            anchorText:
+                              noteAnchor ||
+                              (renderingInVerse
+                                ? text.slice(renderingInVerse.start, renderingInVerse.end)
+                                : undefined),
+                            draft: fill(STRINGS.noteDraft, {
+                              gloss: each.gloss,
+                              lemma: each.lemma,
+                            }),
+                            returnTo: {
+                              tabId: 'combined-biblical-terms-tab',
+                              label: 'Biblical terms',
+                            },
+                          })
+                        }
                       >
-                        {fill(STRINGS.showComments, { count: threadCount })}
+                        {STRINGS.insertNote}
                       </ContextMenuItem>
-                    )}
-                  </ContextMenuContent>
-                </ContextMenu>
+                      {threadCount > 0 && (
+                        <ContextMenuItem
+                          onSelect={() => openVerseComments(commentSummaries, verse, {})}
+                        >
+                          {fill(STRINGS.showComments, { count: threadCount })}
+                        </ContextMenuItem>
+                      )}
+                    </ContextMenuContent>
+                  </ContextMenu>
+                )}
               </Fragment>
             );
           })}
@@ -712,10 +833,16 @@ export function TermOccurrencesDrillDown({
   toolbar,
   filter,
   isAllBooks,
+  bookOnly,
+  verseOnly,
   onBack,
   isDrawer = false,
 }: {
   termId: string;
+  /** With `isAllBooks`, only this book's occurrences. */
+  bookOnly?: string;
+  /** Only this verse's occurrences. */
+  verseOnly?: number;
   /** The occurrences' scope toggle and actions, in a row under the header. */
   toolbar?: ReactNode;
   filter: OccurrenceFilter;
@@ -885,6 +1012,9 @@ export function TermOccurrencesDrillDown({
           isAllBooks={isAllBooks}
           isWholeVerse
           isReferenceBeside
+          isStatusLeading
+          bookOnly={bookOnly}
+          verseOnly={verseOnly}
           summaryContainer={summarySlot}
         />
       </div>

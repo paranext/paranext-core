@@ -349,7 +349,8 @@ export function ToolFilterBar({
   afterSearch,
 }: {
   filter: ToolFilter;
-  scope: ToolFilter;
+  /** Where the list is from; a list that is always from one place has none. */
+  scope?: ToolFilter;
   search: string;
   searchLabel: string;
   onSearch: (search: string) => void;
@@ -390,10 +391,14 @@ export function ToolFilterBar({
           className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground"
         >
           <FilterDropdown filter={filter} />
-          <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
-            ·
-          </span>
-          <FilterDropdown filter={scope} />
+          {scope && (
+            <>
+              <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
+                ·
+              </span>
+              <FilterDropdown filter={scope} />
+            </>
+          )}
         </div>
         <SearchField
           ref={searchRef}

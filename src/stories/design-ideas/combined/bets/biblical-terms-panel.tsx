@@ -747,7 +747,6 @@ export function BiblicalTermsPanel() {
   const [occurrenceFilter, setOccurrenceFilter] = useState<OccurrenceFilter>('all');
   // The occurrences' chapter or All books, as the occurrences panel's header toggles it.
   const [occurrenceScope, setOccurrenceScope] = useState<OccurrenceScope>('chapter');
-  const isAcrossBooks = occurrenceScope === 'all';
   // In the text only: the occurrences are only highlighted in the project text, never listed
   // beside it; the full view still lists them. Drill down: the tab lists them over its terms list.
   const occurrencesPlace = useOccurrencesPlace();
@@ -756,6 +755,20 @@ export function BiblicalTermsPanel() {
   // Drawer: the same occurrences in a drawer over the list, leaving its found column showing.
   const isDrawer = occurrencesPlace === 'drawer';
   const isOverList = isDrillDown || isDrawer;
+  // The drawer's occurrences come from the place its own scope dropdown says, the terms list's
+  // scope in the other modes: the verse, chapter, book or every book.
+  const [drawerRange, setDrawerRange] = useState<RangeId>('chapter');
+  const [isFullScreen, setIsFullScreen] = useState(false);
+  const isAcrossBooks = isDrawer
+    ? drawerRange === 'book' || drawerRange === 'allBooks'
+    : occurrenceScope === 'all';
+  /** A lemma's terms whose occurrences show across books: every book's, or the editor's book's. */
+  const acrossTermsOf = (term: BiblicalTerm) =>
+    termCounterparts(term).filter(
+      (each) => !isDrawer || drawerRange !== 'book' || termChapter(each).book === location.book,
+    );
+  // With the drawer's Current verse, only the current verse's occurrences show.
+  const verseOnly = isDrawer && drawerRange === 'verse' ? location.verse : undefined;
   // Whether the occurrences panel is expanded over the project text, with whole verses.
   const [isOccurrencesExpanded, setIsOccurrencesExpanded] = useState(false);
   // The filters, with every filter before them to step back through.
@@ -766,15 +779,18 @@ export function BiblicalTermsPanel() {
     closeRow: closeFilterRow,
     canGoBack,
   } = useFilterHistory(FIRST_FILTERS, sameFilters);
-  // The listed terms and their draft: the editor's chapter's, or with Current book the book's.
+  // The listed terms and their draft: the editor's chapter's, or with Current book the book's. With
+  // the drawer, the tab lists the chapter's alone and its scope is the drawer's; the full view keeps
+  // the list's scope.
+  const listRange: RangeId = isDrawer && !isFullScreen ? 'chapter' : filters.range;
   const editorChapter = { book: location.book, chapter: location.chapter };
   // Current book lists the book's terms: those of its chapter 1, the only one with sample data.
-  const isBookRange = filters.range === 'book';
+  const isBookRange = listRange === 'book';
   const bookTerms = termsInBook(location.book);
   const listChapter = isBookRange && bookTerms[0] ? termChapter(bookTerms[0]) : editorChapter;
   // All books lists every book's terms, one per lemma; a term's occurrences are its lemma's in every
   // book, in canonical order.
-  const isAllBooks = filters.range === 'allBooks';
+  const isAllBooks = listRange === 'allBooks';
   // Missing renderings lists the terms missing some: their occurrences toggle All | Missing.
   const isMissingListed = filters.terms === 'missing';
   const shownOccurrences: OccurrenceFilter = isMissingListed ? occurrenceFilter : 'all';
@@ -790,7 +806,6 @@ export function BiblicalTermsPanel() {
   // Shared by the table's headings and the narrow list's sort menu.
   const [sort, setSort] = useState<TermSort>(undefined);
   const [isDefinitionShown, setIsDefinitionShown] = useState(false);
-  const [isFullScreen, setIsFullScreen] = useState(false);
   const interfaceMode = useInterfaceMode();
   const commentSummaries = useCommentSummaries();
 
@@ -831,7 +846,7 @@ export function BiblicalTermsPanel() {
     }
   };
   const passesRange = (term: BiblicalTerm) =>
-    filters.range !== 'verse' || term.verses.includes(location.verse);
+    listRange !== 'verse' || term.verses.includes(location.verse);
   // The term whose occurrences show stays listed, so a deny or an added rendering that takes it out
   // of the filter doesn't lose the user's place.
   const filteredTerms = chapterTerms.filter(
@@ -903,8 +918,9 @@ export function BiblicalTermsPanel() {
       }));
     };
     let matches: HighlightMatch[] = [];
-    if (term && isAcrossBooks) matches = termCounterparts(term).flatMap(matchesOf);
+    if (term && isAcrossBooks) matches = acrossTermsOf(term).flatMap(matchesOf);
     else if (term && isSameChapter(termChapter(term), target)) matches = matchesOf(term);
+    if (verseOnly !== undefined) matches = matches.filter((match) => match.verse === verseOnly);
     showHighlight({
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
@@ -976,14 +992,17 @@ export function BiblicalTermsPanel() {
     },
   ];
 
-  // An added rendering, a deny or an edited verse changes the occurrences, and the occurrences
-  // option whether they are clickable in the text: the highlight follows.
+  // An added rendering, a deny or an edited verse changes the occurrences, as does the drawer's
+  // Current verse as the editor moves, and the occurrences option whether they are clickable in the
+  // text: the highlight follows.
   const occurrenceKey = highlightedTerm
     ? JSON.stringify(
-        (isAcrossBooks ? termCounterparts(highlightedTerm) : [highlightedTerm]).map((each) =>
+        (isAcrossBooks ? acrossTermsOf(highlightedTerm) : [highlightedTerm]).map((each) =>
           termOccurrences(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
         ),
-      ) + occurrencesPlace
+      ) +
+      occurrencesPlace +
+      String(verseOnly)
     : '';
   useEffect(() => {
     if (highlightedTermId) openTerm(highlightedTermId, highlight?.selectedMatch);
@@ -1008,7 +1027,8 @@ export function BiblicalTermsPanel() {
   let highlightTargetKey = highlightTarget
     ? `${highlightTarget.book} ${highlightTarget.chapter}`
     : '';
-  if (isAcrossBooks) highlightTargetKey = `allBooks ${filters.range}`;
+  if (isAcrossBooks)
+    highlightTargetKey = `allBooks ${listRange} ${isDrawer ? `${drawerRange} ${location.book}` : ''}`;
   const wasAcrossBooks = useRef(isAcrossBooks);
   useEffect(() => {
     const isLeavingAllBooks = wasAcrossBooks.current && !isAcrossBooks;
@@ -1146,13 +1166,12 @@ export function BiblicalTermsPanel() {
     },
   });
 
-  const rangeLabel = RANGES.find((range) => range.id === filters.range)?.label ?? '';
+  const rangeLabel = RANGES.find((range) => range.id === listRange)?.label ?? '';
   const termsLabel = TERMS_FILTERS.find((filter) => filter.id === filters.terms)?.label ?? '';
   const findByLabel = FIND_BY.find((option) => option.id === findBy)?.label ?? '';
   let reference = `${location.book} ${location.chapter}`;
   if (isAllBooks) reference = STRINGS.allBooksReference;
-  if (filters.range === 'verse')
-    reference = `${location.book} ${location.chapter}:${location.verse}`;
+  if (listRange === 'verse') reference = `${location.book} ${location.chapter}:${location.verse}`;
   if (isBookRange) reference = location.book;
 
   const notInSketchItem = (label: string) => (
@@ -1192,6 +1211,25 @@ export function BiblicalTermsPanel() {
       onChange={setOccurrenceScope}
     />
   );
+  /** The drawer's scope: the terms list's scope dropdown, for the occurrences alone. */
+  const drawerScope = (
+    <FilterDropdown
+      filter={{
+        name: STRINGS.rangeFilter,
+        value: RANGES.find((range) => range.id === drawerRange)?.label ?? '',
+        choices: RANGES.map((range) => (
+          <FilterChoice
+            key={range.id}
+            isChecked={drawerRange === range.id}
+            disabledReason={range.disabledReason}
+            onSelect={() => setDrawerRange(range.id)}
+          >
+            {range.label}
+          </FilterChoice>
+        )),
+      }}
+    />
+  );
   const occurrencesActions = (termId: string) =>
     isMissingListed || snap.guessedTermIds.includes(termId) ? (
       <>
@@ -1221,20 +1259,25 @@ export function BiblicalTermsPanel() {
               </FilterChoice>
             )),
           }}
-          scope={{
-            name: STRINGS.rangeFilter,
-            value: rangeLabel,
-            choices: RANGES.map((range) => (
-              <FilterChoice
-                key={range.id}
-                isChecked={filters.range === range.id}
-                disabledReason={range.disabledReason}
-                onSelect={() => applyFilters({ range: range.id })}
-              >
-                {range.label}
-              </FilterChoice>
-            )),
-          }}
+          // With the drawer, the tab's list is always the chapter's: the scope is in the drawer.
+          scope={
+            isDrawer && !isInFullScreen
+              ? undefined
+              : {
+                  name: STRINGS.rangeFilter,
+                  value: rangeLabel,
+                  choices: RANGES.map((range) => (
+                    <FilterChoice
+                      key={range.id}
+                      isChecked={filters.range === range.id}
+                      disabledReason={range.disabledReason}
+                      onSelect={() => applyFilters({ range: range.id })}
+                    >
+                      {range.label}
+                    </FilterChoice>
+                  )),
+                }
+          }
           search={filters.search}
           searchLabel={fill(STRINGS.find, { what: findByLabel })}
           onSearch={(value) => applyFilters({ search: value })}
@@ -1477,12 +1520,14 @@ export function BiblicalTermsPanel() {
               termId={highlightedTermId}
               toolbar={
                 <>
-                  {occurrencesScope}
+                  {isDrawer ? drawerScope : occurrencesScope}
                   {occurrencesActions(highlightedTermId)}
                 </>
               }
               filter={shownOccurrences}
               isAllBooks={isAcrossBooks}
+              bookOnly={isDrawer && drawerRange === 'book' ? location.book : undefined}
+              verseOnly={verseOnly}
               onBack={backToTerms}
               isDrawer={isDrawer}
             />
@@ -1535,7 +1580,8 @@ export function BiblicalTermsPanel() {
         onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
         onEdit={() => cursorTermId && openEditRenderings(cursorTermId)}
         onAddRendering={(text) => cursorTermId && openEditRenderings(cursorTermId, text)}
-        isAllBooks={isAcrossBooks}
+        // The full view's own toggle, whatever the drawer's scope.
+        isAllBooks={occurrenceScope === 'all'}
         // The full view lists the selected term's occurrences in its own chapter.
         scope={{
           chapter: cursorTerm ? termChapter(cursorTerm) : editorChapter,
