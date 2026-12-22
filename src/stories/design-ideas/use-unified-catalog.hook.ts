@@ -45,7 +45,15 @@ export function useUnifiedCatalog(catalog: UnifiedItem[] = FULL_CATALOG): Unifie
 
   const fetchMore = useCallback(() => {
     // Simulate a network round-trip so the "Loading more…" affordance is visible.
-    setTimeout(() => setItems(catalog), 400);
+    // Items already loaded keep their changes (a team layout set, an install).
+    setTimeout(
+      () =>
+        setItems((prev) => {
+          const loaded = new Map(prev.map((item) => [item.id, item]));
+          return catalog.map((item) => loaded.get(item.id) ?? item);
+        }),
+      400,
+    );
   }, [catalog]);
 
   const applyAction = useCallback(

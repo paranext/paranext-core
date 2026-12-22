@@ -286,7 +286,7 @@ const STRINGS = {
   layoutArrivedYourText: 'Your text: {name}',
   layoutArrivedNewText: 'New text: {name}',
   layoutArrivedNone: 'none',
-  apply: 'Apply',
+  apply: 'Apply now',
   postponeUntilNextSync: 'Postpone until next sync',
   localChoiceNote: 'Picked for you only. A team layout for this project would replace it.',
   customLayout: 'Custom layout',
@@ -1043,6 +1043,11 @@ export const ModelTextPanelOptionsContext = createContext<{
 /** Whether the project open in the window has a team layout. */
 export function useHasTeamLayout(): boolean {
   return !!useSelection().currentProject?.hasTeamLayout;
+}
+
+/** The id of the project open in the window, if any. */
+export function useCurrentProjectId(): string | undefined {
+  return useSelection().currentProject?.id;
 }
 
 /** The short name of the model text the window shows, such as "ESV"; undefined while none is picked. */
@@ -2497,11 +2502,14 @@ type UnifiedDesignsAppProps = {
   isInitialProjectUserPicked?: boolean;
   /**
    * A team layout that arrives for the open project, as after its administrator saved one and the
-   * user synced: each new value is received once.
+   * user synced: each new value is received once, and from then on the project has a team layout.
    */
   arrivingTeamLayout?: TeamLayoutDesignResult;
-  /** More settings for the Team layout dialog's first column, and whether they changed. */
-  teamLayoutDialogSettings?: ReactNode;
+  /**
+   * More settings for the Team layout dialog's first column, for the project with this id, and
+   * whether they changed.
+   */
+  renderTeamLayoutDialogSettings?: (projectId: string) => ReactNode;
   hasTeamLayoutDialogSettingsChanges?: boolean;
   /** A team layout was saved for the project with this id. */
   onTeamLayoutSaved?: (projectId: string) => void;
@@ -2774,7 +2782,7 @@ export function UnifiedDesignsApp({
   isInitialProjectEmpty = false,
   isInitialProjectUserPicked = false,
   arrivingTeamLayout,
-  teamLayoutDialogSettings,
+  renderTeamLayoutDialogSettings,
   hasTeamLayoutDialogSettingsChanges,
   onTeamLayoutSaved,
   isPickerListConcept = false,
@@ -2881,7 +2889,7 @@ export function UnifiedDesignsApp({
   // toast; Home and the pickers show each one getting, and list it once it has arrived. Large
   // resources (guides) take longer than projects.
   const hasStartedBackgroundRef = useRef(false);
-  const { applyAction } = fullCatalog;
+  const { applyAction, setTeamResources } = fullCatalog;
   useEffect(() => {
     if (!firstRun || !startCatalog || hasStartedBackgroundRef.current) return;
     hasStartedBackgroundRef.current = true;
@@ -3076,7 +3084,12 @@ export function UnifiedDesignsApp({
     if (!arrivingTeamLayout || receivedTeamLayoutRef.current === arrivingTeamLayout) return;
     receivedTeamLayoutRef.current = arrivingTeamLayout;
     receiveTeamLayout(currentProjectId, arrivingTeamLayout, false);
-  }, [arrivingTeamLayout, receiveTeamLayout, currentProjectId]);
+    // The lists are what makes a resource a team resource, as when an administrator saves.
+    setTeamResources(currentProjectId, [
+      ...arrivingTeamLayout.scriptureIds,
+      ...arrivingTeamLayout.commentaryIds,
+    ]);
+  }, [arrivingTeamLayout, receiveTeamLayout, currentProjectId, setTeamResources]);
   // A sync of a project brings back the layout changes postponed until it.
   const previousInFlightIdsRef = useRef(catalog.inFlightIds);
   useEffect(() => {
@@ -4086,7 +4099,10 @@ export function UnifiedDesignsApp({
                           receiveTeamLayout(project.id, result, false);
                           onTeamLayoutSaved?.(project.id);
                         }}
-                        extraSettings={teamLayoutDialogSettings}
+                        extraSettings={
+                          teamLayoutProjectId &&
+                          renderTeamLayoutDialogSettings?.(teamLayoutProjectId)
+                        }
                         hasExtraChanges={hasTeamLayoutDialogSettingsChanges}
                         onMoreResources={
                           isMoreResourcesGetResources

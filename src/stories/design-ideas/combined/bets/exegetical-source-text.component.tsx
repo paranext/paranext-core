@@ -109,7 +109,8 @@ const STRINGS = {
   },
 };
 
-type Shown = 'source' | 'both' | 'english';
+/** Which texts the panel shows: the source text, the Enhanced Resource, or both. */
+export type Shown = 'source' | 'both' | 'english';
 
 const SELECTED_WORD_CLASS = 'tw:bg-accent tw:text-accent-foreground tw:ring-1 tw:ring-ring';
 
@@ -634,10 +635,21 @@ type ExegeticalSourceTextPanelProps = {
     /** Kept by the column, so the menu stays open when a layout switch moves it here. */
     menuOpen: { open: boolean; onOpenChange: (open: boolean) => void };
   };
+  /** Which texts show, when the column decides; the panel keeps its own choice otherwise. */
+  shown?: Shown;
+  /** With `shown`: the panel's Show buttons ask the column to change it. */
+  onShownChange?: (shown: Shown) => void;
 };
 
-export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTextPanelProps) {
-  const [shown, setShown] = useState<Shown>('both');
+export function ExegeticalSourceTextPanel({
+  options,
+  menu,
+  shown: columnShown,
+  onShownChange,
+}: ExegeticalSourceTextPanelProps) {
+  const [ownShown, setOwnShown] = useState<Shown>('both');
+  const shown = columnShown ?? ownShown;
+  const setShown = onShownChange ?? setOwnShown;
   const [hot, setHot] = useState<string | undefined>(undefined);
   const { selectedWord } = useExegeticalState();
   useFollowEditorVerse();
