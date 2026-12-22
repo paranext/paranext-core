@@ -1,19 +1,17 @@
 import { type DesignOption, useDesignOption } from './combined-design-options';
 
 /**
- * Where the occurrences of a Biblical term or a Dictionary entry show: listed in a panel beside the
- * project text, or only highlighted in the text, where the bar's Previous and Next and a click on
- * one select it. Biblical terms still lists them in its full view. Drill down in the list and
- * Drawer over the list are Biblical terms' alone: its tab shows the selected term's occurrences
- * over its terms list, with a way back to the list, or in a resizable drawer from the right that
- * leaves the list's found column showing; the Dictionary lists them in its panel beside the text
- * then.
+ * Where the occurrences of a Biblical term or a Dictionary sense show, alike in both tools: listed
+ * in a panel beside the project text; only highlighted in the text, where the bar's Previous and
+ * Next and a click on one select it; over the tool's list (the terms list, the Dictionary's entry),
+ * with a way back to it; or in a resizable drawer from the right over that list, leaving its rows'
+ * leading strip (found mark and count) showing. Biblical terms also lists them in its full view.
  */
 export const OCCURRENCES_PLACE_OPTION: DesignOption = {
   id: 'occurrencesPlace',
   label: 'Occurrences',
   question:
-    'Where the occurrences of a Biblical term or a Dictionary word show: listed in a panel beside the project text, or only highlighted in the text (step with the bar’s arrows or click one). Biblical terms still lists them in its full view. Drill down in the list (Biblical terms only) shows a selected term’s occurrences over the terms list in its tab, with Back to term list. Drawer over the list (Biblical terms only) slides them in from the right over the terms list, leaving each term’s found mark and count showing to click another; drag its edge to resize. The Dictionary keeps its panel with either.',
+    'Where the occurrences of a Biblical term or a Dictionary sense show: listed in a panel beside the project text; only highlighted in the text (step with the bar’s arrows or click one); over the terms list or the Dictionary’s entry, with Back; or in a drawer that slides in from the right over that list, leaving each row’s found mark and count showing to click another (drag its edge to resize). Biblical terms also lists them in its full view.',
   choices: [
     { value: 'panel', label: 'Panel beside text' },
     { value: 'textOnly', label: 'In the text only' },
@@ -30,9 +28,4 @@ export type OccurrencesPlace = 'panel' | 'textOnly' | 'drillDown' | 'drawer';
 export function useOccurrencesPlace(): OccurrencesPlace {
   const value = useDesignOption(OCCURRENCES_PLACE_OPTION);
   return value === 'textOnly' || value === 'drillDown' || value === 'drawer' ? value : 'panel';
-}
-
-/** Whether occurrences show only as highlights in the project text, never in a panel beside it. */
-export function useIsOccurrencesInTextOnly(): boolean {
-  return useOccurrencesPlace() === 'textOnly';
 }

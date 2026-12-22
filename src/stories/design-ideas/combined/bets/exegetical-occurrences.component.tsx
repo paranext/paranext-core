@@ -7,15 +7,22 @@
  * editor has are the highlight's matches too, so Previous and Next step across books.
  */
 import { Badge, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
+import { CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { type EditorHighlight, useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
+import {
+  CollapsibleGroupHeading,
+  useCollapsibleGroups,
+} from '../combined-occurrences-over-list.component';
 import { useDraftVerses } from '../combined-draft-verses';
 import { bookInfo, COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   canonicalOrder,
   type ChapterKey,
   type ChapterOccurrence,
+  chapterName,
   chapterOccurrences,
   chapterVerseRef,
   entryScript,
@@ -54,7 +61,15 @@ const STRINGS = {
   goToVerse: 'Show this verse in the project text',
   notInSketch: 'Not part of this design sketch: the editor has Genesis, Exodus and John only',
   clearSelection: 'Clear the selected occurrence',
+  allSenses: 'All senses',
+  translated: 'Translated in the draft',
+  otherBooks: 'Other books',
+  summary: '{label} · {translated}/{all} translated',
+  summaryTooltip: '{translated} of {all} occurrences are translated in the draft',
 };
+
+const fill = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
 
 const cardIdFor = (lemmaId: string, sense: number | undefined) =>
   `sense:${lemmaId}:${sense ?? 'all'}`;
@@ -64,6 +79,10 @@ const ROW_BODY_CLASS_NAME =
   'tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-0.5 tw:@min-[28rem]:flex-row tw:@min-[28rem]:gap-3';
 const ROW_REFERENCE_CLASS_NAME =
   'tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground tw:@min-[28rem]:w-20';
+/** A row's reference and text side by side whatever the list's width, as over the list. */
+const ROW_BODY_BESIDE_CLASS_NAME = 'tw:flex tw:min-w-0 tw:flex-1 tw:flex-row tw:gap-3';
+const ROW_REFERENCE_BESIDE_CLASS_NAME =
+  'tw:w-20 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground';
 
 /** The chapter a highlight's matches are in: Genesis 1 unless it names another. */
 export const highlightChapter = (highlight: { book?: string; chapter?: number }): ChapterKey => ({
@@ -124,15 +143,73 @@ function senseRows(
   );
 }
 
-/** The listed senses' rows, sense by sense. */
+/**
+ * The listed senses' rows, sense by sense: in the listing's chapter or every book, narrowed to one
+ * book or one verse when it says so.
+ */
 function listedRows(
   lemmaId: string,
   sense: number | undefined,
-  chapter: ChapterKey,
-  scope: OccurrenceScope,
+  { chapter, scope, bookOnly, verseOnly }: OccurrencesPlace,
 ) {
-  return listedSenses(lemmaId, sense).map((number) => senseRows(lemmaId, number, chapter, scope));
+  return listedSenses(lemmaId, sense).map((number) =>
+    senseRows(lemmaId, number, chapter, scope).filter(
+      (row) =>
+        (!bookOnly || row.place?.book === bookOnly) &&
+        (verseOnly === undefined || row.place?.verse === verseOnly),
+    ),
+  );
 }
+
+/** Whether an occurrence's word is translated in the draft, or not, or its verse is not drafted. */
+type OccurrenceStatus = 'translated' | 'notRendered' | 'notDrafted';
+
+function rowStatus(row: ListedRow): OccurrenceStatus {
+  if (row.kind === 'elsewhere') return 'notDrafted';
+  return row.occurrence.word.draft ? 'translated' : 'notRendered';
+}
+
+/**
+ * A sense's occurrences (or all of an entry's senses'), as listed, and those translated in the
+ * draft. The list's header and the senses' strip beside the drawer both count with it.
+ */
+export function occurrenceCounts(
+  lemmaId: string,
+  sense: number | undefined,
+  place: OccurrencesPlace,
+): { translated: number; all: number } {
+  const rows = listedRows(lemmaId, sense, place).flat();
+  return {
+    translated: rows.filter((row) => rowStatus(row) === 'translated').length,
+    all: rows.length,
+  };
+}
+
+/** An occurrence's status, as the leading icon of its row. */
+function StatusIcon({ status }: { status: OccurrenceStatus }) {
+  const label = {
+    translated: STRINGS.translated,
+    notRendered: STRINGS.notRendered,
+    notDrafted: STRINGS.notDrafted,
+  }[status];
+  let icon = <CircleCheck className="tw:size-4 tw:text-green-700" />;
+  if (status === 'notRendered') icon = <CircleX className="tw:size-4 tw:text-destructive" />;
+  if (status === 'notDrafted')
+    icon = <CircleDashed className="tw:size-4 tw:text-muted-foreground" />;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="tw:flex tw:size-6 tw:shrink-0 tw:items-center tw:justify-center"
+    >
+      {icon}
+    </span>
+  );
+}
+
+/** How a list's rows show: whole verses, references beside, and statuses leading. */
+type RowLook = { isWholeVerse: boolean; isReferenceBeside: boolean; isStatusLeading: boolean };
 
 /**
  * A row the editor can go to: a click selects it as the highlight's match `index`, which moves the
@@ -143,8 +220,13 @@ function LiveRow({
   index,
   reference,
   aside,
+  leading,
+  isReferenceBeside = false,
   children,
 }: {
+  /** Before the reference: the occurrence's status, when statuses lead. */
+  leading?: ReactNode;
+  isReferenceBeside?: boolean;
   /** The card of the list the row is in: a sense, or all of an entry's senses. */
   cardId: string;
   /** The row's place among the list's live rows, as in the highlight's matches. */
@@ -178,8 +260,15 @@ function LiveRow({
           isSelected ? 'tw:bg-primary/10' : 'tw:hover:bg-muted/50'
         }`}
       >
-        <span className={ROW_BODY_CLASS_NAME}>
-          <span className={ROW_REFERENCE_CLASS_NAME}>{reference}</span>
+        {leading}
+        <span className={isReferenceBeside ? ROW_BODY_BESIDE_CLASS_NAME : ROW_BODY_CLASS_NAME}>
+          <span
+            className={
+              isReferenceBeside ? ROW_REFERENCE_BESIDE_CLASS_NAME : ROW_REFERENCE_CLASS_NAME
+            }
+          >
+            {reference}
+          </span>
           {children}
         </span>
         {aside}
@@ -193,13 +282,25 @@ function LiveRow({
  * Hebrew or Greek word goes beside the row's body, not in it, so it stays at the row's end while
  * the body stacks the reference above the text.
  */
-function TaggedOccurrence({ occurrence }: { occurrence: ChapterOccurrence }) {
+function TaggedOccurrence({
+  occurrence,
+  isWholeVerse,
+}: {
+  occurrence: ChapterOccurrence;
+  /** Whether the whole verse shows, rather than a few words around the occurrence. */
+  isWholeVerse: boolean;
+}) {
   const verses = useDraftVerses(occurrence.book, occurrence.chapter);
   const text = verses[occurrence.verse - 1] ?? '';
   const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
   return (
     <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
-      <OccurrenceSnippet text={text} start={range?.start} end={range?.end} />
+      <OccurrenceSnippet
+        text={text}
+        start={range?.start}
+        end={range?.end}
+        wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : undefined}
+      />
       {!occurrence.word.draft && (
         <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
           {STRINGS.notRendered}
@@ -222,12 +323,21 @@ function ElsewhereVerse({ text }: { text: string }) {
   );
 }
 
+/** A row's chapter group, with All books: its chapter, or Other books for a verse without one. */
+const groupOf = (sense: number, row: ListedRow) =>
+  row.place ? `${sense}:${row.place.book} ${row.place.chapter}` : `${sense}:other`;
+
+/** The collapsible chapter groups of a list, as `useCollapsibleGroups` keeps them. */
+type Groups = ReturnType<typeof useCollapsibleGroups>;
+
 function SenseOccurrences({
   lemmaId,
   sense,
   isOnlySense,
   rows,
   firstIndex,
+  groups,
+  look,
 }: {
   lemmaId: string;
   sense: number;
@@ -236,6 +346,9 @@ function SenseOccurrences({
   rows: readonly ListedRow[];
   /** The index of the sense's first live row among the whole list's. */
   firstIndex: number;
+  /** With All books, the rows' chapter groups, under headings that collapse them. */
+  groups: Groups | undefined;
+  look: RowLook;
 }) {
   const senseData = LEXICON[lemmaId].senses[sense - 1];
   const cardId = cardIdFor(lemmaId, isOnlySense ? sense : undefined);
@@ -256,40 +369,76 @@ function SenseOccurrences({
         </p>
       )}
       <ul>
-        {rows.map((row) => {
+        {rows.map((row, at) => {
           const body =
             row.kind === 'tagged' ? (
-              <TaggedOccurrence occurrence={row.occurrence} />
+              <TaggedOccurrence occurrence={row.occurrence} isWholeVerse={look.isWholeVerse} />
             ) : (
               <ElsewhereVerse text={row.text} />
             );
           const aside =
             row.kind === 'tagged' ? <HebrewForm occurrence={row.occurrence} /> : undefined;
+          const leading = look.isStatusLeading ? <StatusIcon status={rowStatus(row)} /> : undefined;
           const reference =
             row.kind === 'tagged' ? chapterVerseRef(row.occurrence, row.occurrence.verse) : row.ref;
           const key =
             row.kind === 'tagged' ? `${reference}:${row.occurrence.index}` : `elsewhere:${row.ref}`;
-          if (!isLive(row))
-            return (
-              <li
-                key={key}
-                title={STRINGS.notInSketch}
-                className="tw:flex tw:items-start tw:gap-3 tw:px-3 tw:py-2"
-              >
-                <span className={ROW_BODY_CLASS_NAME}>
-                  <span className={ROW_REFERENCE_CLASS_NAME}>{reference}</span>
-                  {body}
-                </span>
-                {aside}
-              </li>
-            );
+          const group = groupOf(sense, row);
+          const isFirstInGroup = !!groups && (at === 0 || groupOf(sense, rows[at - 1]) !== group);
+          const heading = isFirstInGroup && (
+            // Each chapter's heading collapses its occurrences, with their number beside it.
+            <li key={`group:${group}`}>
+              <CollapsibleGroupHeading
+                label={row.place ? chapterName(row.place) : STRINGS.otherBooks}
+                count={rows.filter((other) => groupOf(sense, other) === group).length}
+                isExpanded={groups.isExpanded(group)}
+                onToggle={() => groups.toggle(group)}
+              />
+            </li>
+          );
+          const isShown = !groups || groups.isExpanded(group);
           const index = nextIndex;
-          nextIndex += 1;
-          return (
-            <LiveRow key={key} cardId={cardId} index={index} reference={reference} aside={aside}>
+          if (isLive(row)) nextIndex += 1;
+          if (!isShown) return heading;
+          const rowItem = isLive(row) ? (
+            <LiveRow
+              key={key}
+              cardId={cardId}
+              index={index}
+              reference={reference}
+              aside={aside}
+              leading={leading}
+              isReferenceBeside={look.isReferenceBeside}
+            >
               {body}
             </LiveRow>
+          ) : (
+            <li
+              key={key}
+              title={STRINGS.notInSketch}
+              className="tw:flex tw:items-start tw:gap-3 tw:px-3 tw:py-2"
+            >
+              {leading}
+              <span
+                className={
+                  look.isReferenceBeside ? ROW_BODY_BESIDE_CLASS_NAME : ROW_BODY_CLASS_NAME
+                }
+              >
+                <span
+                  className={
+                    look.isReferenceBeside
+                      ? ROW_REFERENCE_BESIDE_CLASS_NAME
+                      : ROW_REFERENCE_CLASS_NAME
+                  }
+                >
+                  {reference}
+                </span>
+                {body}
+              </span>
+              {aside}
+            </li>
           );
+          return heading ? [heading, rowItem] : rowItem;
         })}
       </ul>
     </section>
@@ -301,25 +450,70 @@ function listedSenses(lemmaId: string, sense: number | undefined) {
   return sense === undefined ? LEXICON[lemmaId].senses.map((_, index) => index + 1) : [sense];
 }
 
-/** The occurrences of a sense, or of all of an entry's senses, grouped by sense. */
+/**
+ * The occurrences of a sense, or of all of an entry's senses, grouped by sense and, with All books,
+ * by chapter under headings that collapse. `isWholeVerse` shows each occurrence's whole verse, as
+ * when the panel is expanded or the list is over the Dictionary's entry, where `isReferenceBeside`
+ * keeps the reference beside the verse and `isStatusLeading` leads each row with its status. With a
+ * `summaryContainer`, the sense and its translated count show there.
+ */
 export function OccurrenceList({
   lemmaId,
   sense,
-  chapter,
+  place,
+  isWholeVerse = false,
+  isReferenceBeside = false,
+  isStatusLeading = false,
+  summaryContainer,
 }: {
   lemmaId: string;
   sense: number | undefined;
-  /** The chapter the highlight's matches are in, for this chapter's occurrences. */
-  chapter: ChapterKey;
+  /** Where the occurrences come from: the highlight's chapter, the scope, and any narrowing. */
+  place: OccurrencesPlace;
+  isWholeVerse?: boolean;
+  isReferenceBeside?: boolean;
+  isStatusLeading?: boolean;
+  summaryContainer?: HTMLElement;
 }) {
-  const { occurrenceScope } = useExegeticalState();
+  const { highlight } = useCombinedEditor();
   const senses = listedSenses(lemmaId, sense);
-  const rows = listedRows(lemmaId, sense, chapter, occurrenceScope);
+  const rows = listedRows(lemmaId, sense, place);
   const firstIndexes = rows.map((_, at) =>
     rows.slice(0, at).reduce((sum, senseRowList) => sum + senseRowList.filter(isLive).length, 0),
   );
+  // With All books, reaching an occurrence in a collapsed chapter (a step, or a click in the text)
+  // expands it.
+  const selectedMatch =
+    highlight?.owner === 'exegetical' && highlight.cardId === cardIdFor(lemmaId, sense)
+      ? highlight.selectedMatch
+      : undefined;
+  const groups = useCollapsibleGroups(selectedMatch);
+  let selectedGroup: string | undefined;
+  if (selectedMatch !== undefined)
+    senses.forEach((number, at) => {
+      const row = rows[at].filter(isLive)[selectedMatch - firstIndexes[at]];
+      if (row) selectedGroup = groupOf(number, row);
+    });
+  groups.setSelectedGroup(selectedGroup);
+  const counts = occurrenceCounts(lemmaId, sense, place);
+  const summary = (
+    <p
+      title={fill(STRINGS.summaryTooltip, counts)}
+      className="tw:m-0 tw:truncate tw:text-xs tw:text-muted-foreground tw:tabular-nums"
+    >
+      {fill(STRINGS.summary, {
+        label:
+          sense === undefined
+            ? STRINGS.allSenses
+            : (LEXICON[lemmaId].senses[sense - 1]?.gloss ?? ''),
+        ...counts,
+      })}
+    </p>
+  );
+  const look = { isWholeVerse, isReferenceBeside, isStatusLeading };
   return (
     <div className="tw:@container tw:mx-auto tw:max-w-[48rem] tw:space-y-2 tw:px-3 tw:py-3">
+      {summaryContainer && createPortal(summary, summaryContainer)}
       {senses.map((number, at) => (
         <SenseOccurrences
           key={number}
@@ -328,6 +522,8 @@ export function OccurrenceList({
           isOnlySense={sense !== undefined}
           rows={rows[at]}
           firstIndex={firstIndexes[at]}
+          groups={place.scope === 'all' ? groups : undefined}
+          look={look}
         />
       ))}
       <p className="tw:px-3 tw:pt-4 tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
@@ -399,7 +595,7 @@ export function OccurrencesHeader() {
 }
 
 /** The editor's chapter or All books: the occurrences the Dictionary's list shows. */
-function ScopeToggle() {
+export function ScopeToggle() {
   const { occurrenceScope } = useExegeticalState();
   const { location } = useCombinedEditor();
   return (
@@ -449,6 +645,44 @@ function BarWord({ lemmaId }: { lemmaId: string }) {
   );
 }
 
+/**
+ * The entry and its sense (or all senses), as the occurrences over the Dictionary's entry title
+ * them: the word, then the sense's gloss.
+ */
+export function OccurrencesTitle({
+  lemmaId,
+  sense,
+}: {
+  lemmaId: string;
+  sense: number | undefined;
+}) {
+  const gloss = sense === undefined ? undefined : LEXICON[lemmaId].senses[sense - 1]?.gloss;
+  return (
+    <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-2">
+      <BarWord lemmaId={lemmaId} />
+      <span className="tw:min-w-0 tw:text-muted-foreground">
+        {sense === undefined || gloss === undefined
+          ? STRINGS.allSenses
+          : STRINGS.barSense(sense, gloss)}
+      </span>
+    </span>
+  );
+}
+
+/** The different words the draft renders a sense's listed occurrences with. */
+export function occurrenceRenderings(
+  lemmaId: string,
+  sense: number | undefined,
+  place: OccurrencesPlace,
+): string[] {
+  const words = listedRows(lemmaId, sense, place)
+    .flat()
+    .flatMap((row) =>
+      row.kind === 'tagged' && row.occurrence.word.draft ? [row.occurrence.word.draft.text] : [],
+    );
+  return [...new Set(words)];
+}
+
 function barTitle(lemmaId: string, sense: number | undefined) {
   const entry = LEXICON[lemmaId];
   const gloss = sense === undefined ? undefined : entry.senses[sense - 1]?.gloss;
@@ -481,13 +715,24 @@ export function entryWordsInVerse(verse: ChapterKey & { verse: number }): WordLo
   });
 }
 
-/** Where a list's occurrences come from: the editor's chapter, the scope and the drafts. */
-export type OccurrencesListing = {
+/**
+ * Where a list's occurrences come from: the chapter, or every book (`scope` all), narrowed to one
+ * book or one verse by the drawer's scope.
+ */
+export type OccurrencesPlace = {
   chapter: ChapterKey;
   scope: OccurrenceScope;
+  /** With every book, only this book's occurrences. */
+  bookOnly?: string;
+  /** Only this verse's occurrences, in the chapter. */
+  verseOnly?: number;
+};
+
+/** Where a list's occurrences come from, the drafts, and how the highlight works. */
+export type OccurrencesListing = OccurrencesPlace & {
   versesOf: (book: string, chapter: number) => readonly string[];
-  /** Whether the occurrences show only in the project text, where a click on one selects it. */
-  isInTextOnly?: boolean;
+  /** Whether a click on an occurrence in the project text selects it. */
+  areMatchesClickable?: boolean;
 };
 
 /**
@@ -503,10 +748,11 @@ export type OccurrencesListing = {
 export function occurrencesHighlight(
   lemmaId: string,
   sense: number | undefined,
-  { chapter, scope, versesOf, isInTextOnly = false }: OccurrencesListing,
+  listing: OccurrencesListing,
 ): EditorHighlight {
+  const { chapter, scope, versesOf, areMatchesClickable = false } = listing;
   const isAcrossBooks = scope === 'all';
-  const matches = listedRows(lemmaId, sense, chapter, scope)
+  const matches = listedRows(lemmaId, sense, listing)
     .flat()
     .filter(isLive)
     .map((row) => {
@@ -537,7 +783,7 @@ export function occurrencesHighlight(
       : { book: chapter.book, chapter: chapter.chapter }),
     isUndimmedUntilSelected: true,
     stepsThroughMatches: true,
-    areMatchesClickable: isInTextOnly,
+    areMatchesClickable,
   };
 }
 

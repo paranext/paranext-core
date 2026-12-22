@@ -17,17 +17,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from 'platform-bible-react';
-import {
-  ArrowLeft,
-  Ban,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleCheck,
-  CircleX,
-  Plus,
-  X,
-} from 'lucide-react';
+import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BarStepButton } from '../combined-project-text.component';
@@ -36,6 +26,11 @@ import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import { useDraftedVersesOf } from '../combined-draft-verses';
+import {
+  CollapsibleGroupHeading,
+  OccurrencesOverList,
+  useCollapsibleGroups,
+} from '../combined-occurrences-over-list.component';
 import {
   BIBLICAL_TERMS_OWNER,
   type BiblicalTerm,
@@ -93,31 +88,8 @@ const STRINGS = {
   guessedSuffix: ' (guessed)',
   noRenderings: 'No renderings yet',
   backToTerms: 'Back to term list',
-  closeOccurrences: 'Close the occurrences list',
-  closeOccurrencesTooltip: 'Close the occurrences list (Esc)',
-  closeDrawer: 'Close the occurrences drawer',
-  closeDrawerTooltip: 'Close the occurrences drawer (Esc)',
-  resizeDrawer: 'Resize the occurrences drawer',
   deniedStatus: 'Denied: this verse doesn’t need the term',
-  groupCount: '{count} results',
 };
-
-/** The drawer's narrowest width, and how far an arrow key on its handle resizes it. */
-const DRAWER_MIN_WIDTH = 260;
-const DRAWER_KEY_STEP = 24;
-/** The drawer's width as last resized, kept for the session; unset, it leaves the found column. */
-let drawerWidthForSession: number | undefined;
-
-/**
- * How much of the terms list stays showing to the left of the drawer: up to the end of the rows'
- * found count (`data-found-end`: beside the mark in the narrow list, its own column in the table),
- * measured in the list's area.
- */
-function foundColumnEnd(area: HTMLElement): number {
-  const foundEnd = area.querySelector('[data-found-end]');
-  if (!foundEnd) return 72;
-  return Math.ceil(foundEnd.getBoundingClientRect().right - area.getBoundingClientRect().left) + 4;
-}
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
@@ -397,19 +369,9 @@ export function BiblicalTermOccurrences({
       ?.querySelector('[role="option"][aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest' });
   }, [selectedMatch, localIndex]);
-  // The chapters whose occurrences are collapsed under their heading; all start expanded. Reaching
-  // an occurrence in a collapsed chapter (a step, or the arrow keys) expands it.
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const currentGroupRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const reached = currentGroupRef.current;
-    if (reached && collapsed.has(reached))
-      setCollapsed(new Set([...collapsed].filter((key) => key !== reached)));
-  }, [collapsed, selectedMatch, localIndex]);
-  const toggleGroup = (key: string) =>
-    setCollapsed((was) =>
-      was.has(key) ? new Set([...was].filter((each) => each !== key)) : new Set([...was, key]),
-    );
+  // The chapters whose occurrences are collapsed under their heading; reaching an occurrence in a
+  // collapsed chapter (a step, or the arrow keys) expands it.
+  const groups = useCollapsibleGroups(`${selectedMatch}:${localIndex}`);
 
   if (!term) return undefined;
   // In the tab, the selected occurrence is the one emphasised in the project text's highlight.
@@ -449,9 +411,7 @@ export function BiblicalTermOccurrences({
     `${occurrence.book} ${occurrence.chapter}`;
   const currentOccurrence = occurrences[currentIndex];
   // The selected occurrence's chapter shows at once; the effect above keeps it expanded.
-  currentGroupRef.current =
-    isAllBooks && currentOccurrence ? groupOf(currentOccurrence) : undefined;
-  const isGroupShown = (key: string) => !collapsed.has(key) || key === currentGroupRef.current;
+  groups.setSelectedGroup(isAllBooks && currentOccurrence ? groupOf(currentOccurrence) : undefined);
 
   const select = (index: number, shouldScroll: boolean) => {
     if (canDrillIn) selectHighlightMatch(index);
@@ -669,7 +629,7 @@ export function BiblicalTermOccurrences({
                 />
               );
             const group = groupOf(occurrence);
-            const isShown = !isAllBooks || isGroupShown(group);
+            const isShown = !isAllBooks || groups.isExpanded(group);
             const groupCount = isFirstInChapter
               ? occurrences.filter((other) => groupOf(other) === group).length
               : 0;
@@ -677,29 +637,12 @@ export function BiblicalTermOccurrences({
               <Fragment key={`${ref}:${occurrence.start ?? 'verse'}`}>
                 {isFirstInChapter && (
                   // Each chapter's heading collapses its occurrences, with their number beside it.
-                  <h3 className="tw:m-0 tw:border-b tw:pt-2 tw:text-sm tw:font-semibold">
-                    <button
-                      type="button"
-                      aria-expanded={isGroupShown(group)}
-                      onClick={() => toggleGroup(group)}
-                      className="tw:flex tw:w-full tw:items-center tw:gap-1 tw:rounded-sm tw:px-1 tw:py-1 tw:text-start tw:hover:bg-muted/50 tw:focus-visible:outline-2 tw:focus-visible:outline-ring"
-                    >
-                      {isGroupShown(group) ? (
-                        <ChevronDown className="tw:size-4 tw:shrink-0 tw:text-muted-foreground" />
-                      ) : (
-                        <ChevronRight className="tw:size-4 tw:shrink-0 tw:text-muted-foreground tw:rtl:rotate-180" />
-                      )}
-                      <span className="tw:min-w-0 tw:flex-1 tw:truncate">
-                        {chapterName(occurrence)}
-                      </span>
-                      <span
-                        className="tw:shrink-0 tw:text-xs tw:font-normal tw:text-muted-foreground tw:tabular-nums"
-                        title={fill(STRINGS.groupCount, { count: groupCount })}
-                      >
-                        {groupCount}
-                      </span>
-                    </button>
-                  </h3>
+                  <CollapsibleGroupHeading
+                    label={chapterName(occurrence)}
+                    count={groupCount}
+                    isExpanded={groups.isExpanded(group)}
+                    onToggle={() => groups.toggle(group)}
+                  />
                 )}
                 {isShown && (
                   <ContextMenu>
@@ -857,154 +800,25 @@ export function TermOccurrencesDrillDown({
 }) {
   const snap = useTermsStore();
   const term = findTerm(termId);
-  const [summarySlot, setSummarySlot] = useState<HTMLElement | undefined>(undefined);
-  // React refs start as null until the element mounts.
-  // eslint-disable-next-line no-null/no-null
-  const sectionRef = useRef<HTMLElement>(null);
-  // Esc from the occurrences, or from the terms list they cover, goes back to the list. Caught
-  // before the occurrences' own Esc (which ends the highlight) and the list's.
-  const onBackRef = useRef(onBack);
-  onBackRef.current = onBack;
-  useEffect(() => {
-    const handleEscape = (event: globalThis.KeyboardEvent) => {
-      const area = sectionRef.current?.parentElement;
-      if (
-        event.key !== 'Escape' ||
-        !(event.target instanceof Node) ||
-        !area?.contains(event.target)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      onBackRef.current();
-    };
-    document.addEventListener('keydown', handleEscape, true);
-    return () => document.removeEventListener('keydown', handleEscape, true);
-  }, []);
-  // The drawer's room: the list's area, less the found column it leaves showing.
-  const [room, setRoom] = useState({ areaWidth: 0, foundEnd: 0 });
-  useEffect(() => {
-    const area = sectionRef.current?.parentElement;
-    if (!isDrawer || !area) return undefined;
-    const measure = () => setRoom({ areaWidth: area.clientWidth, foundEnd: foundColumnEnd(area) });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [isDrawer]);
-  const [chosenWidth, setChosenWidth] = useState(drawerWidthForSession);
-  const maxWidth = Math.max(room.areaWidth - room.foundEnd, 0);
-  const minWidth = Math.min(DRAWER_MIN_WIDTH, maxWidth);
-  const width = Math.round(Math.min(Math.max(chosenWidth ?? maxWidth, minWidth), maxWidth));
-  const resizeTo = (next: number) => {
-    const clamped = Math.round(Math.min(Math.max(next, minWidth), maxWidth));
-    drawerWidthForSession = clamped;
-    setChosenWidth(clamped);
-  };
   if (!term) return undefined;
   const renderings = snap.renderings[termId] ?? [];
   const isGuessed = snap.guessedTermIds.includes(termId);
   return (
-    <section
-      ref={sectionRef}
-      aria-label={fill(STRINGS.drilledRegion, { gloss: term.gloss })}
-      className={`tw:absolute tw:inset-y-0 tw:end-0 tw:z-20 tw:flex tw:flex-col tw:bg-background ${
-        isDrawer
-          ? 'tw:animate-in tw:border-s tw:shadow-[-6px_0_16px_-8px_rgb(0_0_0/0.25)] tw:duration-200 tw:slide-in-from-right'
-          : 'tw:start-0'
-      }`}
-      // Until the area is measured, the drawer takes all but the found column's usual width.
-      style={isDrawer ? { width: room.areaWidth ? width : 'calc(100% - 72px)' } : undefined}
+    <OccurrencesOverList
+      label={fill(STRINGS.drilledRegion, { gloss: term.gloss })}
+      title={<TermTitle termId={termId} />}
+      subtitle={
+        renderings.length > 0
+          ? fill(STRINGS.renderingsLine, { renderings: renderings.join(', ') }) +
+            (isGuessed ? STRINGS.guessedSuffix : '')
+          : STRINGS.noRenderings
+      }
+      toolbar={toolbar}
+      backLabel={STRINGS.backToTerms}
+      isDrawer={isDrawer}
+      onBack={onBack}
     >
-      {isDrawer && (
-        // A drag handle on the drawer's start edge; the arrow keys resize it too. It follows the
-        // WAI-ARIA window splitter pattern, a focusable separator, which jsx-a11y counts as
-        // non-interactive.
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={STRINGS.resizeDrawer}
-          aria-valuemin={minWidth}
-          aria-valuemax={maxWidth}
-          aria-valuenow={width}
-          // A window splitter is focusable, for its keyboard resize.
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          onPointerDown={(event) => {
-            event.preventDefault();
-            const handle = event.currentTarget;
-            handle.setPointerCapture(event.pointerId);
-            const startX = event.clientX;
-            const startWidth = width;
-            const move = (moved: PointerEvent) => resizeTo(startWidth + startX - moved.clientX);
-            const end = () => {
-              handle.removeEventListener('pointermove', move);
-              handle.removeEventListener('pointerup', end);
-              handle.removeEventListener('pointercancel', end);
-            };
-            handle.addEventListener('pointermove', move);
-            handle.addEventListener('pointerup', end);
-            handle.addEventListener('pointercancel', end);
-          }}
-          onKeyDown={(event) => {
-            let next: number | undefined;
-            if (event.key === 'ArrowLeft') next = width + DRAWER_KEY_STEP;
-            else if (event.key === 'ArrowRight') next = width - DRAWER_KEY_STEP;
-            else if (event.key === 'Home') next = maxWidth;
-            else if (event.key === 'End') next = minWidth;
-            if (next === undefined) return;
-            event.preventDefault();
-            resizeTo(next);
-          }}
-          className="tw:group/handle tw:absolute tw:inset-y-0 tw:-start-1.5 tw:z-10 tw:flex tw:w-3 tw:cursor-col-resize tw:touch-none tw:items-center tw:justify-center tw:outline-none"
-        >
-          <span className="tw:h-10 tw:w-1 tw:rounded-full tw:bg-border tw:group-hover/handle:bg-ring tw:group-focus-visible/handle:bg-ring tw:group-focus-visible/handle:ring-2 tw:group-focus-visible/handle:ring-ring" />
-        </div>
-      )}
-      {/* Narrow, Back to term list shows its arrow only. */}
-      <div className="tw:@container tw:flex tw:shrink-0 tw:items-start tw:gap-1.5 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-2">
-        <div className="tw:min-w-0 tw:flex-1">
-          <TermTitle termId={termId} />
-          <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">
-            {renderings.length > 0
-              ? fill(STRINGS.renderingsLine, { renderings: renderings.join(', ') }) +
-                (isGuessed ? STRINGS.guessedSuffix : '')
-              : STRINGS.noRenderings}
-          </p>
-          <div ref={(element) => setSummarySlot(element ?? undefined)} />
-        </div>
-        {/* The drawer leaves the list showing beside it, so it needs no way back but ✕. */}
-        {!isDrawer && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="tw:shrink-0 tw:px-2 tw:@min-[20rem]:px-2.5"
-            aria-label={STRINGS.backToTerms}
-            title={STRINGS.backToTerms}
-            onClick={onBack}
-          >
-            <ArrowLeft />
-            <span className="tw:hidden tw:@min-[20rem]:inline">{STRINGS.backToTerms}</span>
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="tw:size-7 tw:shrink-0"
-          aria-label={isDrawer ? STRINGS.closeDrawer : STRINGS.closeOccurrences}
-          title={isDrawer ? STRINGS.closeDrawerTooltip : STRINGS.closeOccurrencesTooltip}
-          onClick={onBack}
-        >
-          <X />
-        </Button>
-      </div>
-      {toolbar && (
-        <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1">
-          {toolbar}
-        </div>
-      )}
-      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+      {(summaryContainer) => (
         <BiblicalTermOccurrences
           key={termId}
           termId={termId}
@@ -1015,9 +829,9 @@ export function TermOccurrencesDrillDown({
           isStatusLeading
           bookOnly={bookOnly}
           verseOnly={verseOnly}
-          summaryContainer={summarySlot}
+          summaryContainer={summaryContainer}
         />
-      </div>
-    </section>
+      )}
+    </OccurrencesOverList>
   );
 }

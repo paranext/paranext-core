@@ -16,6 +16,12 @@ import {
 /** Which occurrences of a sense the project window lists. */
 export type OccurrenceScope = 'chapter' | 'all';
 
+/**
+ * Where the Dictionary's occurrences drawer (the Occurrences option's Drawer over the list) lists
+ * them from: the editor's verse, chapter or book, or every book.
+ */
+export type DrawerRange = 'verse' | 'chapter' | 'book' | 'all';
+
 export type ExegeticalState = {
   /**
    * The word whose entry the Dictionary shows. It follows the editor's current verse (see
@@ -23,12 +29,14 @@ export type ExegeticalState = {
    */
   selectedWord: WordLocation | undefined;
   occurrenceScope: OccurrenceScope;
+  drawerRange: DrawerRange;
 };
 
 // Opens on בָּרָא "created" in GEN 1:1, so the Dictionary has an entry to show from the start.
 let state: ExegeticalState = {
   selectedWord: { book: 'GEN', chapter: 1, verse: 1, index: 1 },
   occurrenceScope: 'chapter',
+  drawerRange: 'chapter',
 };
 const listeners = new Set<() => void>();
 
@@ -106,6 +114,10 @@ export function useFollowEditorVerse() {
 
 export function setOccurrenceScope(occurrenceScope: OccurrenceScope) {
   update({ occurrenceScope });
+}
+
+export function setDrawerRange(drawerRange: DrawerRange) {
+  update({ drawerRange });
 }
 
 /**
