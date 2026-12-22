@@ -136,4 +136,12 @@ test('glossary markers can be chosen from both Simple-mode marker menus', async 
     // `lemma` is the default attribute of `\w`, so it is saved without its name
     await expectSaved(/\\w \\\+nd Nineveh\\\+nd\*\|big\\w\*/);
   });
+
+  await test.step('removing a marker from a glossary word keeps the glossary link', async () => {
+    await selectWord(editorFrame, 'Nineveh');
+    await editorFrame.getByTestId('character-marker-bar-container').getByRole('button').click();
+    // The remove row comes first
+    await editorFrame.locator('[data-slot="popover-content"] [cmdk-item]').first().click();
+    await expectSaved(/go to \\w Nineveh\|big\\w\*/);
+  });
 });

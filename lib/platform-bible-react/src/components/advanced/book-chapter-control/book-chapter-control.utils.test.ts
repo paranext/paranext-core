@@ -307,6 +307,28 @@ describe('book-chapter-control.utils', () => {
         });
       });
 
+      test.each(['Psalms 1 2-3', 'Psalms 1 2:3'])(
+        'Does not take the chapter in "%s" as part of a book name',
+        (query) => {
+          expect(calculateTopMatch(query, ['PSA', 'PS2', 'PS3'])).toBeUndefined();
+        },
+      );
+
+      test('Does not separate chapter and verse at a reserved separator', () => {
+        expect(calculateTopMatch('GEN 1-5', ['GEN'], undefined, ['-'])).toBeUndefined();
+        expect(calculateTopMatch('GEN 1.5', ['GEN'], undefined, ['-'])).toEqual({
+          book: 'GEN',
+          chapterNum: 1,
+          verseNum: 5,
+        });
+      });
+
+      test('Finds a book whose name contains a reserved separator', () => {
+        expect(
+          calculateTopMatch('Psalms 152-155', ['PSA', 'PS2', 'PS3'], undefined, [' ', '-']),
+        ).toEqual({ book: 'PS3', chapterNum: undefined, verseNum: undefined });
+      });
+
       test('Parses a localized book name that contains a period', () => {
         const names = new Map([
           ['GEN', { localizedId: '1MO', localizedName: '1. Mose' }],

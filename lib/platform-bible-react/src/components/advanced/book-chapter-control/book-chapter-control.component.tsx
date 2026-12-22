@@ -251,16 +251,11 @@ export function BookChapterControl({
   ]);
 
   const chapterVerseSeparator = getChapterVerseSeparator(inputValue);
-  // In a range picker, where `-` ends the start reference, `GEN 1-5` must not read as Genesis 1:5
-  const isSeparatorReserved =
-    chapterVerseSeparator !== undefined && !!submitKeys?.includes(chapterVerseSeparator);
 
   const topMatch = useMemo(
-    () =>
-      isSeparatorReserved
-        ? undefined
-        : calculateTopMatch(inputValue, reachableBooks, localizedBookNames),
-    [isSeparatorReserved, inputValue, reachableBooks, localizedBookNames],
+    // In a range picker, where `-` ends the start reference, `GEN 1-5` must not read as Genesis 1:5
+    () => calculateTopMatch(inputValue, reachableBooks, localizedBookNames, submitKeys),
+    [inputValue, reachableBooks, localizedBookNames, submitKeys],
   );
 
   // The reference the top-match row shows, and the one selecting that row submits. Both read this

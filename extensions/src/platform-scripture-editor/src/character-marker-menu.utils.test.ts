@@ -231,6 +231,37 @@ describe('generateCharacterMarkerMenuListItems', () => {
     expect(insertMarker).not.toHaveBeenCalled();
   });
 
+  describe('with a glossary word that also has another marker', () => {
+    const coverage = { markerStates: { w: 'all', nd: 'all' }, hasUncovered: false } as const;
+
+    it.each(['bd', 'wg'])('does not nest \\%s in it', (marker) => {
+      const { ref, insertMarker } = makeMockEditorRef();
+      const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+        coverage,
+        removeCharacterMarker: vi.fn(),
+      });
+      const row = items.find((item) => item.marker === marker);
+
+      expect(row?.isDisabled).toBe(true);
+      row?.action();
+      expect(insertMarker).not.toHaveBeenCalled();
+    });
+
+    it('removes the other marker from the remove row, keeping the glossary link', () => {
+      const { ref } = makeMockEditorRef();
+      const removeCharacterMarker = vi.fn();
+      const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+        coverage,
+        removeCharacterMarker,
+      });
+
+      items.find((item) => !item.marker)?.action();
+
+      expect(removeCharacterMarker).toHaveBeenCalledTimes(1);
+      expect(removeCharacterMarker).toHaveBeenCalledWith('nd');
+    });
+  });
+
   it('does nothing but close when the picked marker is already applied', () => {
     // Applying the same marker again would nest an identical character marker. What a second pick
     // should do instead (toggle off, or extend over the whole selection) is an unmade UX decision,

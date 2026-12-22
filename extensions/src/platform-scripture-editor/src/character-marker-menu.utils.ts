@@ -64,9 +64,18 @@ const BLOCK_MARKERS_WITHOUT_CHARACTER_MARKERS: ReadonlySet<string> = new Set(['i
  */
 const GLOSSARY_MARKERS: ReadonlySet<string> = new Set(['w', 'wa', 'wg', 'wh']);
 
-/** Whether `marker` can be added while `currentCharacterMarker` is applied, keeping both. */
-function canNestWithAppliedMarker(marker: string, currentCharacterMarker: string): boolean {
-  return GLOSSARY_MARKERS.has(currentCharacterMarker) && !GLOSSARY_MARKERS.has(marker);
+/**
+ * The applied marker that picking `marker` would have to replace, if exactly one. A glossary marker
+ * counts only against another glossary marker, since any other marker can be added over it.
+ */
+function getMarkerToReplace(marker: string, appliedMarkers: string[]): string | undefined {
+  const isGlossary = (applied: string) => GLOSSARY_MARKERS.has(applied);
+  const appliedGlossaryMarkers = appliedMarkers.filter(isGlossary);
+  const candidates =
+    isGlossary(marker) && appliedGlossaryMarkers.length > 0
+      ? appliedGlossaryMarkers
+      : appliedMarkers.filter((applied) => !isGlossary(applied));
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 /**
@@ -216,6 +225,18 @@ export function generateCharacterMarkerMenuListItems(
   // disagree about the same selection.
   const isMixedCoverage = !!coverage && getIsMixedCoverage(coverage);
 
+  const currentMarkers = currentCharacterMarker ? [currentCharacterMarker] : [];
+  const appliedMarkers = coverage ? Object.keys(coverage.markerStates) : currentMarkers;
+  // The catch-all removal peels the innermost marker, which on a styled glossary word can be the
+  // glossary marker. So when only one other marker is applied, the remove row names that one.
+  const appliedStyleMarkers = appliedMarkers.filter((marker) => !GLOSSARY_MARKERS.has(marker));
+  const styleMarkerOverGlossary =
+    appliedStyleMarkers.length === 1 && appliedMarkers.length > 1
+      ? appliedStyleMarkers[0]
+      : undefined;
+  const markerToRemove =
+    styleMarkerOverGlossary ?? (isMixedCoverage ? undefined : currentCharacterMarker);
+
   // Every generated item carries a marker code — `MarkerMenuItem.marker` is optional only for rows
   // like the remove rows below, which are prepended after sorting — so the sort compares codes
   // directly with no title fallback.
@@ -243,11 +264,7 @@ export function generateCharacterMarkerMenuListItems(
         const selectionState: CharacterMarkerSelectionState | undefined = coverage
           ? (coveredState ?? 'none')
           : undefined;
-        // The applied marker this row would have to replace; none when the two can nest
-        const markerToReplace =
-          currentCharacterMarker && !canNestWithAppliedMarker(marker, currentCharacterMarker)
-            ? currentCharacterMarker
-            : undefined;
+        const markerToReplace = getMarkerToReplace(marker, appliedMarkers);
         return {
           marker,
           title:
@@ -322,7 +339,7 @@ export function generateCharacterMarkerMenuListItems(
   // Removing the character markers a selection covers is ONE argument-less call, not a loop, so a
   // nested OUTER marker survives the pass and the per-marker rows are the exact path for it. See
   // `adr-character-marker-removal-peels-one-layer` for why looping was rejected.
-  const removeRow: MarkerMenuItem = isMixedCoverage
+  const removeRow: MarkerMenuItem = !markerToRemove
     ? {
         title: localizedStrings[REMOVE_CHARACTER_MARKERS_KEY] ?? REMOVE_CHARACTER_MARKERS_KEY,
         icon: RemoveFormatting,
@@ -348,9 +365,7 @@ export function generateCharacterMarkerMenuListItems(
             closeMarkersMenu();
             return;
           }
-          // Non-null: `hasSomethingToRemove` is true and `isMixedCoverage` is false here, so
-          // `currentCharacterMarker` is set.
-          removeCharacterMarker(currentCharacterMarker);
+          removeCharacterMarker(markerToRemove);
           closeMarkersMenu();
         },
       };

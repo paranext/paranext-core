@@ -108,10 +108,17 @@ function findOnlyPartialBook(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+/**
+ * Finds the reference a query names, or `undefined` when it names none or could name several.
+ *
+ * @param reservedSeparators Characters that must not separate a chapter from a verse, because the
+ *   caller gives them another meaning. A book name may still contain them.
+ */
 export function calculateTopMatch(
   query: string,
   availableBooks: string[],
   localizedBookNames?: LocalizedBookNames,
+  reservedSeparators: readonly string[] = [],
 ): BookWithOptionalChapterAndVerse | undefined {
   const trimmedQuery = query.trim();
 
@@ -119,7 +126,8 @@ export function calculateTopMatch(
     format: RegExp,
     findBook: typeof findExactBook,
   ): BookWithOptionalChapterAndVerse | undefined => {
-    const { book, chapter, verse } = format.exec(trimmedQuery)?.groups ?? {};
+    const { book, chapter, separator, verse } = format.exec(trimmedQuery)?.groups ?? {};
+    if (separator && reservedSeparators.includes(separator)) return undefined;
     const bookId = book && findBook(book, availableBooks, localizedBookNames);
     if (!bookId) return undefined;
 
@@ -127,6 +135,14 @@ export function calculateTopMatch(
     if (chapterNum && chapterNum > fetchEndChapter(bookId))
       chapterNum = Math.max(fetchEndChapter(bookId), 1);
     return { book: bookId, chapterNum, verseNum: verse ? parseInt(verse, 10) : undefined };
+  };
+
+  // In `Psalms 1 2-3` the 1 is a chapter, so it must not become part of a book name that only partly
+  // matches, such as "Psalms 152-155"
+  const findOnlyPartialBookWithoutChapter: typeof findExactBook = (book, ...books) => {
+    const nameBeforeNumber = /^(.*\S)\s+\d+$/.exec(book)?.[1];
+    if (nameBeforeNumber && findExactBook(nameBeforeNumber, ...books)) return undefined;
+    return findOnlyPartialBook(book, ...books);
   };
 
   const { BOOK_ONLY, BOOK_CHAPTER, BOOK_CHAPTER_VERSE } = SCRIPTURE_REGEX_PATTERNS;
@@ -138,7 +154,7 @@ export function calculateTopMatch(
     readAs(BOOK_CHAPTER, findExactBook) ??
     readAs(BOOK_CHAPTER_VERSE, findExactBook) ??
     readAs(BOOK_CHAPTER, findOnlyPartialBook) ??
-    readAs(BOOK_CHAPTER_VERSE, findOnlyPartialBook)
+    readAs(BOOK_CHAPTER_VERSE, findOnlyPartialBookWithoutChapter)
   );
 }
 
