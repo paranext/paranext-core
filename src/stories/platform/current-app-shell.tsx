@@ -127,6 +127,7 @@ import { MainMenuMockContext } from '../../../.storybook/mocks/main-menu-mock-ch
 import { type CurrentAppMode, getCurrentAppMainMenu } from './current-app-menus';
 import {
   type HistoryFavorites,
+  HistorySingleColumnMenu,
   HistorySplitButtonMenu,
   SplitButtonGroupContext,
 } from './current-app-history-split-button';
@@ -923,6 +924,10 @@ export function CurrentAppToolbar({
     // Only a new reference flashes; the favorites changing does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrRef]);
+  const HistoryMenu =
+    historySplitButton?.menuLayout === 'singleColumn'
+      ? HistorySingleColumnMenu
+      : HistorySplitButtonMenu;
   const bookChapterControl = (
     // A disabled control gets no pointer events, so the span carries its tooltip.
     <span
@@ -1075,7 +1080,7 @@ export function CurrentAppToolbar({
             className="tw:rounded-lg"
           >
             <SplitButtonGroupContext.Provider value={referenceGroupRef}>
-              <HistorySplitButtonMenu
+              <HistoryMenu
                 key={scrollGroupId}
                 scrollGroupId={scrollGroupId}
                 scrRef={scrRef}

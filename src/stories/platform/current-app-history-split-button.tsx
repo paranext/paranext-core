@@ -52,6 +52,11 @@ export type HistoryFavorites = {
   favorites: readonly SerializedVerseRef[];
   /** Called with the whole new list when a favorite is added or removed. */
   onFavoritesChange: (favorites: SerializedVerseRef[]) => void;
+  /**
+   * How the dropdown lays out the history: Back and Forward as two columns of the places that way
+   * (`columns`, the default), or {@link HistorySingleColumnMenu}'s one column.
+   */
+  menuLayout?: 'columns' | 'singleColumn';
 };
 
 /**
@@ -107,30 +112,8 @@ const label = (scrRef: SerializedVerseRef) => formatScrRef(scrRef, 'English');
 const isSamePlace = (a: SerializedVerseRef, b: SerializedVerseRef) =>
   a.book === b.book && a.chapterNum === b.chapterNum && a.verseNum === b.verseNum;
 
-export function HistorySplitButtonMenu({
-  scrollGroupId,
-  scrRef,
-  onGoTo,
-  favorites,
-  onFavoritesChange,
-  isDisabled,
-  disabledReason,
-  shortcutLabels,
-  className,
-}: HistoryFavorites & {
-  scrollGroupId: ScrollGroupId;
-  /** The current place, which the first row saves as a favorite. */
-  scrRef: SerializedVerseRef;
-  /** Goes to a favorite. */
-  onGoTo: (scrRef: SerializedVerseRef) => void;
-  /** Disables moving, as while a design story holds the reference. */
-  isDisabled: boolean;
-  /** Why moving is disabled, shown at the top of the menu. */
-  disabledReason?: string;
-  /** The Back and Forward shortcuts as the window's system shows them. */
-  shortcutLabels: { back: string; forward: string };
-  className?: string;
-}) {
+/** The scroll group's reference history, and a way to move through it by an offset. */
+function useReferenceHistory(scrollGroupId: ScrollGroupId) {
   const [history, setHistory] = useState<ReferenceHistory>(() =>
     getReferenceHistorySync(scrollGroupId),
   );
@@ -150,6 +133,248 @@ export function HistorySplitButtonMenu({
     },
     [scrollGroupId],
   );
+  return { history, navigate };
+}
+
+/** The favorites alone, without the choice of dropdown. */
+type FavoritesList = Omit<HistoryFavorites, 'menuLayout'>;
+
+/** The props both history dropdowns take. */
+type HistoryMenuProps = FavoritesList & {
+  scrollGroupId: ScrollGroupId;
+  /** The current place, which the menu saves as a favorite. */
+  scrRef: SerializedVerseRef;
+  /** Goes to a favorite. */
+  onGoTo: (scrRef: SerializedVerseRef) => void;
+  /** Disables moving, as while a design story holds the reference. */
+  isDisabled: boolean;
+  /** Why moving is disabled, shown at the top of the menu. */
+  disabledReason?: string;
+  /** The Back and Forward shortcuts as the window's system shows them. */
+  shortcutLabels: { back: string; forward: string };
+  className?: string;
+};
+
+/** The history icon button that opens either history dropdown, with its tooltip. */
+function HistoryMenuTrigger({
+  triggerRef,
+  className,
+}: {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  className?: string;
+}) {
+  return (
+    <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={triggerRef}
+              variant="outline"
+              size="icon"
+              className={cn('tw:h-8', className)}
+              aria-label={TRIGGER_LABEL}
+              data-testid="toolbar-history-split-button-menu"
+            >
+              <History aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p>{TRIGGER_LABEL}</p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+/** The Favorites section both history dropdowns end with: go to a favorite, or remove it. */
+function FavoritesSection({
+  favorites,
+  onFavoritesChange,
+  onGoTo,
+  isDisabled,
+}: FavoritesList & { onGoTo: (scrRef: SerializedVerseRef) => void; isDisabled: boolean }) {
+  return (
+    <>
+      <DropdownMenuLabel className="tw:text-xs tw:font-normal tw:text-muted-foreground">
+        Favorites
+      </DropdownMenuLabel>
+      {favorites.length === 0 && (
+        <p className="tw:px-2 tw:py-1.5 tw:text-sm tw:text-muted-foreground">No favorites yet</p>
+      )}
+      {favorites.map((favorite) => (
+        <div className="tw:flex tw:items-center" key={label(favorite)}>
+          <DropdownMenuItem
+            className="tw:min-w-0 tw:flex-1"
+            disabled={isDisabled}
+            data-history-favorite={label(favorite)}
+            onSelect={() => onGoTo(favorite)}
+          >
+            <Star className="tw:fill-current tw:text-amber-600" aria-hidden />
+            <span className="tw:truncate">{label(favorite)}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="tw:justify-center tw:px-2 tw:text-muted-foreground"
+            aria-label={`Remove ${label(favorite)} from favorites`}
+            data-history-unfavorite={label(favorite)}
+            onSelect={(event) => {
+              event.preventDefault();
+              onFavoritesChange(favorites.filter((other) => !isSamePlace(other, favorite)));
+            }}
+          >
+            <X aria-hidden />
+          </DropdownMenuItem>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Design idea: the history dropdown as one narrow column. Back and Forward side by side at the top;
+ * under them the place one step back, the current place (highlighted, its star saving or removing
+ * it as a favorite) and the place one step forward, each going there when chosen; then the
+ * favorites. Moves the same scroll group history as {@link HistorySplitButtonMenu}.
+ */
+export function HistorySingleColumnMenu({
+  scrollGroupId,
+  scrRef,
+  onGoTo,
+  favorites,
+  onFavoritesChange,
+  isDisabled,
+  disabledReason,
+  shortcutLabels,
+  className,
+}: HistoryMenuProps) {
+  const { history, navigate } = useReferenceHistory(scrollGroupId);
+  const [isOpen, setIsOpen] = useState(false);
+  // React refs start as null until the elements mount.
+  // eslint-disable-next-line no-null/no-null
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const placement = useCenterUnderSplitButton(triggerRef, isOpen, 'start');
+  const previous = history.back[0]?.scrRef;
+  const next = history.forward[0]?.scrRef;
+  const isFavorite = favorites.some((favorite) => isSamePlace(favorite, scrRef));
+  const favoriteLabel = isFavorite
+    ? `Remove ${label(scrRef)} from favorites`
+    : `Add ${label(scrRef)} to favorites`;
+
+  const stepButton = (direction: 'back' | 'forward') => {
+    const isBack = direction === 'back';
+    const shortcut = isBack ? shortcutLabels.back : shortcutLabels.forward;
+    return (
+      <DropdownMenuItem
+        className="tw:justify-center tw:font-medium"
+        disabled={isDisabled || !(isBack ? previous : next)}
+        data-history-step={isBack ? -1 : 1}
+        title={`${isBack ? 'Back' : 'Forward'} (${shortcut})`}
+        // Stepping keeps the menu open, so several steps can be taken in a row.
+        onSelect={(event) => {
+          event.preventDefault();
+          navigate(isBack ? -1 : 1);
+        }}
+      >
+        {isBack && <ArrowLeft aria-hidden />}
+        {isBack ? 'Back' : 'Forward'}
+        {!isBack && <ArrowRight aria-hidden />}
+      </DropdownMenuItem>
+    );
+  };
+
+  const neighbour = (place: SerializedVerseRef | undefined, offset: -1 | 1) =>
+    place ? (
+      <DropdownMenuItem
+        disabled={isDisabled}
+        data-history-offset={offset}
+        onSelect={() => navigate(offset)}
+      >
+        <span className="tw:truncate">{label(place)}</span>
+      </DropdownMenuItem>
+    ) : (
+      <p className="tw:px-2 tw:py-1.5 tw:text-sm tw:text-muted-foreground">
+        {offset < 0 ? 'Nothing behind you' : 'Nothing ahead'}
+      </p>
+    );
+
+  return (
+    <DropdownMenu
+      // Non-modal, so a click outside the open menu both closes it and does what it was aimed at.
+      modal={false}
+      open={isOpen}
+      onOpenChange={setIsOpen}
+    >
+      <HistoryMenuTrigger triggerRef={triggerRef} className={className} />
+      <DropdownMenuContent
+        ref={placement.contentRef}
+        align={placement.align}
+        alignOffset={placement.alignOffset}
+        className="tw:w-60 tw:max-w-[calc(100vw-1rem)]"
+        data-testid="toolbar-history-split-button-content"
+        data-history-layout="single-column"
+      >
+        {isDisabled && disabledReason && (
+          <DropdownMenuLabel className="tw:font-normal tw:text-muted-foreground">
+            {disabledReason}
+          </DropdownMenuLabel>
+        )}
+        <div className="tw:grid tw:grid-cols-2 tw:gap-1">
+          {stepButton('back')}
+          {stepButton('forward')}
+        </div>
+        <DropdownMenuSeparator />
+        {neighbour(previous, -1)}
+        <DropdownMenuItem
+          className="tw:bg-primary/15 tw:font-medium tw:focus:bg-primary/25"
+          aria-current="location"
+          aria-label={favoriteLabel}
+          title={favoriteLabel}
+          data-history-favorite-toggle
+          // Saving keeps the menu open, so the filled star shows the place is saved.
+          onSelect={(event) => {
+            event.preventDefault();
+            onFavoritesChange(
+              isFavorite
+                ? favorites.filter((favorite) => !isSamePlace(favorite, scrRef))
+                : [...favorites, scrRef],
+            );
+          }}
+        >
+          <span className="tw:min-w-0 tw:flex-1 tw:truncate">{label(scrRef)}</span>
+          <Star
+            className={cn(
+              'tw:ms-auto',
+              isFavorite ? 'tw:fill-current tw:text-amber-600' : 'tw:text-muted-foreground',
+            )}
+            aria-hidden
+          />
+        </DropdownMenuItem>
+        {neighbour(next, 1)}
+        <DropdownMenuSeparator />
+        <FavoritesSection
+          favorites={favorites}
+          onFavoritesChange={onFavoritesChange}
+          onGoTo={onGoTo}
+          isDisabled={isDisabled}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function HistorySplitButtonMenu({
+  scrollGroupId,
+  scrRef,
+  onGoTo,
+  favorites,
+  onFavoritesChange,
+  isDisabled,
+  disabledReason,
+  shortcutLabels,
+  className,
+}: HistoryMenuProps) {
+  const { history, navigate } = useReferenceHistory(scrollGroupId);
   const [isOpen, setIsOpen] = useState(false);
   // React refs start as null until the elements mount.
   // eslint-disable-next-line no-null/no-null
@@ -235,27 +460,7 @@ export function HistorySplitButtonMenu({
         if (open) setExpanded({});
       }}
     >
-      <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <Button
-                ref={triggerRef}
-                variant="outline"
-                size="icon"
-                className={cn('tw:h-8', className)}
-                aria-label={TRIGGER_LABEL}
-                data-testid="toolbar-history-split-button-menu"
-              >
-                <History aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>{TRIGGER_LABEL}</p>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      <HistoryMenuTrigger triggerRef={triggerRef} className={className} />
       <DropdownMenuContent
         ref={placement.contentRef}
         align={placement.align}
@@ -291,36 +496,12 @@ export function HistorySplitButtonMenu({
           {column('forward')}
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="tw:text-xs tw:font-normal tw:text-muted-foreground">
-          Favorites
-        </DropdownMenuLabel>
-        {favorites.length === 0 && (
-          <p className="tw:px-2 tw:py-1.5 tw:text-sm tw:text-muted-foreground">No favorites yet</p>
-        )}
-        {favorites.map((favorite) => (
-          <div className="tw:flex tw:items-center" key={label(favorite)}>
-            <DropdownMenuItem
-              className="tw:flex-1"
-              disabled={isDisabled}
-              data-history-favorite={label(favorite)}
-              onSelect={() => onGoTo(favorite)}
-            >
-              <Star className="tw:fill-current tw:text-amber-600" aria-hidden />
-              {label(favorite)}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="tw:justify-center tw:px-2 tw:text-muted-foreground"
-              aria-label={`Remove ${label(favorite)} from favorites`}
-              data-history-unfavorite={label(favorite)}
-              onSelect={(event) => {
-                event.preventDefault();
-                onFavoritesChange(favorites.filter((other) => !isSamePlace(other, favorite)));
-              }}
-            >
-              <X aria-hidden />
-            </DropdownMenuItem>
-          </div>
-        ))}
+        <FavoritesSection
+          favorites={favorites}
+          onFavoritesChange={onFavoritesChange}
+          onGoTo={onGoTo}
+          isDisabled={isDisabled}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
