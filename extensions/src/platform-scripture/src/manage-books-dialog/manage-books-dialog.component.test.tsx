@@ -442,6 +442,48 @@ describe('ManageBooksDialog entries that are not yet available', () => {
   });
 });
 
+describe('ManageBooksDialog delete confirmation', () => {
+  const ASKS = [
+    { books: ['GEN'], isSharedProject: false },
+    { books: ['GEN'], isSharedProject: true },
+    { books: ['GEN', 'MRK'], isSharedProject: false },
+    { books: ['GEN', 'MRK'], isSharedProject: true },
+  ];
+
+  it.each(
+    ASKS.flatMap((ask) => [
+      { ...ask, canBringBooksBack: true },
+      { ...ask, canBringBooksBack: false },
+    ]),
+  )(
+    'says whether the books can come back: $books, shared $isSharedProject, $canBringBooksBack',
+    async ({ books, isSharedProject, canBringBooksBack }) => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      render(
+        dialog({
+          projectId: 'KJV',
+          initialSection: 'delete',
+          initialSelectedBooks: books,
+          isSharedProject,
+          canBringBooksBack,
+        }),
+      );
+      await waitFor(() => expect(isSectionActive('delete')).toBe(true));
+      const footerDelete = () => screen.getByRole('button', { name: /^Delete \d/ });
+      await waitFor(() => expect(footerDelete()).toBeEnabled());
+      await user.click(footerDelete());
+
+      const prompt = await screen.findByRole('alertdialog');
+      const comesBack = 'You can bring them back from Version history.';
+      const isGone = 'This cannot be undone.';
+      expect(prompt).toHaveTextContent(canBringBooksBack ? comesBack : isGone);
+      expect(prompt).not.toHaveTextContent(canBringBooksBack ? isGone : comesBack);
+      if (isSharedProject) expect(prompt).toHaveTextContent('deleted for all users');
+      else expect(prompt).not.toHaveTextContent('all users');
+    },
+  );
+});
+
 describe('ManageBooksDialog when the backend refuses to change books', () => {
   const REFUSAL = 'No book was changed because a version of the project could not be saved first.';
 

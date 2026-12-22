@@ -19,6 +19,18 @@
     "%manageBooks_delete_confirmBodyAllShared_2%": {
       "fallbackKey": "%manageBooks_delete_confirmBodyAllShared%"
     },
+    "%manageBooks_delete_confirmBodyAllSharedVersionHistory%": {
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+    },
+    "%manageBooks_delete_confirmBodyAllVersionHistory%": {
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+    },
+    "%manageBooks_delete_confirmBodyPartialVersionHistory%": {
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+    },
+    "%manageBooks_delete_confirmBodySharedVersionHistory%": {
+      "notes": "Asks before books are deleted, where a version of the project is always saved first. \"Them\" is the books. \"Version history\" is the name of a window: translate it as that window does. {0} and {1} are as in the text it replaces, which ends with \"This cannot be undone\"."
+    },
     "%manageBooks_delete_confirmBodySharedSendReceive%": {
       "deprecationInfo": {
         "date": "2026-10-13",
@@ -506,6 +518,10 @@
       "%manageBooks_delete_confirmBodyAllShared_2%": "All books will be deleted from {0}, which is shared with other users. The books will be deleted for all users when they next sync. The project itself will not be deleted. This cannot be undone.",
       "%manageBooks_delete_confirmBodySharedSendReceive%": "{0} book(s) will be deleted from {1}, which is shared with other users. The books will be deleted for all users when they next Send/Receive. This cannot be undone.",
       "%manageBooks_delete_confirmBodySharedSendReceive_2%": "{0} book(s) will be deleted from {1}, which is shared with other users. The books will be deleted for all users when they next sync. This cannot be undone.",
+      "%manageBooks_delete_confirmBodyAllSharedVersionHistory%": "All books will be deleted from {0}, which is shared with other users. The books will be deleted for all users when they next sync. The project itself will not be deleted. You can bring them back from Version history.",
+      "%manageBooks_delete_confirmBodyAllVersionHistory%": "All books will be deleted from {0}. The project itself will not be deleted. You can bring them back from Version history.",
+      "%manageBooks_delete_confirmBodyPartialVersionHistory%": "{0} book(s) will be deleted from {1}. You can bring them back from Version history.",
+      "%manageBooks_delete_confirmBodySharedVersionHistory%": "{0} book(s) will be deleted from {1}, which is shared with other users. The books will be deleted for all users when they next sync. You can bring them back from Version history.",
       "%manageBooks_delete_confirmCancel%": "Cancel",
       "%manageBooks_delete_confirmTitle%": "Delete books from {0}?",
       "%manageBooks_delete_emptyState_noBooks%": "This project has no books to delete.",

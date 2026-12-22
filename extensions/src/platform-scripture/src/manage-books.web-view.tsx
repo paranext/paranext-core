@@ -855,6 +855,26 @@ global.webViewComponent = function ManageBooksWebView({
     }
   }, [manageBooksApi]);
 
+  // ===== Can deleted books be brought back? ==================================
+  // Where Send/Receive runs, the backend saves a version before it deletes a book, or refuses
+  const [canBringBooksBack, setCanBringBooksBack] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    papi.commands
+      .sendCommand('paratextBibleSendReceive.isAvailable')
+      .then((isAvailable) => {
+        if (!cancelled) setCanBringBooksBack(isAvailable === true);
+        return undefined;
+      })
+      .catch((e) => {
+        // Not known, so the prompt keeps the stricter warning
+        logger.warn(`manage-books: could not ask for version history: ${getErrorMessage(e)}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // ===== isProjectShared =====================================================
   const [isSharedProject, setIsSharedProject] = useState(false);
   useEffect(() => {
@@ -1158,6 +1178,7 @@ global.webViewComponent = function ManageBooksWebView({
         onMutationResult={onMutationResult}
         onOpenEstherPicker={onOpenEstherPicker}
         isSharedProject={isSharedProject}
+        canBringBooksBack={canBringBooksBack}
         localizedStrings={localizedStrings}
         sidebarProjects={sidebarProjects}
         openTabs={projectSelectorOpenTabs}

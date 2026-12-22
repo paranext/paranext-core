@@ -227,6 +227,13 @@ export type ManageBooksDialogProps = {
   isSharedProject?: boolean;
 
   /**
+   * Whether this application always saves a version before it deletes books, so that they can be
+   * brought back from Version history. When false, the delete-confirm prompt says that deleting
+   * cannot be undone. Defaults to false.
+   */
+  canBringBooksBack?: boolean;
+
+  /**
    * Canonical book id list shown in the dialog. Defaults to the OT+NT+DC canonical books in
    * canonical order.
    */
@@ -596,6 +603,7 @@ export function ManageBooksDialog({
   onPickImportFiles,
   onMutationResult,
   isSharedProject = false,
+  canBringBooksBack = false,
   bookIds,
   localizedStrings = {},
   sidebarProjects = [],
@@ -2088,36 +2096,56 @@ export function ManageBooksDialog({
     switch (deleteConfirmVariant(n === current.present.size, isSharedProject === true)) {
       case 'allShared':
         return fmtTemplate(
-          t(
-            '%manageBooks_delete_confirmBodyAllShared_2%',
-            'All books will be deleted from {0}, which is shared with other users. The books will be deleted for all users when they next sync. The project itself will not be deleted. This cannot be undone.',
-          ),
+          canBringBooksBack
+            ? t(
+                '%manageBooks_delete_confirmBodyAllSharedVersionHistory%',
+                'All books will be deleted from {0}, which is shared with other users. The books will be deleted for all users when they next sync. The project itself will not be deleted. You can bring them back from Version history.',
+              )
+            : t(
+                '%manageBooks_delete_confirmBodyAllShared_2%',
+                'All books will be deleted from {0}, which is shared with other users. The books will be deleted for all users when they next sync. The project itself will not be deleted. This cannot be undone.',
+              ),
           dest,
         );
       case 'all':
         return fmtTemplate(
-          t(
-            '%manageBooks_delete_confirmBodyAll%',
-            'All books will be deleted from {0}. The project itself will not be deleted. This cannot be undone.',
-          ),
+          canBringBooksBack
+            ? t(
+                '%manageBooks_delete_confirmBodyAllVersionHistory%',
+                'All books will be deleted from {0}. The project itself will not be deleted. You can bring them back from Version history.',
+              )
+            : t(
+                '%manageBooks_delete_confirmBodyAll%',
+                'All books will be deleted from {0}. The project itself will not be deleted. This cannot be undone.',
+              ),
           dest,
         );
       case 'partialShared':
         return fmtTemplate(
-          t(
-            '%manageBooks_delete_confirmBodySharedSendReceive_2%',
-            '{0} book(s) will be deleted from {1}, which is shared with other users. The books will be deleted for all users when they next sync. This cannot be undone.',
-          ),
+          canBringBooksBack
+            ? t(
+                '%manageBooks_delete_confirmBodySharedVersionHistory%',
+                '{0} book(s) will be deleted from {1}, which is shared with other users. The books will be deleted for all users when they next sync. You can bring them back from Version history.',
+              )
+            : t(
+                '%manageBooks_delete_confirmBodySharedSendReceive_2%',
+                '{0} book(s) will be deleted from {1}, which is shared with other users. The books will be deleted for all users when they next sync. This cannot be undone.',
+              ),
           n,
           dest,
         );
       case 'partial':
       default:
         return fmtTemplate(
-          t(
-            '%manageBooks_delete_confirmBodyPartial%',
-            '{0} book(s) will be deleted from {1}. This cannot be undone.',
-          ),
+          canBringBooksBack
+            ? t(
+                '%manageBooks_delete_confirmBodyPartialVersionHistory%',
+                '{0} book(s) will be deleted from {1}. You can bring them back from Version history.',
+              )
+            : t(
+                '%manageBooks_delete_confirmBodyPartial%',
+                '{0} book(s) will be deleted from {1}. This cannot be undone.',
+              ),
           n,
           dest,
         );
