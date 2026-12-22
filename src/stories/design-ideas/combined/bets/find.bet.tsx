@@ -123,7 +123,6 @@ const STRINGS = {
       readOnlyCount > 0 ? `; ${readOnlyCount} in chapters you can't edit left unchanged` : ''
     }`,
   noTextInScope: 'There is no drafted text to search in this scope',
-  tryLabel: 'Try:',
   resultCount: (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`,
   resultsFor: 'Results for',
   resultOfTotal: (index: number, total: number) => `${index + 1} of ${total}`,
@@ -136,9 +135,6 @@ const STRINGS = {
 };
 
 const DEFAULT_QUERY = 'light';
-
-/** Queries worth trying; the last two find matches that run across a verse boundary. */
-const SUGGESTED_QUERIES = ['light', 'years , an make dem', 'dass wat wen happen. God wen call'];
 
 /** How many words of context a result card shows on each side of the match. */
 const CONTEXT_WORDS = 8;
@@ -1302,20 +1298,6 @@ function CombinedFindPanel() {
             </div>
           </>
         )}
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs">
-          <span className="tw:text-muted-foreground">{STRINGS.tryLabel}</span>
-          {SUGGESTED_QUERIES.map((suggestion) => (
-            <Button
-              key={suggestion}
-              variant="outline"
-              size="sm"
-              className="tw:h-6 tw:px-2 tw:font-serif tw:text-xs"
-              onClick={() => setQuery(suggestion)}
-            >
-              {suggestion}
-            </Button>
-          ))}
-        </div>
         <div className="tw:flex tw:min-w-0 tw:items-center tw:justify-between tw:gap-2">
           <FindScopePopover
             scope={scope}
