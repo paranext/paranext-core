@@ -159,8 +159,9 @@ const STRINGS = {
   headFound: 'Found',
   headCount: 'Count',
   headTermGloss: 'Term · Gloss',
+  sortButton: 'Sort',
   sort: 'Sort: {sort}',
-  sortListOrder: 'Sort',
+  sortListOrder: 'Order',
   sortColumnOrder: '{column}, {order}',
   sortColumns: 'Sort by',
   sortOrder: 'Order',
@@ -1322,8 +1323,9 @@ export function BiblicalTermsPanel() {
           order: sort.isDescending ? sortColumn.descending : sortColumn.ascending,
         })
       : STRINGS.sortListOrder;
-  // Unsorted, the trigger reads just "Sort"; sorted, it names the sort in use.
-  const sortName = sort && sortColumn ? fill(STRINGS.sort, { sort: sortLabel }) : sortLabel;
+  // The trigger always reads "Sort"; its name and tooltip say the sort in use.
+  const sortName =
+    sort && sortColumn ? fill(STRINGS.sort, { sort: sortLabel }) : STRINGS.sortButton;
 
   /** The selected term's occurrences, the scope toggle and actions with them. */
   const occurrencesScope = (
@@ -1526,7 +1528,7 @@ export function BiblicalTermsPanel() {
               <span aria-hidden>{STRINGS.headTermGloss}</span>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  {/* Named by the sort in use, in words; as tall as the terms filter above it. */}
+                  {/* Always "Sort", its name giving the sort in use; as tall as the terms filter above it. */}
                   <Button
                     variant="outline"
                     size="sm"
@@ -1534,7 +1536,7 @@ export function BiblicalTermsPanel() {
                     aria-label={sortName}
                     title={sortName}
                   >
-                    <span className="tw:truncate">{sortLabel}</span>
+                    <span className="tw:truncate">{STRINGS.sortButton}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent collisionPadding={8} align="end">
