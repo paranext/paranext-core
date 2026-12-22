@@ -301,10 +301,16 @@ export function BiblicalTermOccurrences({
   verseOnly,
   isStatusLeading = false,
   isWordOnly = false,
+  isUnfoundActionOnly = false,
 }: {
   termId: string;
   /** Whether a found occurrence shows its found words alone, without its verse around them. */
   isWordOnly?: boolean;
+  /**
+   * Whether a missing or denied occurrence shows only its Deny or Undo denial (with its status's
+   * icon) and its reference, without its verse: as in the drawer.
+   */
+  isUnfoundActionOnly?: boolean;
   /** With `isAllBooks`, only this book's occurrences. */
   bookOnly?: string;
   /** Only this verse's occurrences, in the term's chapter. */
@@ -682,43 +688,67 @@ export function BiblicalTermOccurrences({
                             : 'tw:hover:bg-muted/50'
                         }`}
                       >
-                        {isReferenceBeside ? (
-                          // The reference, the verse and the verse's status, side by side; or the
-                          // status first, then the reference, the verse and Deny or Undo denial.
+                        {isUnfoundActionOnly && status !== 'found' && (
+                          // Deny or Undo denial, with the status's icon, then the reference.
                           <>
-                            {isStatusLeading && leadingStatus}
-                            <span className="tw:w-20 tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="tw:h-6 tw:shrink-0 tw:gap-1 tw:px-2"
+                              aria-label={STRINGS[status]}
+                              title={STRINGS[status]}
+                              onClick={(event) => {
+                                // The button is the verse's own control, not a way into the text.
+                                event.stopPropagation();
+                                toggleDenied(each, verse, ref);
+                              }}
+                            >
+                              {statusIcon}
+                              {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
+                            </Button>
+                            <span className="tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
                               {ref}
                             </span>
-                            <p
-                              data-occurrence-text
-                              className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
-                            >
-                              {verseText}
-                            </p>
-                            <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-                              {statusControls}
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            {/* The reference line holds the status, the Denied badge and Deny or Undo
-                        denial, so the verse text below keeps the row's full width and never
-                        reflows when they change. */}
-                            <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
-                              <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-                                {ref}
-                              </span>
-                              {statusControls}
-                            </div>
-                            <p
-                              data-occurrence-text
-                              className="tw:m-0 tw:min-w-0 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
-                            >
-                              {verseText}
-                            </p>
                           </>
                         )}
+                        {(!isUnfoundActionOnly || status === 'found') &&
+                          (isReferenceBeside ? (
+                            // The reference, the verse and the verse's status, side by side; or the
+                            // status first, then the reference, the verse and Deny or Undo denial.
+                            <>
+                              {isStatusLeading && leadingStatus}
+                              <span className="tw:w-20 tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
+                                {ref}
+                              </span>
+                              <p
+                                data-occurrence-text
+                                className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
+                              >
+                                {verseText}
+                              </p>
+                              <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+                                {statusControls}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              {/* The reference line holds the status, the Denied badge and Deny or Undo
+                        denial, so the verse text below keeps the row's full width and never
+                        reflows when they change. */}
+                              <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
+                                <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+                                  {ref}
+                                </span>
+                                {statusControls}
+                              </div>
+                              <p
+                                data-occurrence-text
+                                className="tw:m-0 tw:min-w-0 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
+                              >
+                                {verseText}
+                              </p>
+                            </>
+                          ))}
                       </div>
                     </ContextMenuTrigger>
                     <ContextMenuContent>
@@ -832,6 +862,7 @@ export function TermOccurrencesDrillDown({
           isReferenceBeside
           isStatusLeading
           isWordOnly={isWordOnly}
+          isUnfoundActionOnly={isDrawer}
           bookOnly={bookOnly}
           verseOnly={verseOnly}
           summaryContainer={summaryContainer}

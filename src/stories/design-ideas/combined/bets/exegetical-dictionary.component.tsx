@@ -788,6 +788,7 @@ export function ExegeticalDictionaryPanel() {
                     isReferenceBeside
                     isStatusLeading
                     isWordOnly={isWordOnly}
+                    isUnfoundStatusOnly={place === 'drawer'}
                     summaryContainer={summaryContainer}
                   />
                 </div>

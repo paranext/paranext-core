@@ -215,6 +215,8 @@ type RowLook = {
   isStatusLeading: boolean;
   /** Whether a translated occurrence shows its draft's words alone, without its verse around them. */
   isWordOnly: boolean;
+  /** Whether an occurrence that isn't translated shows only its status and reference. */
+  isUnfoundStatusOnly: boolean;
 };
 
 /**
@@ -380,7 +382,10 @@ function SenseOccurrences({
       )}
       <ul>
         {rows.map((row, at) => {
-          const body =
+          // Not translated (or not drafted), with nothing to show from the draft: its status and
+          // reference alone, as in the drawer.
+          const isStatusOnly = look.isUnfoundStatusOnly && rowStatus(row) !== 'translated';
+          let body: ReactNode =
             row.kind === 'tagged' ? (
               <TaggedOccurrence
                 occurrence={row.occurrence}
@@ -390,8 +395,12 @@ function SenseOccurrences({
             ) : (
               <ElsewhereVerse text={row.text} />
             );
-          const aside =
+          let aside =
             row.kind === 'tagged' ? <HebrewForm occurrence={row.occurrence} /> : undefined;
+          if (isStatusOnly) {
+            body = undefined;
+            aside = undefined;
+          }
           const leading = look.isStatusLeading ? <StatusIcon status={rowStatus(row)} /> : undefined;
           const reference =
             row.kind === 'tagged' ? chapterVerseRef(row.occurrence, row.occurrence.verse) : row.ref;
@@ -479,6 +488,7 @@ export function OccurrenceList({
   isReferenceBeside = false,
   isStatusLeading = false,
   isWordOnly = false,
+  isUnfoundStatusOnly = false,
   summaryContainer,
 }: {
   lemmaId: string;
@@ -490,6 +500,8 @@ export function OccurrenceList({
   isStatusLeading?: boolean;
   /** Whether translated occurrences show their draft's words alone, as in a narrow drawer. */
   isWordOnly?: boolean;
+  /** Whether the others show only their status and reference, as in the drawer. */
+  isUnfoundStatusOnly?: boolean;
   summaryContainer?: HTMLElement;
 }) {
   const { highlight } = useCombinedEditor();
@@ -527,7 +539,13 @@ export function OccurrenceList({
       })}
     </p>
   );
-  const look = { isWholeVerse, isReferenceBeside, isStatusLeading, isWordOnly };
+  const look = {
+    isWholeVerse,
+    isReferenceBeside,
+    isStatusLeading,
+    isWordOnly,
+    isUnfoundStatusOnly,
+  };
   return (
     <div className="tw:@container tw:mx-auto tw:max-w-[48rem] tw:space-y-2 tw:px-3 tw:py-3">
       {summaryContainer && createPortal(summary, summaryContainer)}
