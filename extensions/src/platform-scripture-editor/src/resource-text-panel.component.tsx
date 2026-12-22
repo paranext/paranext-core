@@ -1,15 +1,22 @@
-import { Editorial, EditorOptions, EditorRef } from '@eten-tech-foundation/platform-editor';
+import {
+  Editorial,
+  EditorOptions,
+  EditorRef,
+  getDefaultViewOptions,
+} from '@eten-tech-foundation/platform-editor';
 import { Usj } from '@eten-tech-foundation/scripture-utilities';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import {
   Button,
+  ContentZoomRoot,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Spinner,
   useExtraValidMarkers,
   useViewVisibility,
 } from 'platform-bible-react';
@@ -20,8 +27,19 @@ import {
   PlatformError,
   ResourceType,
 } from 'platform-bible-utils';
-import { ChevronDown } from 'lucide-react';
-import { ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react';
+import { ChevronDown, Lock } from 'lucide-react';
+import {
+  ComponentProps,
+  Fragment,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   hasNewScrollTarget,
   isEchoOfPublishedScrRef,
@@ -30,6 +48,7 @@ import {
   waitForLayoutToSettle,
 } from './editor-dom.util';
 import { getRefLabel, getResourceReferenceRowId } from './resource-reference.utils';
+import { isTeamPickerResource, splitPickerResourcesBySource } from './resource-selection.utils';
 import type { PickerResource } from './downloaded-resources.utils';
 import type { ResourcePanelReadiness } from './resource-panel-readiness.utils';
 import { PanelReadinessView } from './panel-readiness-view.component';
@@ -51,6 +70,10 @@ import type {
   ResourcePanelLocalizedStringKey,
   ResourcePanelLocalizedStrings,
 } from './resource-text-panel.const';
+import type { DblResourceInstallFailureReason } from './use-dbl-resource-auto-install.hook';
+import { RESOURCE_PANEL_INSTALL_FAILURE_KEYS } from './resource-text-panel.const';
+import { RESOURCE_COLLECTION_OPTIONS_KEYS } from './resource-collection-options/resource-collection-options.types';
+import { getInstallFailureMessageKey } from './install-failure-message.utils';
 
 /**
  * Falls back to the key itself, matching the idiom in `model-text-panel.component.tsx`. Falling
@@ -68,30 +91,150 @@ const localize = (strings: ResourcePanelLocalizedStrings, key: ResourcePanelLoca
 export const RESOURCE_TEXT_EDITOR_CONTAINER_TEST_ID = 'resource-text-editor-container';
 
 /**
- * Identifies the content area's waiting state. `Spinner` is a bare `LoaderCircle` SVG with no role
- * and no accessible name, so without a handle here a test can only assert that the messages and the
- * editor are ABSENT — which a content area rendering nothing at all satisfies just as well.
- * Asserting the spinner is present is what makes "the panel is waiting" a falsifiable claim.
+ * Identifies the content area's waiting state. The state announces itself (see
+ * {@link ContentLoadingView}), but its accessible name is the same localized "Loading…" string the
+ * whole-panel waiting state uses, so a name alone cannot tell the two apart. This handle is what
+ * makes "the CONTENT AREA is waiting" — header still mounted above it — a falsifiable claim rather
+ * than one a panel rendering nothing at all would also satisfy.
  */
 export const RESOURCE_TEXT_WAITING_TEST_ID = 'resource-text-waiting';
+
+/**
+ * The panel's CONTENT-area waiting state, for a chapter that has not arrived yet.
+ *
+ * Distinct from the full-panel {@link LoadingView} the readiness and install states render: the
+ * selector header stays mounted above this one, so it sizes to the content area rather than the
+ * viewport.
+ *
+ * Labelled rather than a bare `Spinner`, matching the three message states it alternates with
+ * (`ResourceBookNotAvailable`, `ResourceBlankChapter`, `ResourceTextUnavailable`), all of which
+ * carry an accessible name. A bare spinner announces nothing at all, and this state is entered on
+ * every chapter navigation.
+ *
+ * @param label Already-localized status text, doubling as the state's accessible name.
+ * @param announcementKey Identifies WHICH chapter is being waited on. Remounts the live region on a
+ *   change so a move from one wait to the next is announced; a surviving `role="status"` holding
+ *   byte-identical text reports nothing.
+ */
+function ContentLoadingView({
+  label,
+  announcementKey,
+}: {
+  label: ReactNode;
+  announcementKey: string;
+}) {
+  return (
+    <div className="tw:flex tw:flex-1" data-testid={RESOURCE_TEXT_WAITING_TEST_ID}>
+      <LoadingView key={announcementKey} sizingClassName="tw:flex-1" label={label} />
+    </div>
+  );
+}
 
 type ResourceSelectorDropdownProps = {
   filteredResources: PickerResource[];
   selectedRef: PickerResource | undefined;
   dblResources: DblResourceData[];
+  /**
+   * Whether a DBL catalog is expected but not here: still loading, or failed. See
+   * `splitPickerResourcesBySource`.
+   */
+  isCatalogUnavailable: boolean;
+  /** When `false`, the rows are one list with no headings, caption or locks */
+  isGrouped: boolean;
   onSelectResource: (id: string) => void;
-  onShowResourcePicker: () => void;
+  /** Undefined hides the option: downloading adds to the project's list, so needs a project */
+  onShowResourcePicker: (() => void) | undefined;
   downloadResourcesLabel: string;
+  /**
+   * Already-localized text for the trigger while no row is selected yet — the window where the
+   * panel is configured but its sources have not settled enough to resolve a selection.
+   *
+   * The trigger's only other content is a chevron, which contributes no text, so without this the
+   * button renders blank AND has no accessible name at all.
+   */
+  noSelectionLabel: string;
+  /** Heading over the resources the project administrator put in the team layout */
+  teamResourcesLabel: string;
+  /** Heading over the user's own resources */
+  userResourcesLabel: string;
+  /** Heading over resources installed on this computer that neither list names */
+  otherResourcesLabel: string;
+  /** Says, once under the team heading, that only a project administrator can remove those rows */
+  teamResourcesCaption: string;
+  /** Names the lock on each team row */
+  teamResourceLockLabel: string;
 };
 
+/**
+ * The panel's resource selector. Rows are grouped as the team's, the user's own and other installed
+ * resources (see `splitPickerResourcesBySource`), each under its heading, and a group with no rows
+ * gets none. The team's come first, with a caption saying only a project administrator can remove
+ * them and a lock on each; they always get their heading, since the caption is what explains the
+ * locks. With no team rows and only one other group, the rows are one unlabeled list. Ungrouped,
+ * every row is in one unlabeled list, in the order given, with no caption or locks.
+ */
 function ResourceSelectorDropdown({
   filteredResources,
   selectedRef,
   dblResources,
+  isCatalogUnavailable,
+  isGrouped,
   onSelectResource,
   onShowResourcePicker,
   downloadResourcesLabel,
+  noSelectionLabel,
+  teamResourcesLabel,
+  userResourcesLabel,
+  otherResourcesLabel,
+  teamResourcesCaption,
+  teamResourceLockLabel,
 }: ResourceSelectorDropdownProps) {
+  const headingIdPrefix = useId();
+  const teamHeadingId = `${headingIdPrefix}-team`;
+  const teamCaptionId = `${headingIdPrefix}-team-caption`;
+  const selectedRowId = selectedRef ? getResourceReferenceRowId(selectedRef.reference) : undefined;
+  // TODO(PT-4063): order the team's rows the way the administrator pins them.
+  const { team, user, other } = splitPickerResourcesBySource(filteredResources, {
+    isCatalogUnavailable,
+  });
+  // The groups below the team's, leaving out any with no rows.
+  const nonTeamGroups = [
+    { headingId: `${headingIdPrefix}-user`, label: userResourcesLabel, rows: user },
+    { headingId: `${headingIdPrefix}-other`, label: otherResourcesLabel, rows: other },
+  ].filter((group) => group.rows.length > 0);
+  const isUnlabeled = team.length === 0 && nonTeamGroups.length <= 1;
+
+  const renderRow = (row: PickerResource) => {
+    const rowId = getResourceReferenceRowId(row.reference);
+    const label = getRefLabel(row.reference, dblResources);
+    return (
+      <DropdownMenuCheckboxItem
+        key={rowId}
+        checked={rowId === selectedRowId}
+        onCheckedChange={() => {
+          onSelectResource(rowId);
+        }}
+      >
+        {/* `dir="auto"` on the name rather than the item: `getRefLabel` returns the joined
+            short/full name as one text node, so the name needs its own direction, while the check
+            and the lock keep to the panel's side. A long name ellipsizes rather than wrapping, and
+            `title` shows it whole. */}
+        <span className="tw:min-w-0 tw:truncate" dir="auto" title={label}>
+          {label}
+        </span>
+        {isGrouped && isTeamPickerResource(row) && (
+          <span
+            role="img"
+            aria-label={teamResourceLockLabel}
+            className="tw:ms-auto tw:flex tw:shrink-0 tw:text-muted-foreground"
+          >
+            <Lock aria-hidden />
+          </span>
+        )}
+      </DropdownMenuCheckboxItem>
+    );
+  };
+
   return (
     <div className="tw:px-2 tw:py-1">
       <DropdownMenu>
@@ -100,34 +243,51 @@ function ResourceSelectorDropdown({
             variant="outline"
             className="tw:h-8 tw:w-full tw:justify-between tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap"
           >
-            <span className="tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap">
-              {selectedRef ? getRefLabel(selectedRef.reference, dblResources) : ''}
+            {/* `dir="auto"`: `getRefLabel` returns the joined short/full name as one text node, so
+                the label needs the name's own direction rather than the panel's. */}
+            <span className="tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap" dir="auto">
+              {selectedRef ? getRefLabel(selectedRef.reference, dblResources) : noSelectionLabel}
             </span>
             <ChevronDown className="tw:ml-1 tw:h-4 tw:w-4 tw:shrink-0" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="tw:w-72">
-          {filteredResources.map((ref) => {
-            const refId = getResourceReferenceRowId(ref.reference);
-            return (
-              <DropdownMenuCheckboxItem
-                key={refId}
-                checked={
-                  refId ===
-                  (selectedRef ? getResourceReferenceRowId(selectedRef.reference) : undefined)
-                }
-                onCheckedChange={() => {
-                  onSelectResource(refId);
-                }}
-              >
-                {getRefLabel(ref.reference, dblResources)}
-              </DropdownMenuCheckboxItem>
-            );
-          })}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => onShowResourcePicker()}>
-            {downloadResourcesLabel}
-          </DropdownMenuItem>
+          {!isGrouped && filteredResources.map(renderRow)}
+          {isGrouped && isUnlabeled && nonTeamGroups[0]?.rows.map(renderRow)}
+          {isGrouped && !isUnlabeled && (
+            <>
+              {team.length > 0 && (
+                // The caption says once what the locks mean, rather than repeating it on every row.
+                <DropdownMenuGroup aria-labelledby={teamHeadingId} aria-describedby={teamCaptionId}>
+                  <DropdownMenuLabel id={teamHeadingId}>{teamResourcesLabel}</DropdownMenuLabel>
+                  <p
+                    id={teamCaptionId}
+                    className="tw:px-1.5 tw:pb-1 tw:text-xs tw:text-muted-foreground"
+                  >
+                    {teamResourcesCaption}
+                  </p>
+                  {team.map(renderRow)}
+                </DropdownMenuGroup>
+              )}
+              {nonTeamGroups.map((group, index) => (
+                <Fragment key={group.headingId}>
+                  {(team.length > 0 || index > 0) && <DropdownMenuSeparator />}
+                  <DropdownMenuGroup aria-labelledby={group.headingId}>
+                    <DropdownMenuLabel id={group.headingId}>{group.label}</DropdownMenuLabel>
+                    {group.rows.map(renderRow)}
+                  </DropdownMenuGroup>
+                </Fragment>
+              ))}
+            </>
+          )}
+          {onShowResourcePicker && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onShowResourcePicker()}>
+                {downloadResourcesLabel}
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -137,7 +297,11 @@ function ResourceSelectorDropdown({
 export type ResourceTextPanelProps = {
   /** Localized strings; import `RESOURCE_PANEL_STRING_KEYS` to resolve them. */
   localizedStrings: ResourcePanelLocalizedStrings;
-  /** Whether the panel has a project context (opened with a project id). */
+  /**
+   * Whether the panel has a project context (opened with a project id). Without one it shows only a
+   * resource it was asked to show, in `selectedRef`, and offers no download, which needs a
+   * project.
+   */
   hasProject: boolean;
   /**
    * Which kind of resource this panel shows. `'ScriptureResource'` is the Bible texts tab; every
@@ -166,6 +330,19 @@ export type ResourceTextPanelProps = {
   readiness: ResourcePanelReadiness;
   /** All DBL resources — used to label the selector rows. */
   dblResources: DblResourceData[];
+  /**
+   * Whether a DBL catalog is expected but not here: still loading, or failed. The selector then
+   * lists the user's own and other installed resources together, since without the catalog the
+   * user's DBL references resolve as plain downloads. An installation with no DBL credentials keeps
+   * the groups: it will never have a catalog, and merging them would leave a resource the user
+   * removed listed as one of theirs.
+   */
+  isCatalogUnavailable: boolean;
+  /**
+   * Whether the selector groups its rows as the team's, the user's own and other installed ones,
+   * with the team caption and locks. `false` in Power mode, which has no notion of team resources.
+   */
+  isGrouped: boolean;
   /** Re-runs the DBL resource catalog fetch. */
   onRetryCatalog: () => void;
   /** The reference the panel is displaying. */
@@ -186,8 +363,30 @@ export type ResourceTextPanelProps = {
    * default is itself blank.
    */
   isUsjLoading: boolean;
+  /**
+   * Whether `usjPossiblyError` may still have come from the PREVIOUS resource's data provider, as
+   * `useChapterUsjWithCopyLimit` reports it. Also `true` while the read is in flight. While it is
+   * `true` a delivery is not attributed to the resource on screen, because the provider lookup
+   * after a switch is async and the outgoing provider keeps delivering until it resolves.
+   */
+  isChapterTextLoading: boolean;
+  /**
+   * Re-drives the chapter read behind the `failed` content state. Owned by the caller because the
+   * subscription this re-opens is the caller's; this panel only reports that the affordance was
+   * activated.
+   */
+  onRetryChapter: () => void;
   /** The displayed resource's text direction. Applied to the editor only, never to the messages. */
   textDirection: EditorOptions['textDirection'];
+  /** The editor's copy limit for the chapter on screen. See `EditorOptions.copyLimit`. */
+  copyLimit: EditorOptions['copyLimit'];
+  /**
+   * Whether the displayed resource's project keeps `~` and a no-break space distinct
+   * (`platformScripture.allowInvisibleCharacters`). The editor copies a no-break space as `~`
+   * unless this is `true`. Pass `false` while the setting is loading or unreadable: the panel is
+   * read-only, so a stand-in can never be saved.
+   */
+  allowInvisibleCharacters: boolean;
   /**
    * Whether a user-initiated pick is in flight, which this panel renders as "Selecting…". Distinct
    * from `isInstalling`, where the user picked nothing and a configured resource is just
@@ -198,7 +397,9 @@ export type ResourceTextPanelProps = {
   isInstalling: boolean;
   /** Whether the last install attempt for the selected resource failed. */
   installFailed: boolean;
-  /** Clears the failed-install state and re-attempts the same resource. */
+  /** Why the install failed, when it did. Decides whether the connection hint applies. */
+  installFailureReason: DblResourceInstallFailureReason | undefined;
+  /** Re-reads the catalog and re-attempts the same resource. */
   retryInstall: () => void;
   /** Whether the machine is online. Only adds a "check your connection" hint to install failures. */
   isOnline: boolean;
@@ -211,6 +412,12 @@ export type ResourceTextPanelProps = {
   onShowResourcePicker: () => void;
   /** Logger forwarded to the editor (the web view supplies the PAPI logger; tests may omit it). */
   logger?: ComponentProps<typeof Editorial>['logger'];
+  /**
+   * The selected resource's copyright notice, shown under the selector whatever the content state
+   * (loading, missing book, error or text). The web view supplies it because reading the notice
+   * needs PAPI.
+   */
+  copyrightNotice?: ReactNode;
 };
 
 /**
@@ -241,20 +448,28 @@ export function ResourceTextPanel({
   selectedRef,
   readiness,
   dblResources,
+  isCatalogUnavailable,
+  isGrouped,
   onRetryCatalog,
   scrRef,
   onScrRefChange,
   onSelectResource,
   usjPossiblyError,
   isUsjLoading,
+  isChapterTextLoading,
+  onRetryChapter,
   textDirection,
+  copyLimit,
+  allowInvisibleCharacters,
   isSelecting,
   isInstalling,
   installFailed,
+  installFailureReason,
   retryInstall,
   isOnline,
   onShowResourcePicker,
   logger,
+  copyrightNotice,
 }: ResourceTextPanelProps) {
   // #region Content state
 
@@ -262,17 +477,95 @@ export function ResourceTextPanel({
 
   const usjFromPdp = !isPlatformError(usjPossiblyError) ? usjPossiblyError : undefined;
 
+  // Whether the read has settled for the resource on screen. `isUsjLoading` alone is not enough:
+  // after a switch, the data layer keeps serving the PREVIOUS resource's provider until the new
+  // one's lookup resolves, and that subscription reads settled while it still holds the previous
+  // resource's answer.
+  const isChapterTextSettled = !isUsjLoading && !isChapterTextLoading;
+
   // A chapter the resource HAS but with nothing in it. Gated on the load having finished because
-  // the data layer doesn't reset to its default when the reference changes — it keeps the previous
-  // chapter's USJ until the new subscription's first update lands, and that default is itself
-  // blank. Without the gate the panel would claim "empty" over a chapter that is still arriving,
-  // and again on first mount.
+  // the data layer doesn't reset to its default when the reference changes — it keeps the PREVIOUS
+  // chapter's USJ until the new subscription's first update lands. Without the gate the panel would
+  // claim "empty" over a chapter that is still arriving, using a blank answer that belongs to the
+  // reference the reader just left.
   //
   // Chapter 0 is front matter rather than a chapter; `isBlankChapterOnScreen` has that rationale.
+  //
+  // A settled read that delivered nothing counts too, and is decided HERE rather than inside
+  // `isBlankChapterOnScreen` because what a settled `undefined` means depends on the caller's seed
+  // for its data hook. This component's `usjPossiblyError` contract makes it a delivered answer; a
+  // caller that seeds a blank USJ gives `undefined` no such meaning, so the shared helper must keep
+  // answering `false` for it.
+  //
+  // It is a real delivered answer rather than a fault: the extender PDP returns `undefined` for a
+  // falsy USX (`platform-scripture-extender-pdpe.model.ts`), deterministically, so re-reading
+  // produces `undefined` again. Naming it a failure would offer a retry that cannot change the
+  // outcome, which is the inert control the failure state exists to avoid.
+  //
+  // Keyed on `usjPossiblyError`, NOT on `usjFromPdp`: the latter is also `undefined` when the read
+  // failed, so using it would report a genuine error as an empty chapter and swallow the failure.
+  //
+  // Gated on `isChapterTextSettled` rather than `isAnswerCurrent`, unlike `contentState`: a held
+  // `undefined` never changes identity, so nothing is ever recorded as its owner and gating on
+  // `isAnswerCurrent` would suppress the ordinary empty-chapter message. `isChapterTextSettled`
+  // still reads unsettled across a resource switch, so the previous resource's empty chapter is not
+  // reported under the new one's name.
   const isBlankChapter = useMemo(
-    () => !isUsjLoading && isBlankChapterOnScreen(usjFromPdp, scrRef.chapterNum),
-    [usjFromPdp, isUsjLoading, scrRef.chapterNum],
+    () =>
+      isChapterTextSettled &&
+      (isBlankChapterOnScreen(usjFromPdp, scrRef.chapterNum) ||
+        (usjPossiblyError === undefined && scrRef.chapterNum > 0)),
+    [usjFromPdp, usjPossiblyError, isChapterTextSettled, scrRef.chapterNum],
   );
+
+  // Which resource the value in hand answers for. Why no signal already reaching this panel can
+  // answer that — and why the check is ordered where it is — is documented once on
+  // `resolveResourceContentState`; this is the bookkeeping that feeds it.
+  //
+  // A change of value IDENTITY marks a fresh delivery: every value crosses the network object RPC
+  // boundary and is deserialized per delivery, so it can never be identity-equal to what it
+  // replaces even when the bytes match. Recording the resource in effect at that moment therefore
+  // tells "this answers for the resource on screen" from "this is what the reader just navigated
+  // away from".
+  //
+  // That deserialization is the load-bearing assumption, and it is a property of the delivery
+  // contract rather than of this panel. Anything that hands the same object identity back on
+  // repeated reads — a cache between the provider and here, or a provider that mutates a live
+  // object in place instead of replacing it — silently breaks the mechanism in one direction: the
+  // record stops updating, no resource ever matches it again, and the panel holds a spinner that
+  // never clears. Such a layer has to keep delivering a fresh object (copy before handing it over)
+  // or this check has to be replaced with an explicit delivery counter.
+  //
+  // Attribution uses the resource of the CURRENT render, and the value in hand may not come from
+  // that resource's provider: the provider lookup is async and the hook preserves the OUTGOING
+  // provider until it resolves, so the outgoing subscription stays live. Navigating in that window
+  // changes the selector, and the outgoing provider delivers the new chapter as a fresh object.
+  // `isChapterTextLoading` stays `true` until the subscription has been seen loading from a provider
+  // other than the outgoing one (`useIsProjectDataLoading`), so nothing is recorded while it is set.
+  //
+  // Held as state adjusted during render, not as a ref written during render: React re-runs the
+  // component before committing anything, so the value below is read from the adjusted state, and a
+  // render React discards leaves nothing behind. The update has to happen here rather than in an
+  // effect either way — an effect records the owner a commit too late, which paints one stale frame.
+  const [answeredFor, setAnsweredFor] = useState<{
+    value: unknown;
+    resourceProjectId: string | undefined;
+  }>({ value: undefined, resourceProjectId: undefined });
+
+  // Nothing is recorded while the row has not resolved to a project. The value in hand cannot be
+  // attributed to a resource yet, and `resolveResourceContentState` reports `'loading'` for an
+  // unresolved row before it ever consults this — so recording `undefined` here would only pin the
+  // held value to a resource that does not exist, and the panel would stay on the spinner once the
+  // row resolved with that same value still in hand. Leaving the previous record in place is also
+  // what keeps a deselect-and-pick-another round trip honest: the value stays attributed to the
+  // resource it actually arrived for.
+  //
+  // Conditional, which is what makes the render-time update terminate: the re-run sees an
+  // identity-equal value and sets nothing. A value skipped while `isChapterTextLoading` is set is
+  // still unrecorded when it clears, so the comparison picks it up then.
+  if (resourceProjectId && !isChapterTextLoading && answeredFor.value !== usjPossiblyError)
+    setAnsweredFor({ value: usjPossiblyError, resourceProjectId });
+  const isAnswerCurrent = answeredFor.resourceProjectId === resourceProjectId;
 
   // The book-not-available message is withheld unless the failure names the book AND project on
   // screen right now, so a result still describing the reference the user just left cannot be
@@ -284,8 +577,10 @@ export function ResourceTextPanel({
         resourceProjectId,
         usjPossiblyError,
         currentBookNum: Canon.bookIdToNumber(scrRef.book),
+        isUsjSettled: isChapterTextSettled,
+        isAnswerCurrent,
       }),
-    [resourceProjectId, usjPossiblyError, scrRef.book],
+    [resourceProjectId, usjPossiblyError, scrRef.book, isChapterTextSettled, isAnswerCurrent],
   );
 
   // A chapter read that fails is otherwise invisible outside the UI, and the state it produces — a
@@ -339,9 +634,11 @@ export function ResourceTextPanel({
       isReadonly: true,
       hasSpellCheck: false,
       textDirection,
+      copyLimit,
+      view: { ...getDefaultViewOptions(), allowInvisibleCharacters },
       ...(extraValidMarkers.length > 0 ? { nodes: { extraValidMarkers } } : {}),
     }),
-    [textDirection, extraValidMarkers],
+    [textDirection, copyLimit, allowInvisibleCharacters, extraValidMarkers],
   );
 
   // `contentState` and `isBlankChapter` are deps because the content-area branches below UNMOUNT
@@ -361,9 +658,36 @@ export function ResourceTextPanel({
   // content-area states — the half this dep list already handles — and it keeps six whole-panel
   // early returns of its own, fed by an effect keyed on the USJ alone. In those branches the editor
   // is not rendered in any form, so there is no element to hide.
-  useEffect(() => {
-    if (usjFromPdp) editorRef.current?.setUsj(usjFromPdp);
-  }, [usjFromPdp, contentState, isBlankChapter]);
+  //
+  // A LAYOUT effect, not a passive one, because the render that decides to mount `Editorial` is the
+  // render where the chapter arrived — and the editor holds nothing until this feed runs. A passive
+  // effect runs after the browser has already painted, so that placeholder is shown for a frame on
+  // every arrival. React flushes layout effects after the DOM is mutated but before paint, and the
+  // child's `useImperativeHandle` handle is installed before this parent effect runs, so the feed
+  // lands in the same frame the editor appears in.
+  //
+  // The cost is that `setUsj` runs before paint with a whole chapter's USJ. That is accepted: the
+  // work is the same work either way — the editor is useless until it is fed — and deferring it
+  // past paint does not remove the cost, it only guarantees that the frame the reader sees first is
+  // the wrong one. Chapters are bounded by the largest chapter in scripture, not by anything that
+  // grows.
+  //
+  // HIDDEN CASE (see `.claude/rules/cross-view-sync-hidden-views.md`). rc-dock keeps an inactive
+  // tab's pane mounted under `display: none`, so this panel keeps receiving chapters at full rate
+  // for a view nobody can see. Blocking a paint that will not happen buys nothing, so the feed is
+  // skipped entirely while hidden and `isViewVisible` is a dependency: the flip back to visible
+  // re-runs this effect, feeding whatever chapter is current by then. Repeats collapse for free —
+  // only the latest `usjFromPdp` is ever fed — which is why this does not need `useRunWhenVisible`.
+  // That hook's catch-up runs from a PASSIVE effect, which would reintroduce the post-paint
+  // placeholder frame above at every tab activation, the precise thing this effect exists to avoid.
+  //
+  // `useViewVisibility` resolves through an `IntersectionObserver`, which reports asynchronously, so
+  // between the pane being unhidden and the observer firing the reader sees the editor's previous
+  // contents rather than the current chapter. That window is bounded by one observer callback and
+  // shows stale scripture, not an edit invitation.
+  useLayoutEffect(() => {
+    if (isViewVisible && usjFromPdp) editorRef.current?.setUsj(usjFromPdp);
+  }, [isViewVisible, usjFromPdp, contentState, isBlankChapter]);
 
   // Scroll to the current verse when this tab is shown, and again once a chapter's content lands.
   //
@@ -484,7 +808,7 @@ export function ResourceTextPanel({
       highlightedVerseElement?.classList.remove('highlighted');
     };
     // The rule wants `scrRef` itself, but this effect is keyed on the three fields that decide where
-    // to scroll. `useWebViewScrollGroupScrRef` hands back a fresh object whenever the scroll group
+    // to scroll. `useScrollGroupScrRef` hands back a fresh object whenever the scroll group
     // publishes, including for a reference that did not change, so depending on the object would
     // restart the settle loop on updates that cannot move the target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -498,7 +822,13 @@ export function ResourceTextPanel({
   const { emptyStatePromptKey, bookNotAvailableKey, pickButtonKey } =
     resolveResourcePanelStringKeys(resourceType);
 
-  if (!hasProject) {
+  // Both web-view types share this component and resolve to the same content-zoom memory identity
+  // (their container project), so each names its own area to keep its remembered level separate.
+  const contentZoomArea = resourceType === 'ScriptureResource' ? 'bible-texts' : 'commentaries';
+
+  // With no project open, a resource the panel was asked to show (one opened from Home) is still
+  // shown; only with nothing to show does it ask for a project.
+  if (!hasProject && !selectedRef) {
     return (
       <div className="tw:flex tw:h-screen tw:items-center tw:justify-center tw:p-8 tw:text-center">
         <p>{localize(localizedStrings, '%webView_resourcePanel_noProject%')}</p>
@@ -583,9 +913,11 @@ export function ResourceTextPanel({
       <PanelRetryableErrorView
         message={localize(
           localizedStrings,
-          isOnline
-            ? '%webView_resourcePanel_installFailed%'
-            : '%webView_resourcePanel_installFailedOffline%',
+          getInstallFailureMessageKey(
+            installFailureReason,
+            isOnline,
+            RESOURCE_PANEL_INSTALL_FAILURE_KEYS,
+          ),
         )}
         retryLabel={localize(localizedStrings, '%webView_resourcePanel_retry%')}
         onRetry={retryInstall}
@@ -611,12 +943,10 @@ export function ResourceTextPanel({
   const renderContent = () => {
     if (contentState === 'loading')
       return (
-        <div
-          className="tw:flex tw:flex-1 tw:items-center tw:justify-center tw:p-8"
-          data-testid={RESOURCE_TEXT_WAITING_TEST_ID}
-        >
-          <Spinner />
-        </div>
+        <ContentLoadingView
+          label={localize(localizedStrings, '%webView_resourcePanel_loading%')}
+          announcementKey={`${resourceProjectId}:${scrRef.book}:${scrRef.chapterNum}`}
+        />
       );
 
     if (contentState === 'bookNotAvailable')
@@ -642,15 +972,17 @@ export function ResourceTextPanel({
         </div>
       );
 
-    // A failure that is not a missing book in the text on screen. Terminal, because the value in
-    // hand is an error rather than USJ and nothing re-emits until the data provider does — so a
-    // spinner here would claim progress that never arrives.
+    // A failure that is not a missing book in the text on screen. Nothing re-emits on its own, so
+    // this names the failure instead of showing a spinner that would claim progress that never
+    // arrives — and offers the reader the one thing that CAN re-emit, a fresh read.
     if (contentState === 'failed')
       return (
         <div className="tw:flex-1 tw:overflow-auto">
           <ResourceTextUnavailable
             message={localize(localizedStrings, '%webView_resourcePanel_textUnavailable%')}
             announcementKey={`${resourceProjectId}:${scrRef.book}:${scrRef.chapterNum}`}
+            retryLabel={localize(localizedStrings, '%webView_resourcePanel_retry%')}
+            onRetry={onRetryChapter}
           />
         </div>
       );
@@ -661,27 +993,32 @@ export function ResourceTextPanel({
     // cannot edit.
     if (!usjFromPdp)
       return (
-        <div
-          className="tw:flex tw:flex-1 tw:items-center tw:justify-center tw:p-8"
-          data-testid={RESOURCE_TEXT_WAITING_TEST_ID}
-        >
-          <Spinner />
-        </div>
+        <ContentLoadingView
+          label={localize(localizedStrings, '%webView_resourcePanel_loading%')}
+          announcementKey={`${resourceProjectId}:${scrRef.book}:${scrRef.chapterNum}`}
+        />
       );
 
+    // The zoom marker sits INSIDE the scroll box, never on it or above it: `scrollToVerse` adds a
+    // `getBoundingClientRect()` distance (zoomed pixels) to the box's `scrollTop` (unzoomed pixels),
+    // which agree only while the box itself is unscaled. The messages and the spinner above are app
+    // chrome and stay unmarked; while one of them shows, the pane reports no area and its declared
+    // default area stands in.
     return (
       <div
         className="tw:flex-1 tw:overflow-auto"
         dir={options.textDirection}
         data-testid={RESOURCE_TEXT_EDITOR_CONTAINER_TEST_ID}
       >
-        <Editorial
-          ref={editorRef}
-          scrRef={scrRef}
-          onScrRefChange={handleScrRefChange}
-          options={options}
-          logger={logger}
-        />
+        <ContentZoomRoot area={contentZoomArea}>
+          <Editorial
+            ref={editorRef}
+            scrRef={scrRef}
+            onScrRefChange={handleScrRefChange}
+            options={options}
+            logger={logger}
+          />
+        </ContentZoomRoot>
       </div>
     );
   };
@@ -696,15 +1033,37 @@ export function ResourceTextPanel({
         filteredResources={filteredResources}
         selectedRef={selectedRef}
         dblResources={dblResources}
+        isCatalogUnavailable={isCatalogUnavailable}
+        isGrouped={isGrouped}
         onSelectResource={onSelectResource}
-        onShowResourcePicker={onShowResourcePicker}
+        onShowResourcePicker={hasProject ? onShowResourcePicker : undefined}
         downloadResourcesLabel={localize(
           localizedStrings,
           '%webView_resourcePanel_downloadResources%',
         )}
+        noSelectionLabel={localize(localizedStrings, '%webView_resourcePanel_loadingResources%')}
+        teamResourcesLabel={localize(
+          localizedStrings,
+          RESOURCE_COLLECTION_OPTIONS_KEYS.teamResourcesHeader,
+        )}
+        userResourcesLabel={localize(
+          localizedStrings,
+          RESOURCE_COLLECTION_OPTIONS_KEYS.userResourcesHeader,
+        )}
+        otherResourcesLabel={localize(localizedStrings, '%webView_resourcePanel_otherResources%')}
+        teamResourcesCaption={localize(
+          localizedStrings,
+          '%webView_resourcePanel_teamResourcesCaption%',
+        )}
+        teamResourceLockLabel={localize(
+          localizedStrings,
+          RESOURCE_COLLECTION_OPTIONS_KEYS.teamSharedLock,
+        )}
       />
 
-      {renderContent()}
+      {copyrightNotice}
+
+      <div className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0">{renderContent()}</div>
     </div>
   );
 

@@ -15,14 +15,18 @@ import type {
   ResourceReferenceList,
 } from 'platform-scripture';
 import { useCallback, useEffect, useMemo } from 'react';
+import { useChapterCopyLimit } from './copy-limit/use-chapter-copy-limit.hook';
 import { useEffectiveResourceReferenceList } from './use-effective-resource-reference-list.hook';
 import { useDblResourceCatalog } from './use-dbl-resource-catalog.hook';
-import { isDblResourceReference } from './resource-reference.utils';
+import { getModelResourceProjectId, isDblResourceReference } from './resource-reference.utils';
 import { useOpenFindShortcut } from './use-open-find-shortcut.hook';
 import { useInstallDblResource } from './use-install-dbl-resource.hook';
+import { useAllowInvisibleCharacters } from './use-allow-invisible-characters.hook';
 import { ModelTextPanel, MODEL_TEXT_PANEL_STRING_KEYS } from './model-text-panel.component';
 import { canPublishResourcePanelProjectIds } from './resource-panel-readiness.utils';
 import { usePublishNavigableProjectIds } from './use-publish-navigable-project-ids.hook';
+import { COPYRIGHT_NOTICE_STRING_KEYS } from './copyright-notice/copyright-notice.const';
+import { ProjectCopyrightNotice } from './copyright-notice/project-copyright-notice.component';
 
 const DEFAULT_TEXT_DIRECTION = 'ltr';
 
@@ -38,6 +42,7 @@ const ALL_STRING_KEYS: LocalizeKey[] = [
   ...MODEL_TEXT_PANEL_STRING_KEYS,
   '%webView_modelTextPanel_title%',
   '%webView_modelTextPanel_title_withResource%',
+  ...COPYRIGHT_NOTICE_STRING_KEYS,
 ];
 
 /**
@@ -133,6 +138,9 @@ globalThis.webViewComponent = function ModelTextPanelWebView({
     projectId,
   );
 
+  // The project on screen, whichever kind of reference chose it, for its copyright notice
+  const displayedProjectId = getModelResourceProjectId(effectiveModelText, dblResources);
+
   // --- Operation callbacks ---
 
   // Re-resolve the cached resource list once an install completes so the resource flips to
@@ -145,9 +153,13 @@ globalThis.webViewComponent = function ModelTextPanelWebView({
     refetchCatalog,
   );
 
+  // Rejects rather than resolving when there is no provider yet: the panel treats a resolved write
+  // as saved and waits for the new list, which would then never come.
   const setUserModelTexts = useCallback(
     async (list: ResourceReferenceList) => {
-      await textConnectionsProvider?.setUserModelTexts(list);
+      if (!textConnectionsProvider)
+        throw new Error('Text connection settings are not available yet');
+      await textConnectionsProvider.setUserModelTexts(list);
     },
     [textConnectionsProvider],
   );
@@ -157,43 +169,60 @@ globalThis.webViewComponent = function ModelTextPanelWebView({
     [textConnectionsProvider],
   );
 
+  // Opened without `allowRemove`, so every pick is an add.
   const showResourcePicker = useCallback(
-    (selectedResourceIds: string[]) =>
-      papi.dialogs.showDialog('platform.resourcePicker', {
-        selectedResourceIds,
-        isModal: true,
-        resourceType: 'ScriptureResource',
-      }),
+    async (selectedResourceIds: string[]) =>
+      (
+        await papi.dialogs.showDialog('platform.resourcePicker', {
+          selectedResourceIds,
+          isModal: true,
+          resourceType: 'ScriptureResource',
+        })
+      )?.resource,
     [],
   );
 
   const getResourceChapter = useCallback(
     async (resourceProjectId: string, ref: SerializedVerseRef) => {
-      const usjPdp = await papi.projectDataProviders.get(
-        'platformScripture.USJ_Chapter',
-        resourceProjectId,
-      );
-      const usj =
-        (await usjPdp.getChapterUSJ({
-          book: ref.book,
-          chapterNum: ref.chapterNum,
-          verseNum: 1,
-          versificationStr: ref.versificationStr,
-        })) ?? defaultUsj;
+      const getUsj = async () => {
+        const usjPdp = await papi.projectDataProviders.get(
+          'platformScripture.USJ_Chapter',
+          resourceProjectId,
+        );
+        return (
+          (await usjPdp.getChapterUSJ({
+            book: ref.book,
+            chapterNum: ref.chapterNum,
+            verseNum: 1,
+            versificationStr: ref.versificationStr,
+          })) ?? defaultUsj
+        );
+      };
 
-      let textDirection: string = DEFAULT_TEXT_DIRECTION;
-      try {
-        const basePdp = await papi.projectDataProviders.get('platform.base', resourceProjectId);
-        const td = await basePdp.getSetting('platform.textDirection');
-        if (typeof td === 'string' && td) textDirection = td;
-      } catch (e) {
-        logger.warn(`Failed to read model text direction: ${getErrorMessage(e)}`);
-      }
+      const getTextDirection = async () => {
+        try {
+          const basePdp = await papi.projectDataProviders.get('platform.base', resourceProjectId);
+          const td = await basePdp.getSetting('platform.textDirection');
+          if (typeof td === 'string' && td) return td;
+        } catch (e) {
+          logger.warn(`Failed to read model text direction: ${getErrorMessage(e)}`);
+        }
+        return DEFAULT_TEXT_DIRECTION;
+      };
 
+      const [usj, textDirection] = await Promise.all([getUsj(), getTextDirection()]);
       return { usj, textDirection };
     },
     [],
   );
+
+  // `ModelTextPanel` reads its text from the project `getModelResourceProjectId` resolves.
+  // `ModelTextPanel` blocks copying while its chapter text loads.
+  const resourceProjectId = getModelResourceProjectId(effectiveModelText, dblResources);
+  const resourceCopyLimit = useChapterCopyLimit(resourceProjectId, scrRef, 'applied-by-caller');
+  // The panel is read-only, so a pending or failed read of the setting is treated as off rather
+  // than withholding the text.
+  const allowInvisibleCharacters = useAllowInvisibleCharacters(resourceProjectId).value === true;
 
   return (
     <ModelTextPanel
@@ -211,7 +240,16 @@ globalThis.webViewComponent = function ModelTextPanelWebView({
       setUserModelTexts={setUserModelTexts}
       showResourcePicker={showResourcePicker}
       getResourceChapter={getResourceChapter}
+      resourceCopyLimit={resourceCopyLimit}
+      allowInvisibleCharacters={allowInvisibleCharacters}
       logger={logger}
+      copyrightNotice={
+        <ProjectCopyrightNotice
+          projectId={displayedProjectId}
+          localizedStrings={localizedStrings}
+          useWebViewState={useWebViewState}
+        />
+      }
     />
   );
 };

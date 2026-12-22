@@ -24,6 +24,7 @@ import {
   getContentZoomBootstrapScript,
   getContentZoomStyleElement,
 } from '@renderer/services/web-view-content-zoom.bootstrap-script';
+import { getContentZoomDeclaration } from '@shared/models/content-zoom.model';
 import {
   adjustContentZoom,
   getInitialContentZoomForWebView,
@@ -31,7 +32,14 @@ import {
   setContentZoomActiveArea,
   setContentZoomAreas,
 } from '@renderer/services/web-view-content-zoom.service';
+import { registerWebViewRoot } from '@renderer/services/web-view-root.registry';
+import {
+  forgetWebViewDocuments,
+  isWebViewDocumentSuperseded,
+  recordDockedWebViewDocument,
+} from '@renderer/services/web-view-document.registry';
 import { spliceIntoWebViewHead } from '@renderer/services/web-view-head.util';
+import { installCreateElementGuard } from '@renderer/services/renderer-create-element-guard.util';
 import { localThemeService } from '@renderer/services/theme.service';
 import {
   deleteFullWebViewStateById,
@@ -48,7 +56,6 @@ import {
   OnLayoutChange,
   PapiDockLayout,
   SavedTabInfo,
-  TAB_TYPE_WEBVIEW,
   TabInfo,
   WebViewTabProps,
 } from '@shared/models/docking-framework.model';
@@ -71,6 +78,7 @@ import { sendCommand } from '@shared/services/command.service';
 import { dataProviderService } from '@shared/services/data-provider.service';
 import { logger } from '@shared/services/logger.service';
 import { projectLookupService } from '@shared/services/project-lookup.service';
+import type { ProjectMetadata } from '@shared/models/project-metadata.model';
 import { startWorkspaceUpdate } from '@renderer/services/workspace-updating-store';
 import {
   getLastOpenedProject,
@@ -103,7 +111,6 @@ import {
 import { markStartupOnce } from '@shared/utils/startup-timing.util';
 import { newNonce } from '@shared/utils/util';
 import cloneDeep from 'lodash/cloneDeep';
-import memoizeOne from 'memoize-one';
 import {
   AsyncVariable,
   deserialize,
@@ -113,6 +120,7 @@ import {
   isSerializable,
   isString,
   newGuid,
+  PlatformEventEmitter,
   THEME_STYLE_ELEMENT_ID,
   Unsubscriber,
   UnsubscriberAsync,
@@ -122,6 +130,18 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import { isTabDropPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
+import {
+  getCrossWindowDock,
+  placeTabInDock,
+} from '@renderer/components/docking/cross-window-dock.util';
+import { isTab } from '@renderer/components/docking/docking-framework-internal.model';
+import {
+  resolveTabDrop,
+  startRecordingPointerArrival,
+  tabDragLeave,
+  tabDragOver,
+} from '@renderer/services/tab-drop-target.service';
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import {
   applyProjectIdToTabs,
@@ -130,6 +150,7 @@ import {
   VISIBLE_SIMPLE_LAYOUT_TAB_IDS,
 } from '@renderer/components/docking/simple-layout.builder';
 import { trackSimpleLayoutTabsResolved as trackSimpleLayoutTabsResolvedImpl } from '@renderer/services/simple-layout-tabs-resolved.tracker';
+import { replaceTopWindowWebSocket } from '@renderer/services/renderer-web-socket.service';
 import {
   getWindowIdsWithStoredState,
   removeStateOfWindows,
@@ -147,10 +168,19 @@ import {
   reconcileSavedLayout,
   savedLayoutHasAnyTabs,
 } from '@shared/utils/saved-layout-reconciliation.util';
+import { getSharedContextKey, SHARED_CONTEXT_NAMES } from 'platform-bible-react/experimental';
 import {
   buildLegacyColorVarsLogMessage,
   transformLegacyColorVars,
 } from './web-views/web-view-legacy-color-vars.util';
+
+/**
+ * The `Symbol.for` names of the contexts platform-bible-react shares between its copies, so each
+ * web view's frame can be given the main window's contexts before the web view's own copy loads
+ */
+const SHARED_CONTEXT_GLOBAL_KEY_NAMES = SHARED_CONTEXT_NAMES.map(
+  (name) => getSharedContextKey(name).description,
+);
 
 // These web view lifecycle emitters are created at module load as buffered emitters so they're
 // usable immediately. Sync paths like `onLayoutChange` and `updateWebViewDefinitionSync` can run
@@ -321,13 +351,13 @@ export const IFRAME_SANDBOX_ALLOW_POPUPS = 'allow-popups';
  * Note: Mozilla's iframe page warns that listing both 'allow-same-origin' and 'allow-scripts'
  * allows the child scripts to remove this sandbox attribute from the iframe. This should only be
  * possible on iframes that are on the same origin as the parent including those that use `srcdoc`
- * to define their HTML code. We monkey-patch `document.createElement` to prevent child iframes from
- * creating new iframes and also use a `MutationObserver` in `web-view.service.ts` to remove any
- * iframes that do not comply with these sandbox requirements. This successfully prevents iframes
- * with too many privileges from executing as of July 2023. However, this means the sandboxing could
- * do nothing for a determined hacker if they ever find a way around all this. We must distrust the
- * whole renderer due to this issue. We will probably want to stay vigilant on security in this
- * area.
+ * to define their HTML code. We guard `Document.prototype.createElement` and `createElementNS` to
+ * prevent child iframes from creating new iframes and also use a `MutationObserver` in
+ * `web-view.service.ts` to remove any iframes that do not comply with these sandbox requirements.
+ * This successfully prevents iframes with too many privileges from executing as of July 2023.
+ * However, this means the sandboxing could do nothing for a determined hacker if they ever find a
+ * way around all this. We must distrust the whole renderer due to this issue. We will probably want
+ * to stay vigilant on security in this area.
  */
 const ALLOWED_IFRAME_SRC_SANDBOX_VALUES = [
   IFRAME_SANDBOX_ALLOW_SAME_ORIGIN,
@@ -380,13 +410,13 @@ export const WEBVIEW_IFRAME_SRC_SANDBOX = ALLOWED_IFRAME_SRC_SANDBOX_VALUES.filt
  * Note: Mozilla's iframe page warns that listing both 'allow-same-origin' and 'allow-scripts'
  * allows the child scripts to remove this sandbox attribute from the iframe. This should only be
  * possible on iframes that are on the same origin as the parent including those that use `srcdoc`
- * to define their HTML code. We monkey-patch `document.createElement` to prevent child iframes from
- * creating new iframes and also use a `MutationObserver` in `web-view.service.ts` to remove any
- * iframes that do not comply with these sandbox requirements. This successfully prevents iframes
- * with too many privileges from executing as of July 2023. However, this means the sandboxing could
- * do nothing for a determined hacker if they ever find a way around all this. We must distrust the
- * whole renderer due to this issue. We will probably want to stay vigilant on security in this
- * area.
+ * to define their HTML code. We guard `Document.prototype.createElement` and `createElementNS` to
+ * prevent child iframes from creating new iframes and also use a `MutationObserver` in
+ * `web-view.service.ts` to remove any iframes that do not comply with these sandbox requirements.
+ * This successfully prevents iframes with too many privileges from executing as of July 2023.
+ * However, this means the sandboxing could do nothing for a determined hacker if they ever find a
+ * way around all this. We must distrust the whole renderer due to this issue. We will probably want
+ * to stay vigilant on security in this area.
  */
 export const ALLOWED_IFRAME_SRCDOC_SANDBOX_VALUES = [...ALLOWED_IFRAME_SRC_SANDBOX_VALUES];
 
@@ -406,66 +436,6 @@ export const WEBVIEW_IFRAME_SRCDOC_SANDBOX = ALLOWED_IFRAME_SRCDOC_SANDBOX_VALUE
 ).join(' ');
 
 /**
- * Get Regex to test stack traces against for creating script and iframe tags on the renderer
- * document. Only renderer code is allowed to create script and iframe tags. script and iframe tags
- * coming from any other source throw an error.
- *
- * Note that sourceURLs can't have spaces in them, so we explicitly test for a space before the
- * source so bad actors can't put these special words into their sourceURL
- */
-/* In development, safe errors look like this:
-Error
-	at document.createElement (http://localhost/renderer.dev.js...)
-	at __webpack_require__.l (http://localhost/renderer.dev.js...)
-  ...
-*/
-/* In development, bad errors look more like this:
-Error
-	at document.createElement (http://localhost/renderer.dev.js...)
-	at evil.web-view.htmlfile://app.asar
-*/
-/* In production, safe errors look like this:
-Error
-	at Qt.document.createElement (file:///C:/Users/app.asar/dist/renderer/renderer.js...)
-	at i.l (file:///C:/Users/app.asar/dist/renderer/renderer.js...)
-  ...
-*/
-/* In production, bad errors look more like this:
-Error
-	at Qt.document.createElement (file:///C:/Users/app.asar/dist/renderer/stuffnthings)
-	at evil.web-view.htmlfile://app.asar
-*/
-const getRendererScriptRegex = memoizeOne(() =>
-  globalThis.isPackaged
-    ? /^.+\s+.+ \S*document\.createElement \(file:\/\/\S*app.asar\/dist\/renderer\/renderer\.js\S*\)\s+.+ \(file:\/\/\S*app.asar\/dist\/renderer\/renderer\.js\S*\)/
-    : /^.+\s+.+ \S*document\.createElement \(https?:\/\/\S*\/renderer\.dev\.js\S*\)\s+.+ \(https?:\/\/\S*\/renderer\.dev\.js\S*\)/,
-);
-/**
- * Get Regex to test stack traces against for rendering Usersnap feedback forms on the renderer
- * document. Only Usersnap is allowed to create form and anchor tags. forms and anchor tags coming
- * from any other source throw an error.
- *
- * Note that sourceURLs can't have spaces in them, so we explicitly test for a space before the
- * source so bad actors can't put these special words into their sourceURL
- */
-/* In development, safe errors look like this:
-Error
-	at document.createElement (http://localhost/renderer.dev.js...)
-	at Kl (https://resources.usersnap.com/widget-assets/js/chunks/6057/cf91460f62d8c495661e.js...)
-  ...
-*/
-/* In production, safe errors look like this:
-Error
-	at Qt.document.createElement (file:///C:/Users/app.asar/dist/renderer/renderer.js...)
-	at Kl (https://resources.usersnap.com/widget-assets/js/chunks/6057/cf91460f62d8c495661e.js...)
-  ...
-*/
-const getRendererUsersnapRegex = memoizeOne(() =>
-  globalThis.isPackaged
-    ? /^.+\s+.+ \S*document\.createElement \(file:\/\/\S*app.asar\/dist\/renderer\/renderer\.js\S*\)\s+.+ \(https?:\/\/resources\.usersnap\.com\/widget-assets\/js\/chunks\/\d+\/\w+\.js\S*\)/
-    : /^.+\s+.+ \S*document\.createElement \(https?:\/\/\S*\/renderer\.dev\.js\S*\)\s+.+ \(https?:\/\/resources\.usersnap\.com\/widget-assets\/js\/chunks\/\d+\/\w+\.js\S*\)/,
-);
-/**
  * The HTML tags that are not allowed at all in the main renderer window. Our MutationObserver
  * deletes these immediately if it sees them.
  *
@@ -479,7 +449,7 @@ const getRendererUsersnapRegex = memoizeOne(() =>
 const FORBIDDEN_HTML_TAGS = ['object', 'embed', 'frame', 'frameset'];
 /**
  * The HTML tags that are only allowed in the main renderer window if created by the renderer. Our
- * monkey-patch on `document.createElement` protects these.
+ * guard on `Document.prototype.createElement` and `createElementNS` protects these.
  *
  * Technically, all elements should really be created only by the renderer, but we must choose the
  * security-related ones to guard closely since this is an inefficient check.
@@ -487,7 +457,7 @@ const FORBIDDEN_HTML_TAGS = ['object', 'embed', 'frame', 'frameset'];
  * Note: this only applies to tags added to the document after initial load, so the document
  * metadata tags are not normally hit.
  *
- * WARNING: A stack trace has to be created each time any of these are created, so it is not very
+ * WARNING: A short stack capture runs each time any of these are created, so it is not very
  * efficient when one of these tags is created. Please avoid using these tags where possible.
  */
 const RESTRICTED_HTML_TAGS = [
@@ -826,29 +796,22 @@ const onLayoutChange: OnLayoutChange = async (newLayout, _currentTabId, changeIn
 };
 
 /**
- * Collects the ids of all web view tabs present in layout information (docked, floated, and
- * maximized boxes) without loading it. Layout info tabs are `SavedTabInfo`-shaped, so a web view
- * tab is one whose `tabType` is {@link TAB_TYPE_WEBVIEW}; a web view tab's id is its `WebViewId`.
+ * Collects the ids of every tab present in layout information (docked, floated, and maximized
+ * boxes) without loading it — of any tab type, not only web views. Layout info tabs are
+ * `SavedTabInfo`-shaped, and a tab's id is the same field regardless of its `tabType`.
  *
  * Reads the layout data instead of querying the dock layout because rc-dock applies `loadLayout`
  * via React state, so the dock layout still reports the pre-load tabs immediately after a load.
  */
-function collectWebViewIdsFromLayoutInfo(layout: LayoutInfo): Set<WebViewId> {
-  const webViewIds = new Set<WebViewId>();
+function collectTabIdsFromLayoutInfo(layout: LayoutInfo): Set<string> {
+  const tabIds = new Set<string>();
 
   const visit = (node: unknown): void => {
     if (!node || typeof node !== 'object') return;
     if ('tabs' in node && Array.isArray(node.tabs)) {
       node.tabs.forEach((tab: unknown) => {
-        if (
-          tab &&
-          typeof tab === 'object' &&
-          'tabType' in tab &&
-          tab.tabType === TAB_TYPE_WEBVIEW &&
-          'id' in tab &&
-          typeof tab.id === 'string'
-        )
-          webViewIds.add(tab.id);
+        if (tab && typeof tab === 'object' && 'id' in tab && typeof tab.id === 'string')
+          tabIds.add(tab.id);
       });
     }
     if ('children' in node && Array.isArray(node.children)) node.children.forEach(visit);
@@ -859,25 +822,51 @@ function collectWebViewIdsFromLayoutInfo(layout: LayoutInfo): Set<WebViewId> {
   visit(layout.maxbox);
   visit(layout.windowbox);
 
-  return webViewIds;
+  return tabIds;
 }
+
+const layoutLoadTabIdsEmitter = new PlatformEventEmitter<Set<string>>();
+
+/**
+ * Emits with the ids of every tab (of any type) present right after a whole-layout `loadLayout`
+ * call replaces the dock. `PapiDockLayout.loadLayout` does this without running rc-dock's per-tab
+ * remove callback (see `onLayoutChange`), so a tab a load has dropped is otherwise reported
+ * nowhere. A web view's own removal is covered above by {@link onDidCloseWebView}; this event exists
+ * for every other kind of tab, whose owner this module does not know — the dialog service shard's
+ * docked, non-modal dialogs, so far (see its subscription in `startDialogServiceShard`). This
+ * module keeps no record of which non-web-view tabs existed before a load, so it reports what
+ * survived and leaves each subscriber to compare that against the ids it was itself tracking.
+ *
+ * @internal function; not exposed on papi
+ */
+export const onLayoutLoadTabIds = layoutLoadTabIdsEmitter.event;
 
 /**
  * Emits {@link onDidCloseWebView} for every web view that was open before a whole-layout load and is
- * not present in the loaded layout. `PapiDockLayout.loadLayout` replaces all tabs at once without
- * running rc-dock's per-tab remove callback (the only other place the close event is emitted — see
+ * not present in the loaded layout, and emits {@link onLayoutLoadTabIds} with the tabs the loaded
+ * layout does contain. `PapiDockLayout.loadLayout` replaces all tabs at once without running
+ * rc-dock's per-tab remove callback (the only other place either event is emitted — see
  * `onLayoutChange`), so without this, web views discarded by a layout load (e.g. switching
  * `platform.interfaceMode`) would close silently and close subscribers — the window service's
  * last-selected tracker, web view nonce cleanup — would keep references to web views that no longer
  * exist.
+ *
+ * Emits {@link onLayoutLoadTabIds} before the web view close events: `PlatformEventEmitter.emitFn`
+ * runs subscribers through a plain, non-isolating loop (see its doc comment; `emitIsolated` is the
+ * isolating alternative and is not used by either event here), so a subscriber that throws
+ * synchronously aborts whatever this function was about to do next. Emitting the tab ids first
+ * means a misbehaving `onDidCloseWebView` subscriber cannot suppress the non-web-view sweep (e.g.
+ * the dialog service shard's docked-request settling) that depends on {@link onLayoutLoadTabIds}
+ * having fired.
  */
 function emitCloseEventsForWebViewsRemovedByLayoutLoad(
   webViewsBeforeLoad: WebViewDefinition[],
   loadedLayout: LayoutInfo,
 ): void {
-  const webViewIdsAfterLoad = collectWebViewIdsFromLayoutInfo(loadedLayout);
+  const tabIdsAfterLoad = collectTabIdsFromLayoutInfo(loadedLayout);
+  layoutLoadTabIdsEmitter.emit(tabIdsAfterLoad);
   webViewsBeforeLoad.forEach((webViewDefinition) => {
-    if (!webViewIdsAfterLoad.has(webViewDefinition.id))
+    if (!tabIdsAfterLoad.has(webViewDefinition.id))
       onDidCloseWebViewBufferedEmitter.emit({
         webView: convertWebViewDefinitionToSaved(webViewDefinition),
       });
@@ -1054,6 +1043,42 @@ async function loadLayout(
   layout?: LayoutInfo | LayoutBase,
   options?: { persist?: boolean },
 ): Promise<void> {
+  const outcome = await runLayoutLoad(layout, options);
+  if (outcome !== 'superseded') reportPendingInitialLayoutLoad();
+}
+
+/**
+ * How a layout load ended, when it did not throw. `applied`: it handed its layout to the dock.
+ * `stood-down`: it deliberately wrote nothing because web views arrived in the dock first, so the
+ * dock already holds its content (layout pushes stay held until the next load applies; see
+ * {@link saveLayout}). `superseded`: a newer load took over, so the dock is NOT settled — the newer
+ * load owns it.
+ */
+type LayoutLoadOutcome = 'applied' | 'stood-down' | 'superseded';
+
+/**
+ * Report of the initial layout load, waiting for a load that settles the dock. Set by
+ * {@link registerDockLayout}; cleared once reported, when the initial load fails before any newer
+ * load started, or when that dock layout is unregistered. A superseded initial load leaves it in
+ * place — whether it then returns or throws — so the load that superseded it (an interface-mode
+ * switch, through {@link loadLayout}) reports instead. If that superseding load fails, the report
+ * stays pending and the next load that settles the dock fires it. Until then no report is sent,
+ * which fails closed: no signal is better than a signal for a dock that was never populated.
+ */
+let pendingInitialLayoutLoadReport: (() => void) | undefined;
+
+/** Fires and clears {@link pendingInitialLayoutLoadReport} */
+function reportPendingInitialLayoutLoad(): void {
+  const report = pendingInitialLayoutLoadReport;
+  pendingInitialLayoutLoadReport = undefined;
+  report?.();
+}
+
+/** Body of {@link loadLayout}; see it for the parameters */
+async function runLayoutLoad(
+  layout?: LayoutInfo | LayoutBase,
+  options?: { persist?: boolean },
+): Promise<LayoutLoadOutcome> {
   layoutLoadGeneration += 1;
   const thisGeneration = layoutLoadGeneration;
   /** Whether a load started after this one, making everything this one has read stale */
@@ -1087,7 +1112,7 @@ async function loadLayout(
         // push with nothing scheduled to reconcile the dock. The caller owning this layout does not
         // make it current; only being the newest load does.
         logger.debug('Dropping an explicit layout load that a newer one superseded');
-        return;
+        return 'superseded';
       }
       dockLayoutVar.loadLayout(layoutAsInfo);
       layoutLoadGenerationInDock = thisGeneration;
@@ -1095,7 +1120,7 @@ async function loadLayout(
       // `loadLayout` doesn't run `onLayoutChange` on a programmatic load, so persist manually —
       // unless the caller explicitly opted out (see the `options.persist` doc above).
       if (options?.persist !== false) await saveLayout(layoutAsInfo);
-      return;
+      return 'applied';
     }
 
     // Pick the layout by interface mode (runs at startup and on every `platform.interfaceMode` change;
@@ -1110,7 +1135,7 @@ async function loadLayout(
       // `saveLayout` the wrong mode, which either drops the user's power-mode layout changes on the
       // floor or lets simple-mode changes clobber their saved power layout.
       logger.debug('Dropping a layout load that a newer one superseded while it read the mode');
-      return;
+      return 'superseded';
     }
     // Seed/refresh the cache before loading so any `onLayoutChange` that the load triggers (and every
     // subsequent `saveLayout`) sees the current mode without another settings round-trip.
@@ -1130,7 +1155,7 @@ async function loadLayout(
       logger.debug(
         'Dropping a layout load that a newer one superseded while it read the saved layout',
       );
-      return;
+      return 'superseded';
     }
     const { layout: persistedLayout, isPendingContent, isBakedDefault } = persistedResult;
     /**
@@ -1163,14 +1188,14 @@ async function loadLayout(
         logger.debug(
           'Dropping a layout load that began against an empty dock: web views arrived while it read the saved layout',
         );
-        return;
+        return 'stood-down';
       }
       // A window created to receive one specific web view, routed separately, starts with nothing
       // else — skip the default-layout supplement entirely, without even fetching its flags.
       dockLayoutVar.loadLayout(layoutToLoad);
       layoutLoadGenerationInDock = thisGeneration;
       emitCloseEventsForWebViewsRemovedByLayoutLoad(webViewsBeforeLoad, layoutToLoad);
-      return;
+      return 'applied';
     }
     const enabledEntries = await getEnabledSupplementEntries();
     if (isSuperseded()) {
@@ -1178,22 +1203,23 @@ async function loadLayout(
       // request above can take seconds. The newer load has already loaded, or is about to load, the
       // layout that belongs there.
       logger.debug('Dropping a layout load that a newer one superseded before it reached the dock');
-      return;
+      return 'superseded';
     }
     // Same checkpoint for content that arrived instead of a newer load — see the guard's declaration
     if (didDockGainWebViewsDuringLoad()) {
       logger.debug(
         'Dropping a layout load that began against an empty dock: web views arrived while it read the saved layout',
       );
-      return;
+      return 'stood-down';
     }
     if (enabledEntries.length === 0) {
-      // Nothing to merge (the common/vanilla case) — load the base layout directly and skip the clone.
+      // Nothing to merge (an empty supplement, or every entry's flag off) — load the base layout
+      // directly and skip the clone.
       dockLayoutVar.loadLayout(layoutToLoad);
       layoutLoadGenerationInDock = thisGeneration;
       emitCloseEventsForWebViewsRemovedByLayoutLoad(webViewsBeforeLoad, layoutToLoad);
       reportIfLoadedLayoutIsEmpty(layoutToLoad);
-      return;
+      return 'applied';
     }
     // KNOWN POWER-MODE LIMITATION (safe today — simple mode is the default and is immune): power mode
     // persists the merged layout, so a supplement tab saved while its flag was on lingers after a
@@ -1224,6 +1250,7 @@ async function loadLayout(
     // Emit close events for pre-existing web views the (supplemented) layout dropped
     emitCloseEventsForWebViewsRemovedByLayoutLoad(webViewsBeforeLoad, supplementedLayoutInfo);
     reportIfLoadedLayoutIsEmpty(supplementedLayoutInfo);
+    return 'applied';
   } finally {
     endTrackedLoad?.();
   }
@@ -1264,7 +1291,12 @@ function getLegacySavedLayout(defaultLayout: LayoutInfo): {
     lowestPrefixedWindowId !== undefined
       ? localStorage.getItem(`${lowestPrefixedWindowId}_${DOCK_LAYOUT_KEY}`)
       : localStorage.getItem(DOCK_LAYOUT_KEY);
-  const savedLayout: LayoutInfo | undefined = saved ? deserialize(saved) : undefined;
+  // Only a stored object is a layout; any other JSON value (`null`, a number, a string, an array,
+  // a boolean) is not one, and healing it would hand rc-dock an empty layout
+  const parsed = saved ? deserialize(saved) : undefined;
+  const savedLayout: LayoutInfo | undefined =
+    // `deserialize` turns a stored `null` into `undefined`, so `typeof` alone excludes it
+    typeof parsed === 'object' && !Array.isArray(parsed) ? reconcileSavedLayout(parsed) : undefined;
   return savedLayout
     ? { layout: savedLayout, isBakedDefault: false }
     : { layout: defaultLayout, isBakedDefault: true };
@@ -1397,7 +1429,9 @@ function reportIfLoadedLayoutIsEmpty(layout: LayoutInfo): void {
  * layoutLoadGeneration`; see that field's doc comment) — the dock in that stretch holds the layout
  * of the mode the user just left, or rc-dock's empty default at startup, and persisting that would
  * overwrite the real saved entry. Nothing is lost by holding: the load on its way replaces the
- * dock's whole contents anyway.
+ * dock's whole contents anyway. A load that stood down (see `LayoutLoadOutcome`) leaves that hold
+ * in place, because it never advances `layoutLoadGenerationInDock`: pushes stay held until the next
+ * load applies.
  *
  * @param layout Layout to persist
  */
@@ -1498,8 +1532,9 @@ function trackSimpleEditorReplaceTab(layout: Layout, newTabId: WebViewId): void 
  * enough), none of which a Power-mode editor tab can ever carry, so this needs no `isPowerMode`
  * check to stay accurate.
  *
- * Excludes published resources from the cache: `platform.isPublished` is stable, cheap metadata, so
- * checking it here keeps a resource from ever becoming a Power → Simple switch's fast-path target.
+ * Excludes published resources and unsupported projects from the cache: `platform.isPublished` and
+ * `unsupportedReason` are stable, cheap metadata, so checking them here keeps such a project from
+ * ever becoming a Power → Simple switch's fast-path target.
  */
 function cacheLastOpenedSimpleProject(webView: SavedWebViewDefinition): void {
   if (webView.webViewType !== SCRIPTURE_EDITOR_WEBVIEW_TYPE) return;
@@ -1509,7 +1544,7 @@ function cacheLastOpenedSimpleProject(webView: SavedWebViewDefinition): void {
   projectLookupService
     .getMetadataForProject(projectId)
     .then((metadata) => {
-      if (metadata.isPublished) return undefined;
+      if (!isUsableForSimple(metadata)) return undefined;
       return setLastOpenedProject({ id: projectId });
     })
     .catch((err) => {
@@ -1519,9 +1554,27 @@ function cacheLastOpenedSimpleProject(webView: SavedWebViewDefinition): void {
     });
 }
 
-export function registerDockLayout(dockLayout: PapiDockLayout): Unsubscriber {
+/**
+ * Register the dock layout this window's web view service operates on, and start the window's
+ * initial layout load.
+ *
+ * @param dockLayout The dock layout to register
+ * @param onInitialLayoutLoadFinished Called once the initial layout load has finished without
+ *   failing, while this dock layout is still registered. By then that load can no longer change the
+ *   dock: it has either handed its layout to the dock or stood down without writing because content
+ *   arrived in the dock while it read what to restore. When a newer load (an interface-mode switch)
+ *   superseded it, the callback waits for that newer load to settle the dock instead, even if the
+ *   superseded initial load then fails. Not called when the initial load fails before any newer
+ *   load started.
+ * @returns Unsubscriber that unregisters this dock layout
+ */
+export function registerDockLayout(
+  dockLayout: PapiDockLayout,
+  onInitialLayoutLoadFinished?: () => void,
+): Unsubscriber {
   // Save the current async var so we know if it changed before we unsubscribed
   const currentPapiDockLayoutVar = papiDockLayoutVar;
+  let isRegistered = true;
 
   setDockLayout(dockLayout);
 
@@ -1532,7 +1585,28 @@ export function registerDockLayout(dockLayout: PapiDockLayout): Unsubscriber {
   // Fire-and-forget so `registerDockLayout` can stay sync. Guard the rejection, though: `loadLayout`
   // awaits settings reads (supplement flags), and an unhandled rejection here would leave the dock
   // unloaded (blank window).
-  loadLayout().catch((err) => logger.warn(`Initial loadLayout failed: ${getErrorMessage(err)}`));
+  // `loadLayout` reports through `pendingInitialLayoutLoadReport` once a load settles the dock, so
+  // an initial load that a newer load superseded is reported by that newer load instead.
+  const report = () => {
+    if (isRegistered) onInitialLayoutLoadFinished?.();
+  };
+  pendingInitialLayoutLoadReport = onInitialLayoutLoadFinished ? report : undefined;
+  const initialLoad = loadLayout();
+  // `loadLayout` takes its generation before its first await, so this is the initial load's
+  const initialLoadGeneration = layoutLoadGeneration;
+  (async () => {
+    try {
+      await initialLoad;
+    } catch (err) {
+      logger.warn(`Initial loadLayout failed: ${getErrorMessage(err)}`);
+      // A load that superseded this one owns the report: it fires it once it settles the dock
+      if (
+        initialLoadGeneration === layoutLoadGeneration &&
+        pendingInitialLayoutLoadReport === report
+      )
+        pendingInitialLayoutLoadReport = undefined;
+    }
+  })();
 
   const unsubscribeOnDidOpenWebViewForCache = onDidOpenWebView((event) =>
     cacheLastOpenedSimpleProject(event.webView),
@@ -1570,6 +1644,11 @@ export function registerDockLayout(dockLayout: PapiDockLayout): Unsubscriber {
           // the `loadLayout()` call in `registerDockLayout`, so it reflects the real mode by the
           // time this fires.
           if (newMode === currentInterfaceMode) return;
+          // Read before the Power layout replaces the Simple one below
+          const simpleProjectIdToSync =
+            currentInterfaceMode === 'simple' && newMode === 'power'
+              ? getSimpleEditorProjectId()
+              : undefined;
           // Update the cache synchronously with the notification so any `saveLayout` racing the
           // switch reads the new mode immediately (before `loadLayout`'s own read resolves).
           currentInterfaceMode = newMode;
@@ -1583,6 +1662,9 @@ export function registerDockLayout(dockLayout: PapiDockLayout): Unsubscriber {
           const generation = startNewSwitchGeneration();
           if (newMode === 'simple') await handleSwitchToSimpleMode(generation);
           else await loadLayoutWithWarning(generation);
+          // A switch back to Simple that superseded this one makes its own sync decision
+          if (simpleProjectIdToSync && generation === switchGeneration)
+            syncOnSwitchToPower(simpleProjectIdToSync);
         },
         { retrieveDataImmediately: false },
       );
@@ -1613,6 +1695,8 @@ export function registerDockLayout(dockLayout: PapiDockLayout): Unsubscriber {
     if (papiDockLayoutVar !== currentPapiDockLayoutVar)
       throw new Error('Tried to unregister an old dock layout');
 
+    isRegistered = false;
+    if (pendingInitialLayoutLoadReport === report) pendingInitialLayoutLoadReport = undefined;
     unsubscribeOnDidOpenWebViewForCache();
     unsubscribeOnDidUpdateWebViewForCache();
 
@@ -1640,11 +1724,11 @@ export function registerDockLayout(dockLayout: PapiDockLayout): Unsubscriber {
 
 /**
  * Bound on the whole {@link getMostRecentUsableProjectId} walk (recents fetch plus every candidate's
- * `isPublished` check) while resolving the Simple-mode cold-start path (no cached last-opened
- * project). Without this, a slow or not-yet-registered PDP factory can leave
+ * usability lookup) while resolving the Simple-mode slow path (no cached last-opened project).
+ * Without this, a slow or not-yet-registered PDP factory can leave
  * `projectLookupService.getMetadataForProject` waiting up to 20s for a factory plus a further
- * startup-grace retry loop (see `project-lookup.service-model.ts`), stalling the whole switch for
- * tens of seconds - defeating the point of this being the "fast" switch path.
+ * startup-grace retry loop (see `project-lookup.service-model.ts`), stalling the whole
+ * project-bound switch for tens of seconds while the overlay is up.
  */
 export const COLD_START_LOOKUP_TIMEOUT_MS = 3000;
 
@@ -1753,11 +1837,13 @@ async function isThisWindowRunningTheSwitchToSimple(): Promise<boolean> {
  * with no empty-placeholder → reload round-trip.
  *
  * Fast path: `getLastOpenedProject` returns the cached id synchronously (kept current by the
- * Scripture Editor tab event subscription further down this file).
+ * Scripture Editor tab event subscription further down this file). It is taken with no lookup: only
+ * a project whose lookup showed it usable is ever cached.
  *
- * Slow path: cold start (no cache yet) — fall back to {@link getMostRecentUsableProjectId}, which
- * walks the recents list trying each candidate until one isn't a published resource, bounded
- * overall by {@link COLD_START_LOOKUP_TIMEOUT_MS}.
+ * Slow path: cold start (no cache) — fall back to {@link getMostRecentUsableProjectId}, which picks
+ * the most recent usable candidate, bounded overall by {@link COLD_START_LOOKUP_TIMEOUT_MS}. The
+ * pick is cached only when its lookup succeeded; one that failed is still opened (fail open) but
+ * left uncached, and a timed-out walk loads the bare layout.
  *
  * Fallback: if neither cache nor recents can produce a usable project, load the bare `simpleLayout`
  * and let the picker do the slow legacy path.
@@ -1807,23 +1893,20 @@ export async function handleSwitchToSimpleMode(
       return;
     }
 
-    const resolvedId = await withTimeout(
-      getMostRecentUsableProjectId,
-      COLD_START_LOOKUP_TIMEOUT_MS,
-    );
-    if (resolvedId === LOOKUP_TIMED_OUT) {
+    const resolved = await withTimeout(getMostRecentUsableProjectId, COLD_START_LOOKUP_TIMEOUT_MS);
+    if (resolved === LOOKUP_TIMED_OUT) {
       logger.warn(
         `Timed out after ${COLD_START_LOOKUP_TIMEOUT_MS}ms resolving a usable most-recent project while switching to Simple mode; loading the bare layout instead.`,
       );
     }
-    if (!resolvedId || resolvedId === LOOKUP_TIMED_OUT) {
+    if (!resolved || resolved === LOOKUP_TIMED_OUT) {
       await loadLayoutWithWarning(generation);
       return;
     }
-    // Populate the cache so the next switch can take the fast path.
-    setLastOpenedProject({ id: resolvedId });
-    await runProjectBoundSimpleSwitch(resolvedId, generation);
-    switchedProjectId = resolvedId;
+    // The fast path trusts the cache without a lookup, so only a verified pick may go in it.
+    if (resolved.isVerifiedUsable) setLastOpenedProject({ id: resolved.projectId });
+    await runProjectBoundSimpleSwitch(resolved.projectId, generation);
+    switchedProjectId = resolved.projectId;
   } catch (err) {
     // `runProjectBoundSimpleSwitch` logs its own warning and deliberately rethrows on failure (see
     // its own catch/comment), so this catch is the normal recovery point when the project-bound load
@@ -1988,21 +2071,27 @@ function waitForNextPaint(): Promise<void> {
 }
 
 /**
- * Resolves the most-recently-opened project id that's usable as a Simple-mode switch target, trying
- * each entry in `recentlyOpenedProjects` (most-recent first, already capped at
- * `MAX_RECENT_PROJECTS` by the provider) in order until one isn't a published resource, or the list
- * is exhausted. Mirrors `tryOpenFromRecentlyOpened`'s same try-next-candidate pattern in
- * `platform-scripture-editor.utils.ts` (the default project picker's own recents fallback) - but
- * scoped to what this fast-path switch needs: a project id, not an opened editor. A published
- * resource is never a valid target here, matching `cacheLastOpenedSimpleProject`'s exclusion on the
- * live event-driven cache-write path - this is a different mechanism (a one-shot recents read, not
- * a webview event), so it needs its own check to stay consistent with that one.
+ * Resolves the most-recently-opened project that's usable as a Simple-mode switch target: the first
+ * entry in `recentlyOpenedProjects` (most-recent first, already capped at `MAX_RECENT_PROJECTS` by
+ * the provider) that isn't a published resource or otherwise unsupported, or `undefined` if the
+ * list holds none. A candidate whose lookup failed counts as usable, and comes back with
+ * `isVerifiedUsable: false` so the caller does not cache it. Mirrors `tryOpenFromRecentlyOpened`'s
+ * same try-next-candidate pattern in `platform-scripture-editor.utils.ts` (the default project
+ * picker's own recents fallback) - but scoped to what the project-bound switch needs: a project id,
+ * not an opened editor. An unusable project is never a valid target here, matching
+ * `cacheLastOpenedSimpleProject`'s exclusion on the live event-driven cache-write path - this is a
+ * different mechanism (a one-shot recents read, not a webview event), so it needs its own check to
+ * stay consistent with that one.
  *
  * The whole walk (recents fetch + every candidate's metadata lookup) shares one bound from the
  * caller ({@link COLD_START_LOOKUP_TIMEOUT_MS}, via `withTimeout`), not a bound per candidate -
- * otherwise a full walk of a slow list could take several times the intended "fast path" budget.
+ * otherwise a full walk of a slow list could take several times the project-bound switch's intended
+ * budget. That shared bound is also why the candidates are checked concurrently rather than one at
+ * a time.
  */
-async function getMostRecentUsableProjectId(): Promise<string | undefined> {
+async function getMostRecentUsableProjectId(): Promise<
+  { projectId: string; isVerifiedUsable: boolean } | undefined
+> {
   try {
     const recentsProvider = await dataProviderService.get(
       'platformScripture.recentlyOpenedProjects',
@@ -2010,17 +2099,19 @@ async function getMostRecentUsableProjectId(): Promise<string | undefined> {
     if (!recentsProvider) return undefined;
     const recents = await recentsProvider.getRecentProjects(undefined);
     if (!Array.isArray(recents)) return undefined;
-    // `reduce` with a Promise accumulator (rather than a `for` loop) tries each candidate
-    // sequentially: each callback awaits the previous result before deciding whether to check the
-    // next candidate, so this doesn't check every candidate in parallel - it stops at the first
-    // usable one. Mirrors `tryOpenFromRecentlyOpened`'s identical accumulator in
-    // `platform-scripture-editor.utils.ts`.
-    return await recents.reduce(async (prev: Promise<string | undefined>, candidateId: string) => {
-      const usableId = await prev;
-      if (usableId !== undefined) return usableId;
-      const isPublished = await resolveProjectIsPublished(candidateId);
-      return isPublished ? undefined : candidateId;
-    }, Promise.resolve<string | undefined>(undefined));
+    // Checked CONCURRENTLY, then picked in recents order. Checking them one at a time would stop
+    // at the first usable candidate and so issue fewer lookups, but every unusable candidate ahead
+    // of that candidate adds a full round trip - `getMetadataForProject` waits on a PDP factory and
+    // then retries - and the whole walk shares one {@link COLD_START_LOOKUP_TIMEOUT_MS} budget. A
+    // run of unusable candidates at the head of the list could therefore exhaust the budget and
+    // leave Simple mode with no project at all - a real case, since a build whose title bar picker
+    // offered resources put each one opened at the head of the list. It is capped at
+    // `MAX_RECENT_PROJECTS`, so the extra lookups are bounded, and concurrently they cost about
+    // what one costs.
+    const usabilities = await Promise.all(recents.map(resolveSimpleSwitchCandidateUsability));
+    const index = usabilities.findIndex((usability) => usability !== 'unusable');
+    if (index < 0) return undefined;
+    return { projectId: recents[index], isVerifiedUsable: usabilities[index] === 'usable' };
   } catch (err) {
     // Distinct from a timeout (logged separately by the caller, which races this whole function
     // against COLD_START_LOOKUP_TIMEOUT_MS via withTimeout): this is a genuine failure of the
@@ -2035,21 +2126,30 @@ async function getMostRecentUsableProjectId(): Promise<string | undefined> {
 }
 
 /**
- * Resolves whether a candidate project from {@link getMostRecentUsableProjectId} is a published
- * (read-only) resource. Defaults to `false` on a lookup failure, matching `platform.isPublished`'s
- * own "absent means not a resource" default (see `project-metadata.model.ts`) - the safer
- * assumption is to proceed with the candidate rather than silently skip it over a transient lookup
- * error.
+ * Whether a project can be a Simple-mode switch target: not a published (read-only) resource, and
+ * no `unsupportedReason` (see `ProjectMetadata.unsupportedReason`). Read-only is a separate
+ * question (`platform.isEditable`).
  */
-async function resolveProjectIsPublished(projectId: string): Promise<boolean> {
+function isUsableForSimple(metadata: ProjectMetadata): boolean {
+  return !metadata.isPublished && !metadata.unsupportedReason;
+}
+
+/**
+ * Looks up whether a candidate from {@link getMostRecentUsableProjectId} is usable (see
+ * {@link isUsableForSimple}). A failed lookup is `'unverified'`, which the caller treats as usable -
+ * a transient error must not skip a real project - but never caches.
+ */
+async function resolveSimpleSwitchCandidateUsability(
+  projectId: string,
+): Promise<'usable' | 'unusable' | 'unverified'> {
   try {
     const metadata = await projectLookupService.getMetadataForProject(projectId);
-    return metadata.isPublished === true;
+    return isUsableForSimple(metadata) ? 'usable' : 'unusable';
   } catch (err) {
     logger.warn(
-      `Could not resolve whether project ${projectId} is a published resource while switching to Simple mode, assuming it is not: ${getErrorMessage(err)}`,
+      `Could not resolve whether project ${projectId} is usable while switching to Simple mode, assuming it is: ${getErrorMessage(err)}`,
     );
-    return false;
+    return 'unverified';
   }
 }
 
@@ -2078,6 +2178,41 @@ function finalizeProjectSwitch(projectId: string): void {
   });
 }
 
+/**
+ * The project the Simple-mode Scripture Editor in this window is showing, or `undefined` when this
+ * window has no such tab. Every tab of the Simple layout is bound to that one project.
+ *
+ * Read from the dock, never from `getLastOpenedProject`: that cache is one key for the whole
+ * application, and a window left in Simple mode by a close that failed during the switch to Simple
+ * never loaded the Simple layout — reading the cache there would sync the primary window's project
+ * a second time.
+ */
+function getSimpleEditorProjectId(): string | undefined {
+  try {
+    return getDockLayoutSync()
+      .getAllWebViewDefinitions()
+      .find((definition) => simpleEditorTabIds.has(definition.id))?.projectId;
+  } catch (err) {
+    logger.warn(
+      `Could not read which project the Simple-mode Scripture Editor is showing, so nothing typed in Simple mode is synced on the switch to Power mode: ${getErrorMessage(err)}`,
+    );
+    return undefined;
+  }
+}
+
+/**
+ * Asks the Scripture Editor extension to send what was typed in Simple mode, now that the user has
+ * switched to Power mode. Fire-and-forget, after the Power layout has loaded: the switch must not
+ * wait on a send/receive, and the command decides for itself whether there is anything to send.
+ */
+function syncOnSwitchToPower(projectId: string): void {
+  sendCommand('platformScriptureEditor.syncOnSwitchToPower', projectId).catch((err: unknown) => {
+    logger.warn(
+      `Failed to sync project ${projectId} after the switch to Power mode: ${getErrorMessage(err)}`,
+    );
+  });
+}
+
 // #endregion Dock layouts
 
 // #region Tabs
@@ -2089,20 +2224,28 @@ function finalizeProjectSwitch(projectId: string): void {
  * @param layout Information about where to put a new tab
  * @param shouldBringToFront If true, the tab will be brought to the front and unobscured by other
  *   tabs. Defaults to `true`
+ * @param onDocked Run synchronously, in the same tick the tab is actually placed in the dock — not
+ *   after this function's returned promise resolves. A caller that needs to record "this tab is
+ *   really in the dock now" (e.g. so a concurrent whole-layout load's tab-drop sweep can tell a
+ *   docked request from one still in flight) must do it from here: crossing back into an `await`
+ *   continuation to do that recording is one tick too late, since a load's wipe-and-sweep runs
+ *   synchronously and can land in exactly that gap.
  * @returns If tab added, final layout used to display the new tab. If existing tab updated,
  *   `undefined`
  */
 export const addTab = async <TData = unknown>(
   savedTabInfo: SavedTabInfo & { data?: TData },
   layout: Layout,
-  shouldBringToFront = true,
+  shouldBringToFront?: boolean,
+  onDocked?: () => void,
 ): Promise<Layout | undefined> => {
   await admitContentToDock(`dock a ${savedTabInfo.tabType} tab`);
   const finalLayout = (await getDockLayout()).addTabToDock(
     savedTabInfo,
     layout,
-    shouldBringToFront,
+    shouldBringToFront ?? true,
   );
+  onDocked?.();
   // The dock took it. Noted here rather than at each caller because every one of them is a tab
   // landing in this dock, which is the whole of what this records. The refusals those same callers
   // make deliberately stay with them instead: those need an operation name and each caller's own
@@ -2142,6 +2285,7 @@ export function saveTabInfoBase(tabInfo: TabInfo): SavedTabInfo {
     tabTitle,
     tabTooltip,
     tabIconUrl,
+    tabIconName,
     content,
     minWidth,
     minHeight,
@@ -2587,6 +2731,11 @@ globalThis.reportContentZoomActiveAreaById = (webViewId, areaId) => {
     logger.warn(`Content zoom active area report failed for ${webViewId}: ${getErrorMessage(e)}`);
   }
 };
+// The bootstrap reports each React root it creates so the web view component can unmount it
+globalThis.registerWebViewRootById = registerWebViewRoot;
+// The bootstrap asks this before rendering a definition update, so a document a reload replaced
+// ignores it
+globalThis.isWebViewDocumentSupersededById = isWebViewDocumentSuperseded;
 
 // #endregion Set up global variables to use in `openWebView`'s `imports` below
 
@@ -2723,6 +2872,28 @@ async function admitContentToDock(operation: string): Promise<void> {
 }
 
 /**
+ * Waits, re-arming up to the full patient budget, for a web view provider whose owning extension
+ * may still be activating — see {@link webViewProviderService.getWebViewProvider}'s
+ * `shouldWaitPatiently` parameter. Resolves once the provider registers (discarding the value —
+ * callers that need the provider itself ask for it again, cheaply, once it is known to exist) or
+ * throws once the budget is spent.
+ *
+ * Called by `retrieveWebViewContent` — both its tab-restore and extension-reload-re-fetch callers —
+ * BEFORE `reloadWebView`, rather than threading a patience flag through
+ * `reloadWebView`/`openOrReloadWebView` to wait internally, because `openOrReloadWebView` reads the
+ * dock and mints the nonce the web view provider's `getWebView` call relies on — and both are
+ * supposed to describe the dock as it is right now, not as it was whenever the provider wait
+ * finally settles. Waiting here first keeps the window between that read and the write it leads to
+ * at its ordinary short size regardless of how long the provider takes, so a tab that leaves the
+ * dock mid-wait is simply gone by the time `reloadWebView` reads it (bailing out before any
+ * controller is ever created) instead of leaving one orphaned by a dock-membership check that only
+ * ever cleaned up a nonce.
+ */
+export async function waitForWebViewProviderToRegister(webViewType: string): Promise<void> {
+  await webViewProviderService.getWebViewProvider(webViewType, true);
+}
+
+/**
  * Creates a new WebView or reloads an existing one based on the saved WebView definition.
  *
  * @param savedWebViewDefinition Saved WebView definition to pass to
@@ -2763,8 +2934,11 @@ export async function openOrReloadWebView(
   // trace once it is over — recorded here, ahead of both, so the recheck further down can tell.
   const layoutLoadGenerationBeforeProvider = layoutLoadGeneration;
 
-  // Get the WebView definition from the webview provider
-  const webViewProvider = await webViewProviderService.getWebViewProvider(webViewType);
+  // Get the WebView definition from the webview provider. A caller who can afford to wait longer
+  // for a still-activating extension (tab restore) does so itself, via
+  // `waitForWebViewProviderToRegister`, before ever reaching here — see that function's doc for why
+  // the wait does not belong on this side of the dock read.
+  const webViewProvider = await webViewProviderService.getWebViewProvider(webViewType, false);
   if (!webViewProvider)
     throw new Error(`getWebView: Cannot find Web View Provider for webview type ${webViewType}`);
 
@@ -2847,6 +3021,12 @@ export async function openOrReloadWebView(
   window.ReactDOMClient = window.parent.ReactDOMClient;
   window.createRoot = window.parent.createRoot;
   window.WebViewErrorBoundary = window.parent.WebViewErrorBoundary;
+  window.ShortcutKeysLocalizationRoot = window.parent.ShortcutKeysLocalizationRoot;
+  // The web view's own copy of platform-bible-react finds the contexts the platform provides here
+  ${JSON.stringify(SHARED_CONTEXT_GLOBAL_KEY_NAMES)}.forEach((keyName) => {
+    const key = Symbol.for(keyName);
+    window[key] = window.parent[key];
+  });
   window.SillsdevScripture = window.parent.SillsdevScripture;
   var require = window.parent.webViewRequire;
   var getWebViewStateById = window.parent.getWebViewStateById;
@@ -2866,6 +3046,8 @@ export async function openOrReloadWebView(
   var resetContentZoomById = window.parent.resetContentZoomById;
   var reportContentZoomAreasById = window.parent.reportContentZoomAreasById;
   var reportContentZoomActiveAreaById = window.parent.reportContentZoomActiveAreaById;
+  var registerWebViewRootById = window.parent.registerWebViewRootById;
+  var isWebViewDocumentSupersededById = window.parent.isWebViewDocumentSupersededById;
   window.fetch = papi.fetch;
   window.WebSocket = papi.WebSocket;
   window.XMLHttpRequest = papi.XMLHttpRequest;
@@ -2905,14 +3087,20 @@ export async function openOrReloadWebView(
       document.addEventListener('DOMContentLoaded', setUpThemeStylesheet);
     else setUpThemeStylesheet();
   })();
-  ${getContentZoomBootstrapScript(webView.id)}
+  ${getContentZoomBootstrapScript(webView.id, getContentZoomDeclaration(webView.webViewType)?.defaultArea)}
   `;
 
-  /** Nonce used to allow scripts and styles to run */
+  /**
+   * Nonce used to allow scripts and styles to run. Also identifies this document to
+   * `web-view-document.registry.ts`, so a reload whose content changes must get a new nonce.
+   */
   // TODO: Generating nonces every time causes webviews to rerender every time `getWebView` is used
   // on an existing webview such as when the extension host is restarted. Should we save webview
   // nonces so the `content` can be the same and not have to rerender?
   // Or this could solve the problem as well https://github.com/paranext/paranext-core/issues/282
+  // Reusing a nonce is only safe when the content is unchanged: the document registry and the
+  // reload-remount consumers (see adr-one-shot-launch-parameters) depend on a new one whenever
+  // content changes.
   const srcNonce = newNonce();
 
   // Deprecated 28 April 2026 - token names for backwards-compatible hsl(var(--TOKEN)) transform.
@@ -2958,6 +3146,35 @@ export async function openOrReloadWebView(
           legacyTokenNames,
         );
 
+      // The bootstrap unmounts this document's React root when the document unloads. React comes
+      // from the parent window, so the root would otherwise outlive this document: a reload only
+      // swaps the iframe's `srcdoc`, and a root left mounted keeps rendering with `window` resolving
+      // to the replacement document.
+      //
+      // The bootstrap's `pagehide` handler registers a one-time `unload` listener rather than
+      // unmounting itself. The handler is registered before any web view effect runs, and
+      // unmounting runs every effect cleanup, so an unmount during `pagehide` would remove a
+      // listener the web view registered in an effect before the browser reached it, losing a last
+      // save made there. `unload` follows every `pagehide` listener and still precedes the
+      // replacement document. Being added during `pagehide`, the listener also follows any `unload`
+      // listener the web view added earlier, so those still see its React tree.
+      //
+      // The unmount is then a microtask, not a timer: on a navigation it runs as soon as the
+      // `unload` listener returns, before the replacement document exists. When the renderer's React
+      // removes the iframe, both events fire inside that commit, where an inline unmount would warn,
+      // so `web-view.component.tsx` unmounts the root as well: its deferred unmount on close, or its
+      // iframe load handler when a tab move re-inserts the iframe and a new document loads.
+      // Correctness does not depend on whether the queued microtask still runs in that case, because
+      // a second `root.unmount()` is a no-op.
+      //
+      // The component can only unmount a root it knows about, and a document replaced before it ever
+      // loads is never the iframe's document at a load. So the bootstrap hands each root to
+      // `registerWebViewRootById` as soon as it creates it, together with its document and a
+      // `hasUnloaded` flag that an `unload` listener added at that point sets, even if the first
+      // render throws. The component warns when it has to unmount a replaced root whose document
+      // loaded but whose flag is still false; a document replaced before it loaded may never see
+      // `unload`, so that case unmounts silently.
+      //
       // Add the component as a script
       // WARNING: DO NOT add anything between the closing of the script tag and the insertion of
       // reactWebView.contents. Doing so would mess up debugging web views
@@ -2981,6 +3198,24 @@ export async function openOrReloadWebView(
               function initializeReact() {
                 const container = document.getElementById('root');
                 const root = createRoot(container);
+                const unmountRoot = root.unmount.bind(root);
+                // Reported to the renderer so the web view component can unmount this root even if
+                // this document goes away before its unload-time unmount runs
+                const registeredRoot = { unmountRoot, document, hasUnloaded: false };
+                try {
+                  registerWebViewRootById?.('${webView.id}', registeredRoot);
+                } catch (e) {
+                  console.log('Error registering WebView React root', e);
+                }
+                // Added here, ahead of the first render, so a render that throws still leaves the
+                // flag to be set when the document unloads
+                window.addEventListener(
+                  'unload',
+                  () => {
+                    registeredRoot.hasUnloaded = true;
+                  },
+                  { once: true },
+                );
 
                 function renderRoot(savedDefinition) {
                   // Set up WebViewProps to pass into the WebView component
@@ -3001,7 +3236,9 @@ export async function openOrReloadWebView(
                   // Every React web view mounts here, with nothing above it, so an uncaught render
                   // throw would tear down this iframe's whole root and leave an empty pane. The
                   // boundary is the only thing between that throw and a blank web view, which is
-                  // why it wraps here rather than in any one extension's component.
+                  // why it wraps here rather than in any one extension's component. The shortcut
+                  // keys strings wrap here for the same reason: every shortcut keycap in every web
+                  // view gets its tooltip without the web view asking for it.
                   root.render(
                     React.createElement(
                       WebViewErrorBoundary,
@@ -3010,35 +3247,57 @@ export async function openOrReloadWebView(
                         webViewType: savedWebViewDefinition.webViewType,
                         webViewTitle: savedWebViewDefinition.title,
                       },
-                      React.createElement(globalThis.webViewComponent, webViewProps),
+                      React.createElement(
+                        ShortcutKeysLocalizationRoot,
+                        null,
+                        React.createElement(globalThis.webViewComponent, webViewProps),
+                      ),
                     ),
                   );
                 }
 
+                // A reload emits its update before the iframe navigates away from this document;
+                // once replaced, this document ignores definition updates
                 const unsubscribeUpdateWebView = window.papi.webViews.onDidUpdateWebView(
                   ({ webView }) => {
-                    if (webView.id === '${webView.id}')
+                    if (
+                      webView.id === '${webView.id}' &&
+                      !isWebViewDocumentSupersededById?.('${webView.id}', '${srcNonce}')
+                    )
                       renderRoot(webView);
                   },
                 );
 
-                const unsubscriber = () => {
+                const handlePageHide = () => {
                   try {
                     unsubscribeUpdateWebView();
-                    window.removeEventListener('pagehide', unsubscriber);
+                    window.removeEventListener('pagehide', handlePageHide);
                   } catch (e) {
                     console.log('Error unsubscribing from WebView updates', e);
                   }
+                  // On unload, then queued: see the bootstrap comment in web-view.service-shard.ts
+                  window.addEventListener(
+                    'unload',
+                    () =>
+                      queueMicrotask(() => {
+                        try {
+                          root.unmount();
+                        } catch (e) {
+                          console.log('Error unmounting WebView React root', e);
+                        }
+                      }),
+                    { once: true },
+                  );
                 };
 
                 renderRoot();
 
                 // Store cleanup functions globally so they can be called from parent window
                 globalThis.webViewCleanup = {
-                  unmountRoot: root.unmount.bind(root),
+                  unmountRoot,
                 };
 
-                window.addEventListener('pagehide', unsubscriber);
+                window.addEventListener('pagehide', handlePageHide);
               }
 
               if (document.readyState === 'loading')
@@ -3144,10 +3403,11 @@ export async function openOrReloadWebView(
   // not a URL iframe
   if (contentType !== WEB_VIEW_CONTENT_TYPE.URL) {
     const themeStylesheet = `<style nonce="${srcNonce}" id="${THEME_STYLE_ELEMENT_ID}" data-theme-id="${theme.id}">${getStylesheetForTheme(theme)}</style>`;
-    // A view that runs no scripts cannot run the zoom bootstrap, so it can never report the areas it
-    // marks and the platform scales its whole iframe at the default instead; baking the area rules
-    // as well would scale a marked element a second time, and CSS `zoom` compounds across the iframe
-    // boundary. Skipping the read with them also spares such a view a settings round trip.
+    // A view that runs no scripts cannot run the zoom bootstrap, so it never reports the areas it
+    // marks, and every web view type core declares zoomable runs scripts: such a view is not
+    // zoomable (`isContentZoomable`) and renders at 100 %. Baking the area rules would scale its
+    // marked elements anyway, to a level it offers no way to change or reset. Skipping the read with
+    // them also spares such a view a settings round trip.
     let contentZoomStyles = '';
     if (allowScripts) {
       const initialContentZoom = await getInitialContentZoomForWebView(webView);
@@ -3291,6 +3551,10 @@ export async function openOrReloadWebView(
     deleteFullWebViewStateById(webView.id);
     throw e;
   }
+  // Recorded after the add succeeds and before the update event below, which the document this
+  // replaces still receives
+  recordDockedWebViewDocument(webView.id, srcNonce);
+
   // See `trackSimpleEditorReplaceTab`'s doc: keeps the last-opened-project cache's id tracking
   // current the instant a `replace-tab` placement lands, regardless of webview type — the function
   // itself no-ops unless `layout.targetTabId` is already a tracked Simple editor id. Below the add
@@ -3413,17 +3677,53 @@ export const openWebView = async (
 };
 
 /**
+ * The Home open on its way into this window's dock, so a second request for Home joins it instead
+ * of docking another. `generation` is the {@link layoutLoadGeneration} the open began under: a
+ * layout load replaces the dock, so an open from before one is not on its way into the dock that is
+ * there now.
+ */
+let homeDockingInFlight:
+  | { promise: Promise<WebViewId | undefined>; generation: number }
+  | undefined;
+
+/**
  * Put Home in this window's dock, deciding nothing with the main process. A dock with no tab in it
  * gives the user no way to open anything, so this is what fills one whenever closing the window is
  * not the answer.
+ *
+ * One Home at a time: every path that docks Home (a refill after a close, main's answer to a
+ * report, a fallback layout) comes through here, and each is reached from changes that can follow
+ * one another before the first Home has landed. A request made while one is on its way waits for it
+ * instead. If that open docked nothing — it failed, or a layout load replaced the dock while it was
+ * being created — the waiting request opens Home itself, since the dock it asked about is still
+ * empty. The failure itself is the first request's to report.
  */
 async function dockHomeInThisWindow(): Promise<void> {
+  for (;;) {
+    const inFlight = homeDockingInFlight;
+    if (!inFlight || inFlight.generation !== layoutLoadGeneration) break;
+    // One waiter at a time, each deciding from what the previous open left behind
+    // eslint-disable-next-line no-await-in-loop
+    const dockedId = await inFlight.promise.catch(() => undefined);
+    if (dockedId !== undefined) return;
+    // A settled open is no longer on its way, whoever clears it first, so this loop never waits on
+    // the same one twice
+    if (homeDockingInFlight === inFlight) homeDockingInFlight = undefined;
+  }
+
+  const flight = {
+    generation: layoutLoadGeneration,
+    promise: openWebView('platformGetResources.home', { type: 'tab' }),
+  };
+  homeDockingInFlight = flight;
   try {
-    await openWebView('platformGetResources.home', { type: 'tab' });
+    await flight.promise;
   } catch (e) {
     throw new Error(`web-view.service-shard error: Opening Home web view failed! ${e}`, {
       cause: e,
     });
+  } finally {
+    if (homeDockingInFlight === flight) homeDockingInFlight = undefined;
   }
 }
 
@@ -3509,6 +3809,16 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
     logger.warn(
       `An empty dock went unanswered after ${REPORT_DOCK_EMPTIED_ATTEMPTS} attempts; docking Home here rather than leaving the window blank`,
     );
+  // Home or anything else may have landed while the report was out — a refill that was already on
+  // its way is the usual case — and an answer that arrives after it describes a dock that is no
+  // longer empty. A float that arrived over the empty docked area started its own refill as it
+  // opened (see `shouldHandleEmptyDockedArea`), so skipping here leaves nothing unfilled.
+  if (didContentArriveSinceEmptyReport) {
+    logger.debug(
+      `Window ${globalThis.windowId} has content in its dock since it reported being empty; not docking Home`,
+    );
+    return;
+  }
   try {
     await dockHomeInThisWindow();
   } catch (e) {
@@ -3519,7 +3829,9 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
 }
 
 /**
- * Act on this window's dock having just lost its last docked tab.
+ * Act on this window's docked area being empty after a layout change. Any change that leaves it
+ * with no tab reaches here — a close, a float, a drop onto a float, a move to another window; see
+ * `shouldHandleEmptyDockedArea`.
  *
  * Only a window with no tab left ANYWHERE is empty, and that is what gets reported (see
  * {@link reportDockEmptied}) — the main process then decides whether it closes or docks Home. A tab
@@ -3532,7 +3844,7 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
  *
  * @param layout The layout the dock is changing to
  */
-export async function handleDockEmptiedByRemoval(layout: LayoutInfo): Promise<void> {
+export async function handleDockedAreaEmptied(layout: LayoutInfo): Promise<void> {
   // A fallback dock is deliberately NOT the user's layout (see isRunningOnFallbackLayout), so its
   // emptiness says nothing about what the user has — the same guard the born-empty report applies.
   // Reporting would let main close this window and rewrite the persisted structure without it,
@@ -3716,42 +4028,45 @@ export const initialize = () => {
     // WARNING: calling these requires us to generate a call stack, so all of these things should
     // be used as sparingly as possible since they are now less performant than usual
 
-    // Monkey-patch document.createElement so new script tags cannot be added by anything but our
-    // code (since we load renderer files in chunks)
-    const createElementOriginal = document.createElement.bind(document);
-    // If we name this function, we will need to change the regex testing the stack traces, and we
-    // may also have trouble with minifying production code. Leaving this function unnamed keeps
-    // things simpler
-    // eslint-disable-next-line func-names
-    document.createElement = function (...args: Parameters<Document['createElement']>) {
-      const [tagNameCaps] = args;
-
-      const tagName = tagNameCaps.toLowerCase();
-      if (FORBIDDEN_HTML_TAGS.includes(tagName) || RESTRICTED_HTML_TAGS.includes(tagName)) {
-        const stackTrace = Error().stack ?? '';
+    // Guard createElement and createElementNS so restricted tags (such as script tags) cannot be
+    // created by anything but our code (since we load renderer files in chunks) and the Usersnap
+    // widget. The guard also locks `window.Error` and `Error.prepareStackTrace`.
+    // `onRejected` runs in a realm a web view shares, so it uses these captured values rather than
+    // looking up `isPackaged` or `String.prototype.includes` when a call is rejected; otherwise a
+    // web view could change which error is thrown.
+    const isPackagedAtInstall = globalThis.isPackaged;
+    const stringIncludes = String.prototype.includes;
+    const reflectApply = Reflect.apply;
+    installCreateElementGuard({
+      realm: window,
+      restrictedTagNames: [...FORBIDDEN_HTML_TAGS, ...RESTRICTED_HTML_TAGS],
+      onAllowed: (tagName, stackText) => {
+        logger.debug(
+          `Allowed ${tagName} on renderer document. If this isn't recognized, this is a very serious security violation.\nStack: ${stackText}`,
+        );
+      },
+      onRejected: (tagName, stackText) => {
+        const message = `Rejected creating new ${tagName} tag on renderer document! Not allowed.\nStack: ${stackText}`;
+        // LogError puts an error in the console and throws an error. We don't want to scare
+        // anyone with the script and iframe tags evil adds to test this feature, so let's not
+        // log an error in development. But no exceptions when packaged
         if (
-          getRendererScriptRegex().test(stackTrace) ||
-          getRendererUsersnapRegex().test(stackTrace)
-        ) {
-          logger.debug(
-            `Allowed ${tagName} on renderer document. If this isn't recognized, this is a very serious security violation.\nStack: ${stackTrace}`,
-          );
-        } else {
-          const message = `Rejected creating new ${tagName} tag on renderer document! Not allowed.\nStack: ${stackTrace}`;
-          // LogError puts an error in the console and throws an error. We don't want to scare
-          // anyone with the script and iframe tags evil adds to test this feature, so let's not
-          // log an error in development. But no exceptions when packaged
-          if (globalThis.isPackaged || !stackTrace.includes('at evil.web-view.html'))
-            throw new LogError(message);
-          throw new Error(message);
-        }
-      }
-      return createElementOriginal(...args);
-    };
+          isPackagedAtInstall ||
+          !reflectApply(stringIncludes, stackText, ['at evil.web-view.html'])
+        )
+          throw new LogError(message);
+        throw new Error(message);
+      },
+    });
+
+    // Web views can reach this window's native WebSocket through `window.top` or through the
+    // `constructor` of a socket they were handed, so route both through the PAPI-port check
+    replaceTopWindowWebSocket(window);
 
     // #endregion
 
     onDidCloseWebView(({ webView: { id, webViewType } }) => {
+      forgetWebViewDocuments(id);
       if (!deleteWebViewNonce(id))
         logger.warn(
           `Tried to delete webViewNonce for web view with id ${id} (type ${webViewType}), but a nonce was not found. May not be an issue, but worth investigating`,
@@ -3779,6 +4094,7 @@ const papiWebViewService: WebViewServiceType = {
   getWebView: openWebView,
   openWebView,
   reloadWebView,
+  closeWebView,
   getSavedWebViewDefinition: getOpenWebViewDefinition,
   getOpenWebViewDefinition,
   getAllOpenWebViewDefinitions,
@@ -3858,6 +4174,26 @@ async function captureAndCloseWebView(
   return captured;
 }
 
+/** See {@link WebViewServiceType.closeWebView} */
+async function closeWebView(webViewId: WebViewId): Promise<boolean> {
+  if (typeof webViewId !== 'string' || !webViewId)
+    throw new Error(
+      `closeWebView needs a web view id; got ${typeof webViewId}. This method is reachable from any process, so it checks rather than trusts.`,
+    );
+  // Before reading the dock, for the reason `captureAndCloseWebView` gives: a load still running
+  // could otherwise put back the web view this closes.
+  await waitForLayoutLoadToSettle();
+  const dockLayout = await getDockLayout();
+  const webViewDefinition = dockLayout.getWebViewDefinition(webViewId);
+  if (!webViewDefinition) return false;
+  if (webViewDefinition.isClosable === false)
+    throw new Error(
+      `Cannot close web view ${webViewId}: its tab is one the user cannot close (isClosable: false).`,
+    );
+  dockLayout.removeTabFromDock(webViewId);
+  return true;
+}
+
 /**
  * Drop the state an adopt seeded, unless this window is showing the view it was seeded for.
  *
@@ -3884,10 +4220,56 @@ async function deleteSeededStateUnlessDocked(webViewId: WebViewId): Promise<void
   deleteFullWebViewStateById(webViewId);
 }
 
+/**
+ * How many paints {@link placeAdoptedTab} waits for rc-dock to show the adopted tab. Each wait is
+ * bounded by {@link PAINT_WAIT_TIMEOUT_MS}, so a window that is not painting still finishes.
+ */
+const PLACE_ADOPTED_TAB_PAINT_WAITS = 5;
+
+/**
+ * Move a tab an adopt just docked to the spot a cross-window drop chose for it: beside a neighbor
+ * tab, or into a new tab group on one side. A move that cannot be made leaves the tab in the tab
+ * group it opened into, which is still in the window the user dropped it on; a placement is never
+ * worth failing an adopt that already succeeded.
+ *
+ * @returns Whether the tab was moved to the placement; `false` when the dock is not ready, the
+ *   placement cannot be applied, or applying it throws
+ */
+async function placeAdoptedTab(
+  webViewId: WebViewId,
+  placement: TabDropPlacement,
+): Promise<boolean> {
+  const dock = getCrossWindowDock();
+  if (!dock) {
+    logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
+    return false;
+  }
+  // rc-dock answers `find` from the layout it last set until React renders the dock, and from React
+  // state after that, so the tab the open just docked is normally found at once. A render that has
+  // not taken this change yet (React rendering a more urgent update first) leaves the tab out until
+  // React gets to it, and React schedules that render on its own clock rather than at the next
+  // paint, so one paint is not a guarantee
+  for (
+    let paintWait = 0;
+    paintWait < PLACE_ADOPTED_TAB_PAINT_WAITS && !isTab(dock.find(webViewId));
+    paintWait += 1
+  )
+    // Sequential waits: each gives React another chance to render the dock
+    // eslint-disable-next-line no-await-in-loop
+    await withTimeout(waitForNextPaint, PAINT_WAIT_TIMEOUT_MS);
+  try {
+    return placeTabInDock(dock, webViewId, placement);
+  } catch (e) {
+    logger.warn(`Could not place dropped web view ${webViewId}: ${getErrorMessage(e)}`);
+    return false;
+  }
+}
+
 /** See {@link WebViewServiceShard.adoptWebView} */
 async function adoptWebView(
   savedWebViewDefinition: SavedWebViewDefinition,
   activateWithoutDocumentFocus: boolean | undefined = undefined,
+  placement: TabDropPlacement | undefined = undefined,
 ): Promise<WebViewId | undefined> {
   // Ahead of the seeding below, and of anything that reads the bundle: this method is reachable
   // from any process, so an unvalidated bundle would let an arbitrary caller write a state blob
@@ -3915,6 +4297,13 @@ async function adoptWebView(
   // Ahead of everything, including the state seeding below: a move that lands in a window on its
   // way out loses the web view outright, since its source tab closed before this window was asked
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
+  // A malformed placement is not worth failing the move over: the web view opens where a move from
+  // the tab menu puts it
+  const checkedPlacement = isTabDropPlacement(placement) ? placement : undefined;
+  if (placement !== undefined && !checkedPlacement)
+    logger.warn(
+      `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
+    );
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be
@@ -3945,13 +4334,28 @@ async function adoptWebView(
   const wasStateSeeded = !!stateToSeed;
   if (stateToSeed) setFullWebViewStateById(savedWebViewDefinition.id, stateToSeed);
   try {
+    // A dropped tab opens straight into the tab group it was dropped on, which is already right for
+    // an append and is where it stays if moving it further fails. `parentTabGroupId` falls back to
+    // the default placement, with a warning, when that tab group has gone.
     const adoptedId = await openOrReloadWebView(
       savedWebViewDefinition,
-      { type: 'tab' },
+      checkedPlacement
+        ? { type: 'tab', parentTabGroupId: checkedPlacement.tabGroupId }
+        : { type: 'tab' },
       getWebViewOptionsDefaults({}),
       false,
       activateWithoutDocumentFocus,
     );
+    if (
+      adoptedId &&
+      checkedPlacement &&
+      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo) &&
+      !(await placeAdoptedTab(adoptedId, checkedPlacement))
+    )
+      // Info, not a warning: the adopt itself succeeded, and the reason was already logged
+      logger.info(
+        `Adopted web view ${adoptedId} stays in the tab group it opened into: its drop placement could not be applied`,
+      );
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)
@@ -4034,6 +4438,9 @@ const webViewServiceShard: WebViewServiceShard = {
   adoptWebView,
   adjustContentZoom,
   resetContentZoom,
+  tabDragOver,
+  tabDragLeave,
+  resolveTabDrop,
 };
 
 /**
@@ -4064,6 +4471,10 @@ export async function startWebViewServiceShard(): Promise<void> {
   await initialize();
   if (globalThis.windowId === undefined)
     throw new Error('Cannot start WebViewService: windowId is not set');
+
+  // Before the shard is reachable: `resolveTabDrop` answers from what this records, and it lasts
+  // for the life of the window, like the shard itself
+  startRecordingPointerArrival();
 
   // Register this window's shard under a window-scoped name (e.g.
   // "WebViewService-f81d4fae-7dec-11d0-a765-00a0c91e6bf6") so multiple renderers can coexist. The

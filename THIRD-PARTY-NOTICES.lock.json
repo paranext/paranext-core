@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "c6ca059d3a16d61c0bbe40e3f22063299477e8ca41b4ba25513ccf60b1590d0d",
+  "documentSha256": "96c8515e2f29d7f01869c3811680d71f577a236e771b45d2d6d65318d828743b",
   "packages": [
     {
       "ecosystem": "npm",
@@ -154,24 +154,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "@lexical/offset",
-      "version": "0.43.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "@lexical/plain-text",
-      "version": "0.43.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
-    },
-    {
-      "ecosystem": "npm",
       "name": "@lexical/react",
       "version": "0.43.0",
       "spdxId": "MIT",
@@ -226,12 +208,12 @@
     },
     {
       "ecosystem": "npm",
-      "name": "@lexical/yjs",
-      "version": "0.43.0",
-      "spdxId": "MIT",
-      "confidence": 100,
+      "name": "@posthog/core",
+      "version": "1.55.2",
+      "spdxId": "(Apache-2.0 AND MIT)",
+      "confidence": 0,
       "matchedFile": "LICENSE",
-      "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+      "textSha256": "d3fb92ac01f0bef4078f89aac9f20f76da3383ad45becf6204abdf5495f43f8f"
     },
     {
       "ecosystem": "npm",
@@ -737,15 +719,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "@remix-run/router",
-      "version": "1.23.3",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE.md",
-      "textSha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49"
-    },
-    {
-      "ecosystem": "npm",
       "name": "@sillsdev/scripture",
       "version": "2.1.0",
       "spdxId": "MIT",
@@ -836,15 +809,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "anymatch",
-      "version": "3.1.2",
-      "spdxId": "ISC",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "5a3b0007c4203f10fe11b3fe8747253eb994f135e10b73e1f88ada941af09c6e"
-    },
-    {
-      "ecosystem": "npm",
       "name": "aria-hidden",
       "version": "1.2.4",
       "spdxId": "MIT",
@@ -863,30 +827,12 @@
     },
     {
       "ecosystem": "npm",
-      "name": "binary-extensions",
-      "version": "2.2.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "license",
-      "textSha256": "85fe65eefab89e2a683232b96e6f689279821a0bd3b351e9ab6a6ebd19dea567"
-    },
-    {
-      "ecosystem": "npm",
       "name": "bowser",
       "version": "2.14.1",
       "spdxId": "MIT",
       "confidence": 0,
       "matchedFile": "LICENSE",
       "textSha256": "dfde54fedc270c2a305d9a9f993d93f706d34624455a2fd2d2a05ca34d8ae8c3"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "braces",
-      "version": "3.0.3",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "35bdd8a44339719441900fb50fbefc5e2dca1ca662cbaed7a687de842c8b70f2"
     },
     {
       "ecosystem": "npm",
@@ -909,11 +855,11 @@
     {
       "ecosystem": "npm",
       "name": "chokidar",
-      "version": "3.6.0",
+      "version": "4.0.3",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE",
-      "textSha256": "db9ba183d4cbfbaf6c27db2effddbb84b46340c33ed32a066bc0b144a3ea1298"
+      "textSha256": "bdfd5e0edb6089e6586c8f15e6a86fab83ffbeeda3b3b7b33734ccb8c5906965"
     },
     {
       "ecosystem": "npm",
@@ -1026,7 +972,7 @@
     {
       "ecosystem": "npm",
       "name": "dompurify",
-      "version": "3.4.12",
+      "version": "3.5.1",
       "spdxId": "Apache-2.0",
       "confidence": 100,
       "matchedFile": "LICENSE",
@@ -1080,7 +1026,7 @@
     {
       "ecosystem": "npm",
       "name": "electron-log",
-      "version": "5.4.1",
+      "version": "5.4.4",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE",
@@ -1116,27 +1062,11 @@
     {
       "ecosystem": "npm",
       "name": "fast-uri",
-      "version": "3.1.4",
+      "version": "3.1.9",
       "spdxId": "BSD-3-Clause",
       "confidence": 0,
       "matchedFile": "LICENSE",
       "textSha256": "b010b0dfdfdb23d7396e03b82cd4621fc9bb8f95d6b0aea70b9c24e12074c786"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "fill-range",
-      "version": "7.1.1",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "35bdd8a44339719441900fb50fbefc5e2dca1ca662cbaed7a687de842c8b70f2"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "fsevents",
-      "version": "2.3.3",
-      "spdxId": "MIT",
-      "confidence": 0
     },
     {
       "ecosystem": "npm",
@@ -1146,15 +1076,6 @@
       "confidence": 100,
       "matchedFile": "LICENSE",
       "textSha256": "acf3b087b348d2f2e731b9d4131af185aad694c1204ce14a46909483fd42da05"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "glob-parent",
-      "version": "5.1.2",
-      "spdxId": "ISC",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "2c46f1325bd3822a33c1e2c1e49c18d13127ac00f9c8b3b79196c7a126f73cd9"
     },
     {
       "ecosystem": "npm",
@@ -1198,42 +1119,6 @@
       "confidence": 100,
       "matchedFile": "LICENSE",
       "textSha256": "5ffe28e7ade7d8f10d85d5337a73fd793dac5c462fb9a28fbf8c5046c7fbca3b"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "is-binary-path",
-      "version": "2.1.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "license",
-      "textSha256": "85fe65eefab89e2a683232b96e6f689279821a0bd3b351e9ab6a6ebd19dea567"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "is-extglob",
-      "version": "2.1.1",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "73b5283588baa142c5baaef5f56d3e8fdea7a30b214e8c5737e87640f882453a"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "is-glob",
-      "version": "4.0.3",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "4cd903859549d4b20b571041f96dfae1136ed079c476126268f9d7cc1b611150"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "is-number",
-      "version": "7.0.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "35bdd8a44339719441900fb50fbefc5e2dca1ca662cbaed7a687de842c8b70f2"
     },
     {
       "ecosystem": "npm",
@@ -1304,15 +1189,6 @@
       "confidence": 100,
       "matchedFile": "LICENSE",
       "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "lib0",
-      "version": "0.2.117",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "5446db1e43fe52faf3faab7e9959fe3762ac11bdc61c0945934c498affd52d73"
     },
     {
       "ecosystem": "npm",
@@ -1415,15 +1291,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "normalize-path",
-      "version": "3.0.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "e70ff771504ba41f2be55de812a017ff46433d7a250c862e38fc419159e44500"
-    },
-    {
-      "ecosystem": "npm",
       "name": "pako",
       "version": "1.0.11",
       "spdxId": "(MIT AND Zlib)",
@@ -1433,12 +1300,12 @@
     },
     {
       "ecosystem": "npm",
-      "name": "picomatch",
-      "version": "2.3.2",
-      "spdxId": "MIT",
-      "confidence": 100,
+      "name": "posthog-node",
+      "version": "5.51.1",
+      "spdxId": "(Apache-2.0 AND MIT)",
+      "confidence": 0,
       "matchedFile": "LICENSE",
-      "textSha256": "d0cd141b0c322fded5dfad1d4645bb2fedfc05b7321fe1009469638190d59ef9"
+      "textSha256": "a4a2a1ca3b22fe608ea29144452418e4a91f11ca44666a8a91cb72ec0a70f6ee"
     },
     {
       "ecosystem": "npm",
@@ -1654,24 +1521,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "react-router",
-      "version": "6.30.4",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE.md",
-      "textSha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "react-router-dom",
-      "version": "6.30.4",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE.md",
-      "textSha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49"
-    },
-    {
-      "ecosystem": "npm",
       "name": "react-style-singleton",
       "version": "2.2.3",
       "spdxId": "MIT",
@@ -1691,7 +1540,7 @@
     {
       "ecosystem": "npm",
       "name": "readdirp",
-      "version": "3.6.0",
+      "version": "4.1.2",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE",
@@ -1834,15 +1683,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "to-regex-range",
-      "version": "5.0.1",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "e7d1fee7347ffddccc5fd03327ffdb50f8c112be0d5016d62388a92c4ae6e7a9"
-    },
-    {
-      "ecosystem": "npm",
       "name": "tslib",
       "version": "2.8.1",
       "spdxId": "0BSD",
@@ -1934,7 +1774,7 @@
     {
       "ecosystem": "npm",
       "name": "ws",
-      "version": "8.21.1",
+      "version": "8.23.0",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE",
@@ -1948,15 +1788,6 @@
       "confidence": 100,
       "matchedFile": "LICENSE",
       "textSha256": "086f9d1a26edc3cf3a0573f0ad5a4b1e02b7b9d78d58ae5d92827bc1f647557c"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "yjs",
-      "version": "13.6.30",
-      "spdxId": "MIT",
-      "confidence": 0,
-      "matchedFile": "LICENSE",
-      "textSha256": "341baa53605ed85d6f95782322854cca56c655ebc7fd4712649b8e7afc6020ff"
     },
     {
       "ecosystem": "nuget",
@@ -1996,21 +1827,21 @@
     {
       "ecosystem": "nuget",
       "name": "Markdig.Signed",
-      "version": "0.37.0",
+      "version": "1.4.0",
       "spdxId": "BSD-2-Clause",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack.Annotations",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2018,13 +1849,6 @@
       "ecosystem": "nuget",
       "name": "Microsoft.Bcl.AsyncInterfaces",
       "version": "5.0.0",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "Microsoft.Bcl.Cryptography",
-      "version": "9.0.9",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2080,7 +1904,7 @@
     {
       "ecosystem": "nuget",
       "name": "Microsoft.Extensions.DependencyModel",
-      "version": "9.0.9",
+      "version": "10.0.9",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2206,28 +2030,28 @@
     {
       "ecosystem": "nuget",
       "name": "SIL.Core",
-      "version": "16.1.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.DblBundle",
-      "version": "16.0.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.Scripture",
-      "version": "16.1.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.WritingSystems",
-      "version": "16.1.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2345,13 +2169,6 @@
     },
     {
       "ecosystem": "nuget",
-      "name": "System.Formats.Asn1",
-      "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
       "name": "System.IO.FileSystem.AccessControl",
       "version": "5.0.0",
       "spdxId": "MIT",
@@ -2360,13 +2177,6 @@
     {
       "ecosystem": "nuget",
       "name": "System.IO.Packaging",
-      "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "System.IO.Pipelines",
       "version": "9.0.9",
       "spdxId": "MIT",
       "confidence": 0
@@ -2401,13 +2211,6 @@
     },
     {
       "ecosystem": "nuget",
-      "name": "System.Reflection.DispatchProxy",
-      "version": "4.7.1",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
       "name": "System.Runtime.Caching",
       "version": "9.0.9",
       "spdxId": "MIT",
@@ -2415,22 +2218,8 @@
     },
     {
       "ecosystem": "nuget",
-      "name": "System.Runtime.CompilerServices.Unsafe",
-      "version": "6.0.0",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "System.Security.AccessControl",
-      "version": "5.0.0",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Pkcs",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2444,7 +2233,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Xml",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2452,13 +2241,6 @@
       "ecosystem": "nuget",
       "name": "System.Security.Permissions",
       "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "System.Security.Principal.Windows",
-      "version": "5.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2520,34 +2302,6 @@
     },
     {
       "ecosystem": "nuget",
-      "name": "System.Text.Encoding.CodePages",
-      "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "System.Text.Encodings.Web",
-      "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "System.Text.Json",
-      "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
-      "name": "System.Threading.AccessControl",
-      "version": "9.0.9",
-      "spdxId": "MIT",
-      "confidence": 0
-    },
-    {
-      "ecosystem": "nuget",
       "name": "System.Web.Services.Description",
       "version": "4.10.3",
       "spdxId": "MIT",
@@ -2570,7 +2324,7 @@
     {
       "ecosystem": "nuget",
       "name": "icu.net",
-      "version": "3.0.1",
+      "version": "4.0.0",
       "spdxId": "MIT",
       "confidence": 0
     }

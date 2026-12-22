@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Paranext.DataProvider;
 using Paranext.DataProvider.Checklists;
 using Paranext.DataProvider.Checklists.Markers;
 using Paranext.DataProvider.NetworkObjects;
@@ -572,6 +573,73 @@ internal class ChecklistNetworkObjectTests : PapiTestBase
         );
     }
 
+    [Test]
+    public async Task BuildChecklistData_StudyBibleAdditionsProject_ReturnsProjectOpenBlockedError()
+    {
+        var scrText = RegisterDummyProjectWithPoetry(@"\id EXO \c 20 \p \v 1 one.");
+        MakeStudyBibleAdditions(scrText);
+
+        var (code, message) = await BuildChecklistErrorAsync(scrText.Guid.ToString(), []);
+
+        Assert.That(code, Is.EqualTo(ChecklistErrorCodes.ProjectOpenBlocked));
+        Assert.That(message, Does.EndWith(ProjectOpenBlockedException.Sentinel));
+    }
+
+    [Test]
+    public async Task BuildChecklistData_StudyBibleAdditionsComparativeText_ReturnsProjectOpenBlockedError()
+    {
+        var scrText = RegisterDummyProjectWithPoetry(@"\id EXO \c 20 \p \v 1 one.");
+        var comparative = RegisterDummyProjectWithPoetry(@"\id EXO \c 20 \p \v 1 uno.");
+        MakeStudyBibleAdditions(comparative);
+
+        var (code, message) = await BuildChecklistErrorAsync(
+            scrText.Guid.ToString(),
+            [comparative.Guid.ToString()]
+        );
+
+        Assert.That(code, Is.EqualTo(ChecklistErrorCodes.ProjectOpenBlocked));
+        Assert.That(message, Does.EndWith(ProjectOpenBlockedException.Sentinel));
+    }
+
+    /// <summary>
+    /// Runs <c>buildChecklistData</c> through the registered handler and returns the error
+    /// branch's code and message, or fails when the success branch comes back.
+    /// </summary>
+    private async Task<(string? Code, string? Message)> BuildChecklistErrorAsync(
+        string projectId,
+        List<string> comparativeTextIds
+    )
+    {
+        var networkObject = new ChecklistNetworkObject(Client);
+        await networkObject.InitializeAsync();
+        var request = new ChecklistRequest(
+            ProjectId: projectId,
+            ComparativeTextIds: comparativeTextIds,
+            MarkerSettings: new MarkerSettings(EquivalentMarkers: "", MarkerFilter: ""),
+            VerseRange: null,
+            HideMatches: false,
+            ShowVerseText: false
+        );
+
+        var result = await InvokeRegisteredHandlerAsync<object>(
+            $"{ObjectPrefix}.buildChecklistData",
+            request,
+            CancellationToken.None
+        );
+
+        return result switch
+        {
+            ChecklistResultError error => (error.Code, error.Message),
+            JsonElement json => (
+                json.GetProperty("code").GetString(),
+                json.GetProperty("message").GetString()
+            ),
+            _ => throw new AssertionException(
+                $"expected a ChecklistResultError; got {result?.GetType().Name ?? "null"}"
+            ),
+        };
+    }
+
     // =====================================================================
     // Group C — Double-Registration Guard
     //
@@ -586,7 +654,7 @@ internal class ChecklistNetworkObjectTests : PapiTestBase
     [Description(
         "Calling InitializeAsync twice on the same ChecklistNetworkObject "
             + "instance must throw — matches the base NetworkObject.RegisterNetworkObjectAsync "
-            + "single-registration guard (NetworkObject.cs:29-30)."
+            + "single-registration guard."
     )]
     public async Task InitializeAsync_CalledTwice_Throws()
     {
@@ -594,16 +662,13 @@ internal class ChecklistNetworkObjectTests : PapiTestBase
         var networkObject = new ChecklistNetworkObject(Client);
         await networkObject.InitializeAsync();
 
-        // Act + Assert — pin to the exact exception type thrown by the
-        // base NetworkObject.RegisterNetworkObjectAsync guard
-        // (NetworkObject.cs:29-30), rather than a loose "any throw that is
-        // not NotImplementedException" probe. A stricter assertion makes a
-        // future base-class change (e.g. a custom DoubleRegistrationException)
-        // surface here loudly instead of silently passing.
+        // Act + Assert — pin the exact exception type and message of the base
+        // NetworkObject.RegisterNetworkObjectAsync guard, so a different failure
+        // fails this test instead of passing it.
         Assert.That(
             async () => await networkObject.InitializeAsync(),
             Throws
-                .InstanceOf<Exception>()
+                .TypeOf<InvalidOperationException>()
                 .With.Message.Contains(NetworkObjectName)
                 .And.Message.Contains("already been registered"),
             "second InitializeAsync must throw the base NetworkObject "

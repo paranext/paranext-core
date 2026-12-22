@@ -4,16 +4,20 @@ import { render } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { FloatLayout, TabInfo, TAB_TYPE_WEBVIEW } from '@shared/models/docking-framework.model';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE, WebViewDefinition } from '@shared/models/web-view.model';
+import { BELOW_TOOLBAR_STRIP_HEIGHT_CSS_VARIABLE } from '@renderer/components/toolbar-height.util';
 import {
+  DOCK_FLOAT_OFFSET,
   getFloatPosition,
   getGroups,
   getTabGroup,
   getDockLayoutOuterInset,
   HEADLESS_GROUP,
+  stepOffTakenFloatSpots,
   TAB_GROUP,
   TAB_GROUP_RESOURCES,
 } from './platform-dock-layout-positioning.util';
 import { createDockContext, createPanel } from './__tests__/rc-dock.test-utils';
+import { PowerTabNavList } from './power-tab-nav-list.component';
 
 /** Minimal WebView {@link TabInfo} fixture for `getTabGroup` tests. */
 function makeWebViewTabInfo(webViewType: string, isClosable?: boolean): TabInfo {
@@ -38,7 +42,8 @@ describe('Dock Layout Component', () => {
   describe('getGroups()', () => {
     // `floatable`/`tabLocked`/`disableDock` below pin what this app's groups actually set; see
     // `resolveTabBarDropZoneSource`'s TSDoc (tab-bar-drop-zone.util.ts) for why its own gates don't
-    // replicate rc-dock's `disableDock` branch — no group registered here ever sets it.
+    // replicate rc-dock's `disableDock` branch — only Simple mode's groups set it, and the zone
+    // renders only in Power mode.
     it('power mode: returns TAB_GROUP with panelExtra and without tabLocked', () => {
       const groups = getGroups(true);
       expect(typeof groups[TAB_GROUP].panelExtra).toBe('function');
@@ -49,14 +54,14 @@ describe('Dock Layout Component', () => {
       expect(groups[TAB_GROUP].disableDock).toBeUndefined();
     });
 
-    it('simple mode: returns TAB_GROUP with tabLocked and without panelExtra', () => {
+    it('simple mode: returns TAB_GROUP with tabLocked and disableDock and without panelExtra', () => {
       const groups = getGroups(false);
       expect(groups[TAB_GROUP].tabLocked).toBe(true);
       expect(groups[TAB_GROUP].panelExtra).toBeUndefined();
       expect(groups[TAB_GROUP].maximizable).toBe(false);
       expect(groups[TAB_GROUP].floatable).toBe(false);
       expect(groups[TAB_GROUP].animated).toBe(false);
-      expect(groups[TAB_GROUP].disableDock).toBeUndefined();
+      expect(groups[TAB_GROUP].disableDock).toBe(true);
     });
 
     it('simple mode: registers HEADLESS_GROUP and TAB_GROUP_RESOURCES with locked config', () => {
@@ -66,11 +71,21 @@ describe('Dock Layout Component', () => {
         expect(groups[groupKey].panelExtra).toBeUndefined();
         expect(groups[groupKey].maximizable).toBe(false);
         expect(groups[groupKey].floatable).toBe(false);
-        expect(groups[groupKey].disableDock).toBeUndefined();
+        expect(groups[groupKey].disableDock).toBe(true);
       });
     });
 
-    it('power mode: panelExtra renders both the new-tab button and the tab-bar drop zone, in that order', () => {
+    it('power mode: the tab group draws its tabs with the never-scrolling tab list', () => {
+      expect(getGroups(true)[TAB_GROUP].tabNavList).toBe(PowerTabNavList);
+    });
+
+    it("simple mode: no group replaces rc-dock's tab list", () => {
+      const groups = Object.values(getGroups(false));
+      expect(groups.length).toBeGreaterThan(0);
+      groups.forEach((group) => expect(group.tabNavList).toBeUndefined());
+    });
+
+    it('power mode: panelExtra renders the new-tab button, then the tab-bar drop zone, and no visible center join zone outside a drag', () => {
       const { panelExtra } = getGroups(true)[TAB_GROUP];
       if (!panelExtra) throw new Error('Expected power mode TAB_GROUP to define panelExtra');
 
@@ -79,6 +94,9 @@ describe('Dock Layout Component', () => {
       const dropZone = container.querySelector('.platform-tab-bar-drop-zone');
       if (!newTabButton || !dropZone)
         throw new Error('Expected both the "+" button and the drop zone to render');
+      // `TabGroupJoinDropZone` is part of panelExtra too, but mounts (into the tab group, not the
+      // tab bar) only during a drag; see tab-group-join-drop-zone.component.test.tsx.
+      expect(container.children).toHaveLength(2);
 
       // Outside a drag both keep their default flex order, so this DOM order is what actually
       // positions "+" before the drop zone at rest (only the drag-time CSS rule in
@@ -95,9 +113,11 @@ describe('Dock Layout Component', () => {
       [
         'platformScriptureEditor.bibleTexts',
         'platformScriptureEditor.commentaries',
+        'platformLexicalTools.dictionary',
         'legacyCommentManager.commentListPanel',
         'platformScriptureEditor.scriptureTextGrid',
         'platformScripture.find',
+        'platformScripture.checksSidePanel',
       ].forEach((webViewType) => {
         expect(getTabGroup(makeWebViewTabInfo(webViewType, false))).toBe(TAB_GROUP_RESOURCES);
       });
@@ -154,7 +174,7 @@ describe('Dock Layout Component', () => {
     it('power mode: keeps the original 8px inset on every side (except top)', () => {
       expect(getDockLayoutOuterInset(true)).toEqual({
         position: 'absolute',
-        top: 48,
+        top: 'calc(48px + var(--below-toolbar-strip-height, 0px))',
         bottom: 8,
         left: 8,
         right: 8,
@@ -164,7 +184,7 @@ describe('Dock Layout Component', () => {
     it('simple mode: removes the inset except for the top toolbar clearance', () => {
       expect(getDockLayoutOuterInset(false)).toEqual({
         position: 'absolute',
-        top: 56,
+        top: 'calc(56px + var(--below-toolbar-strip-height, 0px))',
         bottom: 0,
         left: 0,
         right: 0,
@@ -172,11 +192,92 @@ describe('Dock Layout Component', () => {
     });
 
     it('returns a 56px top inset in simple mode (matches the taller tw:h-14 toolbar)', () => {
-      expect(getDockLayoutOuterInset(false).top).toBe(56);
+      expect(getDockLayoutOuterInset(false).top).toMatch(/^calc\(56px \+ /);
     });
 
     it('keeps a 48px top inset in power mode (matches tw:h-12)', () => {
-      expect(getDockLayoutOuterInset(true).top).toBe(48);
+      expect(getDockLayoutOuterInset(true).top).toMatch(/^calc\(48px \+ /);
+    });
+
+    // The extension-host-stopped strip sits in flow below the toolbar and publishes its height in
+    // this variable, so the dock moves down instead of being covered by it.
+    it('adds the height of the strip below the toolbar to the top inset, in both modes', () => {
+      [true, false].forEach((isPowerMode) =>
+        expect(getDockLayoutOuterInset(isPowerMode).top).toContain(
+          `var(${BELOW_TOOLBAR_STRIP_HEIGHT_CSS_VARIABLE}, 0px)`,
+        ),
+      );
+    });
+  });
+
+  describe('stepOffTakenFloatSpots()', () => {
+    const layoutSize = { width: 1000, height: 1000 };
+    const position: FloatPosition = { left: 100, top: 100, width: 200, height: 100 };
+    const step = DOCK_FLOAT_OFFSET;
+
+    it('leaves the position alone when no spot is taken', () => {
+      expect(stepOffTakenFloatSpots(position, [], layoutSize)).toEqual(position);
+    });
+
+    it('steps once when a spot is exactly there', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 100, top: 100 }], layoutSize)).toEqual({
+        ...position,
+        left: 100 + step,
+        top: 100 + step,
+      });
+    });
+
+    it('steps once when a spot is a few pixels up and to the left', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 95, top: 95 }], layoutSize)).toEqual({
+        ...position,
+        left: 100 + step,
+        top: 100 + step,
+      });
+    });
+
+    it('leaves the position alone when the spot is exactly one cascade step away', () => {
+      expect(
+        stepOffTakenFloatSpots(position, [{ left: 100 + step, top: 100 + step }], layoutSize),
+      ).toEqual(position);
+    });
+
+    it('leaves the position alone when a spot is near on one axis only', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 105, top: 400 }], layoutSize)).toEqual(
+        position,
+      );
+      expect(stepOffTakenFloatSpots(position, [{ left: 400, top: 105 }], layoutSize)).toEqual(
+        position,
+      );
+    });
+
+    it('steps twice when one spot blocks two consecutive steps', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 120, top: 120 }], layoutSize)).toEqual({
+        ...position,
+        left: 100 + 2 * step,
+        top: 100 + 2 * step,
+      });
+    });
+
+    it('starts over at the first offset where a step would leave the docked area', () => {
+      // 780 + 200 + step >= 1000 on the left axis, so the next step starts over at the offset
+      const edge: FloatPosition = { left: 780, top: 100, width: 200, height: 100 };
+      expect(stepOffTakenFloatSpots(edge, [{ left: 780, top: 100 }], layoutSize)).toEqual({
+        ...edge,
+        left: step,
+        top: 100 + step,
+      });
+    });
+
+    it('gives up on a taken spot when the cascade starts over onto spots already visited', () => {
+      // In a 300 x 300 docked area a 200 x 200 float cascades through 28, 56 and 84, then starts
+      // over at 28; with all three taken there is no free spot to find
+      const smallArea = { width: 300, height: 300 };
+      const start: FloatPosition = { left: 28, top: 28, width: 200, height: 200 };
+      const takenSpots = [28, 56, 84].map((offset) => ({ left: offset, top: offset }));
+
+      const result = stepOffTakenFloatSpots(start, takenSpots, smallArea);
+
+      expect(takenSpots).toContainEqual({ left: result.left, top: result.top });
     });
   });
 
@@ -188,8 +289,8 @@ describe('Dock Layout Component', () => {
       let nextPosition = getFloatPosition(layout, floatPosition, { width: 100, height: 100 });
 
       expect(nextPosition).toEqual({
-        left: 28,
-        top: 28,
+        left: DOCK_FLOAT_OFFSET,
+        top: DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
@@ -197,8 +298,8 @@ describe('Dock Layout Component', () => {
       nextPosition = getFloatPosition(layout, nextPosition, { width: 100, height: 100 });
 
       expect(nextPosition).toEqual({
-        left: 2 * 28,
-        top: 2 * 28,
+        left: 2 * DOCK_FLOAT_OFFSET,
+        top: 2 * DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
@@ -206,13 +307,18 @@ describe('Dock Layout Component', () => {
 
     it('should overflow right of layout', () => {
       const layout: FloatLayout = { type: 'float', floatSize: { width: 20, height: 10 } };
-      const floatPosition: FloatPosition = { left: 2 * 28, top: 2 * 28, width: 0, height: 0 };
-      // right = 2*28 + 20 + 28 = 104
-      // bottom = 2*28 + 10 + 28 = 94
+      const floatPosition: FloatPosition = {
+        left: 2 * DOCK_FLOAT_OFFSET,
+        top: 2 * DOCK_FLOAT_OFFSET,
+        width: 0,
+        height: 0,
+      };
+      // right = 2 * offset + 20 + offset = 104
+      // bottom = 2 * offset + 10 + offset = 94
 
       expect(getFloatPosition(layout, floatPosition, { width: 100, height: 100 })).toEqual({
-        left: 28,
-        top: 3 * 28,
+        left: DOCK_FLOAT_OFFSET,
+        top: 3 * DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
@@ -220,13 +326,18 @@ describe('Dock Layout Component', () => {
 
     it('should overflow bottom of layout', () => {
       const layout: FloatLayout = { type: 'float', floatSize: { width: 20, height: 10 } };
-      const floatPosition: FloatPosition = { left: 2 * 28, top: 2 * 28, width: 0, height: 0 };
-      // right = 2*28 + 20 + 28 = 104
-      // bottom = 2*28 + 10 + 28 = 94
+      const floatPosition: FloatPosition = {
+        left: 2 * DOCK_FLOAT_OFFSET,
+        top: 2 * DOCK_FLOAT_OFFSET,
+        width: 0,
+        height: 0,
+      };
+      // right = 2 * offset + 20 + offset = 104
+      // bottom = 2 * offset + 10 + offset = 94
 
       expect(getFloatPosition(layout, floatPosition, { width: 120, height: 90 })).toEqual({
-        left: 3 * 28,
-        top: 28,
+        left: 3 * DOCK_FLOAT_OFFSET,
+        top: DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });

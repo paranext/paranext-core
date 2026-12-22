@@ -67,9 +67,6 @@ export const TOOLBAR_STRING_KEYS = Object.freeze([
   '%enhancedResources_toolbar_menu_copyrightInfo%',
   '%enhancedResources_toolbar_menu_find%',
   '%enhancedResources_toolbar_menu_close%',
-  '%enhancedResources_toolbar_menu_zoomIn%',
-  '%enhancedResources_toolbar_menu_zoomOut%',
-  '%enhancedResources_toolbar_menu_zoomReset%',
   // The toolbar mounts a `BookChapterControl`, which localizes its own strings from the bag it is
   // handed. Batching its keys in here is what keeps this toolbar's picker in the user's language;
   // without them every quick-nav tooltip and back-button label falls back to English while the rest
@@ -83,6 +80,18 @@ type ToolbarLocalizedStrings = {
 };
 
 export type ResearchTab = 'dictionary' | 'encyclopedia' | 'media' | 'maps';
+
+/**
+ * The string key naming each research tab: the tab bar's captions, and the name the view gives the
+ * entries zoom area after the tab on screen, so the zoom indicator reads `Dictionary · 120 %`.
+ */
+export const RESEARCH_TAB_LABEL_KEYS: Readonly<Record<ResearchTab, ToolbarLocalizedStringKey>> =
+  Object.freeze({
+    dictionary: '%enhancedResources_toolbar_tab_dictionary%',
+    encyclopedia: '%enhancedResources_toolbar_tab_encyclopedia%',
+    media: '%enhancedResources_toolbar_tab_media%',
+    maps: '%enhancedResources_toolbar_tab_maps%',
+  });
 export type MarbleScope = 'current-verse' | 'current-section' | 'current-chapter' | 'current-sense';
 export type HighlightMode = 'none' | 'all-research-terms';
 export type ScriptDisplayMode = 'script' | 'transliteration' | 'both';
@@ -112,9 +121,6 @@ export type ViewMenuHandlers = {
   onShowCopyrightInfo?: () => void;
   onFindInResource?: () => void;
   onCloseWindow?: () => void;
-  onZoomIn?: () => void;
-  onZoomOut?: () => void;
-  onZoomReset?: () => void;
 };
 
 /* ------------------------------------------------------------------------------------------------
@@ -190,9 +196,9 @@ const DEFAULT_VIEW_MENU: ViewMenuState = {
  * Top row: TabToolbar
  *
  * Hosts the hamburger view-menu (DropdownMenu with the FN-016 menu items: Show footnotes, Show
- * translations, Hebrew/Greek display modes, Copyright info, Find, Close, Zoom in/out/reset), the
- * BCV reference button (placeholder for phase-3-ui BookChapterControl wiring — FN-015), the "all
- * research terms" highlight toggle, the info/guide icon, and the ScrollGroupSelector.
+ * translations, Hebrew/Greek display modes, Copyright info, Find, Close), the BCV reference button
+ * (placeholder for phase-3-ui BookChapterControl wiring — FN-015), the "all research terms"
+ * highlight toggle, the info/guide icon, and the ScrollGroupSelector.
  *
  * The actual `BookChapterControl` is wired in phase-3-ui because it requires
  * `useWebViewScrollGroupScrRef`. We expose `currentReferenceLabel` plus an `onReferenceClick` slot
@@ -259,9 +265,6 @@ export function EnhancedResourceTopToolbar({
   );
   const findLabel = String(getLocalizedString('%enhancedResources_toolbar_menu_find%'));
   const closeLabel = String(getLocalizedString('%enhancedResources_toolbar_menu_close%'));
-  const zoomInLabel = String(getLocalizedString('%enhancedResources_toolbar_menu_zoomIn%'));
-  const zoomOutLabel = String(getLocalizedString('%enhancedResources_toolbar_menu_zoomOut%'));
-  const zoomResetLabel = String(getLocalizedString('%enhancedResources_toolbar_menu_zoomReset%'));
 
   const {
     onToggleShowFootnotes = () => {},
@@ -271,9 +274,6 @@ export function EnhancedResourceTopToolbar({
     onShowCopyrightInfo = () => {},
     onFindInResource = () => {},
     onCloseWindow = () => {},
-    onZoomIn = () => {},
-    onZoomOut = () => {},
-    onZoomReset = () => {},
   } = viewMenuHandlers;
 
   const handleHebrewModeChange = (value: string) => {
@@ -334,10 +334,6 @@ export function EnhancedResourceTopToolbar({
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onShowCopyrightInfo}>{copyrightInfoLabel}</DropdownMenuItem>
         <DropdownMenuItem onSelect={onFindInResource}>{findLabel}</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onZoomIn}>{zoomInLabel}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={onZoomOut}>{zoomOutLabel}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={onZoomReset}>{zoomResetLabel}</DropdownMenuItem>
         {/* FN-020(b): Close is intentionally the LAST entry per Sebastian's round-2 feedback. */}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onCloseWindow}>{closeLabel}</DropdownMenuItem>
@@ -534,10 +530,10 @@ export function EnhancedResourceTabBar({
   const scopeSenseLabel = String(
     getLocalizedString('%enhancedResources_toolbar_scope_currentSense%'),
   );
-  const tabDictLabel = String(getLocalizedString('%enhancedResources_toolbar_tab_dictionary%'));
-  const tabEncycLabel = String(getLocalizedString('%enhancedResources_toolbar_tab_encyclopedia%'));
-  const tabMediaLabel = String(getLocalizedString('%enhancedResources_toolbar_tab_media%'));
-  const tabMapsLabel = String(getLocalizedString('%enhancedResources_toolbar_tab_maps%'));
+  const tabDictLabel = String(getLocalizedString(RESEARCH_TAB_LABEL_KEYS.dictionary));
+  const tabEncycLabel = String(getLocalizedString(RESEARCH_TAB_LABEL_KEYS.encyclopedia));
+  const tabMediaLabel = String(getLocalizedString(RESEARCH_TAB_LABEL_KEYS.media));
+  const tabMapsLabel = String(getLocalizedString(RESEARCH_TAB_LABEL_KEYS.maps));
 
   const handleTabChange = (value: string) => {
     if (
@@ -562,26 +558,23 @@ export function EnhancedResourceTabBar({
   };
 
   const filterActive = searchValue.length > 0;
-  // FN-024: Sebastian's round-2 feedback ask was for an always-visible filter input with
-  // min-width: 80px so the toolbar shrinks based on real available space rather than hiding
-  // the input until clicked. We render the filter box at all times; the X button only shows when
-  // there's something to clear so the empty input visually matches an idle search bar. The tint
-  // (green when there are matches, orange when no matches) only fires when a filter is active so
-  // the empty state stays visually neutral. The two tint colors are sourced from
-  // `--er-filter-input-match-bg` / `--er-filter-input-no-match-bg` declared in `_er-tokens.scss`;
-  // those are fixed light pastels in both light and dark mode, so we pair them with
-  // `tw:dark:text-black` to keep the typed filter text legible (mirrors the chip + marble-overlay
-  // pattern in `marble-guide.component.tsx` and `scripture-pane.component.tsx`).
+  // The filter input is always visible, with an 80px minimum width, so the toolbar shrinks to the
+  // space actually available instead of hiding the input until clicked. The X button only shows
+  // when there is something to clear, so the empty input looks like an idle search bar. The tint
+  // (green when there are matches, orange when there are none) only shows while a filter is
+  // active, so the empty state stays neutral. The tints are `--er-filter-input-match-bg` and
+  // `--er-filter-input-no-match-bg` from `_er-tokens.scss`: fixed light pastels in light and dark
+  // themes, so the typed text is pinned to `--er-on-pastel-foreground` to stay legible (as are the
+  // chips in `marble-guide.component.tsx` and the marble overlays in
+  // `scripture-pane.component.tsx`).
   let filterTintClass = 'tw:bg-background';
   if (filterActive) {
     filterTintClass = hasMatches
       ? 'tw:bg-[var(--er-filter-input-match-bg)]'
       : 'tw:bg-[var(--er-filter-input-no-match-bg)]';
   }
-  // Dark-mode legibility on the pastel tint. The actual `.er-filter-input-on-pastel { color:
-  // black }` rule lives in `_er-tokens.scss` alongside the bg tokens themselves; here we just
-  // toggle the class. Applied to both the typed-text Input AND the X clear Button so the icon
-  // stroke (which uses `currentColor`) matches the foreground color of the typed text.
+  // `er-filter-input-on-pastel` (in `_er-tokens.scss`) sets the text color. It goes on the Input
+  // and the X clear Button so the icon stroke (`currentColor`) matches the typed text.
   const filterInputTextClass = filterActive ? 'er-filter-input-on-pastel' : '';
 
   return (

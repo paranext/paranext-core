@@ -4,6 +4,7 @@
  */
 
 import type { PlatformError } from 'platform-bible-utils';
+import type { OverlayContextMenuItem } from '@renderer/components/overlays/overlay-context-menu.component';
 import { OverlayEntry, OverlayResolveType, PopoverContent } from './overlay.service-model';
 
 /**
@@ -107,6 +108,16 @@ export function getOverlayById(id: string): OverlayEntry | undefined {
 }
 
 /**
+ * Determine whether at least one active overlay has the given type
+ *
+ * @param type The overlay type to check for (e.g. 'modalDialog')
+ * @returns True if an overlay of that type is currently active; false otherwise
+ */
+export function hasOverlayOfType(type: OverlayEntry['type']): boolean {
+  return Array.from(overlays.values()).some((entry) => entry.type === type);
+}
+
+/**
  * Get the most recently created overlay matching `predicate` — the topmost of the overlays it
  * accepts, since a newer overlay always renders over an older one.
  *
@@ -147,6 +158,22 @@ export function updateOverlayContent(id: string, content: PopoverContent): boole
   const entry = overlays.get(id);
   if (!entry || entry.type !== 'popover') return false;
   overlays.set(id, { ...entry, content });
+  notifyListeners();
+  return true;
+}
+
+/**
+ * Replaces the items of an open context menu and notifies subscribers.
+ *
+ * @param id The overlay id to update
+ * @param items The new menu items
+ * @returns True if the overlay was found and is a context menu, false otherwise
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export function updateContextMenuItems(id: string, items: OverlayContextMenuItem[]): boolean {
+  const entry = overlays.get(id);
+  if (!entry || entry.type !== 'contextMenu') return false;
+  overlays.set(id, { ...entry, items });
   notifyListeners();
   return true;
 }

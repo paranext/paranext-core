@@ -63,6 +63,9 @@ async function send(notification: PlatformNotification): Promise<string | number
   } catch (e) {
     notificationString = `<error stringifying notification: ${e}>`;
   }
+  // `e2e-tests/fixtures/toast-recorder.ts` reads each notification's id from this line in the
+  // renderer's console, to dismiss every toast between steps: keep its wording up to the JSON and a
+  // level the console shows. `notification.service-shard.test.ts` pins the form.
   logger.info(`Notification service shard received notification: ${notificationString}`);
 
   const { notificationId } = notification;
@@ -168,8 +171,12 @@ async function send(notification: PlatformNotification): Promise<string | number
     // Per-toast placement override; undefined leaves the Toaster's default placement in effect.
     position,
     dismissible: effectiveDismissible,
-    // Fires when the USER dismisses the toast (swipe/drag past Sonner's threshold, or a close button
-    // if one is ever enabled). Also forgets the notification so its map entries don't leak.
+    // A notification that never times out would otherwise stay until the user swipes it away, which
+    // a keyboard cannot do. The close button fires `onDismiss` like a swipe. A caller who made the
+    // notification non-dismissible gets none, since it must stay until answered.
+    closeButton: duration === Infinity && effectiveDismissible !== false,
+    // Fires when the USER dismisses the toast (swipe/drag past Sonner's threshold, or the close
+    // button of a notification with no time limit). Also forgets the notification so its map entries don't leak.
     onDismiss: runRemovalCommand(dismissClickCommand, 'dismiss'),
     // Fires when the toast auto-closes because `duration` elapsed. Runs the same dismiss command as a
     // user dismissal (a timeout counts as an implicit dismissal, so a must-answer toast can't vanish

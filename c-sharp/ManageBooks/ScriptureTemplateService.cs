@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Paratext.Data;
@@ -105,7 +106,9 @@ public static partial class ScriptureTemplateService
 
         // PT9 ScriptureTemplate.cs:53-54 — build the BookRef for this book.
         VerseRef bookRef = new VerseRef(scrText.Settings.Versification);
-        bookRef.Parse(string.Format("{0} 1:0", Canon.BookNumberToId(bookNum)));
+        bookRef.Parse(
+            string.Format(CultureInfo.InvariantCulture, "{0} 1:0", Canon.BookNumberToId(bookNum))
+        );
 
         // PT9 lines 56-64 (FileUtils.CreateFolder + scrText.Creatable) are
         // deferred to the orchestrator layer (CAP-004). DummyScrText has
@@ -178,6 +181,7 @@ public static partial class ScriptureTemplateService
     {
         StringBuilder strBldr = new StringBuilder();
         strBldr.AppendFormat(
+            CultureInfo.InvariantCulture,
             "\\id {0} - {1}\r\n",
             bookRef.ToString().Substring(0, 3),
             scrText.Settings.FullName
@@ -189,16 +193,16 @@ public static partial class ScriptureTemplateService
         string longName = bookNames.GetLongName(bookRef.BookNum);
 
         if (!string.IsNullOrEmpty(shortName))
-            strBldr.AppendFormat("\\h {0}", shortName);
+            strBldr.AppendFormat(CultureInfo.InvariantCulture, "\\h {0}", shortName);
 
         if (!string.IsNullOrEmpty(abbreviation))
-            strBldr.AppendFormat("\\toc3 {0}\r\n", abbreviation);
+            strBldr.AppendFormat(CultureInfo.InvariantCulture, "\\toc3 {0}\r\n", abbreviation);
 
         if (!string.IsNullOrEmpty(shortName))
-            strBldr.AppendFormat("\\toc2 {0}\r\n", shortName);
+            strBldr.AppendFormat(CultureInfo.InvariantCulture, "\\toc2 {0}\r\n", shortName);
 
         if (!string.IsNullOrEmpty(longName))
-            strBldr.AppendFormat("\\toc1 {0}\r\n", longName);
+            strBldr.AppendFormat(CultureInfo.InvariantCulture, "\\toc1 {0}\r\n", longName);
         return strBldr.ToString();
     }
 

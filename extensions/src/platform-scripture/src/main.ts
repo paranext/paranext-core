@@ -36,6 +36,10 @@ import {
   ManageBooksWebViewOptions,
   ManageBooksWebViewProvider,
 } from './manage-books.web-view-provider';
+import {
+  openChecksSidePanelWebView,
+  updateChecksSidePanelProject,
+} from './open-checks-side-panel.utils';
 import { SCRIPTURE_EXTENDER_PROJECT_INTERFACES } from './project-data-provider/platform-scripture-extender-pdpe.model';
 import {
   SCRIPTURE_EXTENDER_PDPF_ID,
@@ -50,6 +54,7 @@ import {
   recentlyOpenedProjectsService,
   RECENTLY_OPENED_PROJECTS_STORAGE_KEY,
 } from './recently-opened-projects.service';
+import { refuseIfProjectUnsupported } from './project-open-blocked.util';
 import { resourceReferenceListValidator } from './resource-reference-list.utils';
 
 const characterInventoryWebViewType = 'platformScripture.characterInventory';
@@ -91,12 +96,7 @@ const repeatableWordsValidator: ProjectSettingValidator<
   'platformScripture.repeatableWords' | 'platformScripture.nonRepeatableWords'
 > = async (newValue) => typeof newValue === 'string';
 
-// A marker can be any string value
-const markersValidator: ProjectSettingValidator<
-  'platformScripture.validMarkers' | 'platformScripture.invalidMarkers'
-> = async (newValue) => typeof newValue === 'string';
-
-// A marker can be any string value
+// A punctuation mark can be any string value
 const punctuationValidator: ProjectSettingValidator<
   'platformScripture.validPunctuation' | 'platformScripture.invalidPunctuation'
 > = async (newValue) => typeof newValue === 'string';
@@ -107,6 +107,19 @@ const sharedLayoutDefaultTabValidator: ProjectSettingValidator<
 > = async (newValue) => typeof newValue === 'string';
 
 // #endregion
+
+/**
+ * Whether a tool must not open on `projectId` because the project cannot be opened, telling the
+ * user why when it must not. See {@link refuseIfProjectUnsupported}.
+ */
+function refuseToOpenToolOn(projectId: string): Promise<boolean> {
+  return refuseIfProjectUnsupported(projectId, {
+    getMetadataForProject: (id) => papi.projectLookup.getMetadataForProject(id),
+    getLocalizedStrings: (localizeKeys) => papi.localization.getLocalizedStrings({ localizeKeys }),
+    sendNotification: (notification) => papi.notifications.send(notification),
+    logWarning: (message) => logger.warn(message),
+  });
+}
 
 async function openPlatformCharactersInventory(
   webViewId: string | undefined,
@@ -143,7 +156,7 @@ async function openInventory(
     projectId = webViewDefinition?.projectId;
   }
 
-  if (!projectId) {
+  if (!projectId || (await refuseToOpenToolOn(projectId))) {
     return undefined;
   }
 
@@ -175,19 +188,14 @@ async function openChecksSidePanel(
     logger.debug('No project!');
     return undefined;
   }
+  if (await refuseToOpenToolOn(projectId)) return undefined;
 
   const options: ChecksSidePanelWebViewOptions = {
     projectId,
     editorScrollGroupId,
     editorWebViewId,
   };
-  const sidePanelWebViewId = await papi.webViews.openWebView(
-    checksSidePanelWebViewType,
-    { type: 'panel', direction: 'right', targetTabId: tabIdFromWebViewId },
-    options,
-  );
-
-  return sidePanelWebViewId;
+  return openChecksSidePanelWebView(options, tabIdFromWebViewId);
 }
 
 async function openMarkersChecklist(webViewId: string | undefined): Promise<string | undefined> {
@@ -202,6 +210,7 @@ async function openMarkersChecklist(webViewId: string | undefined): Promise<stri
     logger.debug('No project!');
     return undefined;
   }
+  if (await refuseToOpenToolOn(projectId)) return undefined;
 
   const options: ChecklistWebViewOptions = { projectId };
   return papi.webViews.openWebView(
@@ -294,6 +303,7 @@ async function openManageBooksUnserialized(
       projectId = webViewIdOrProjectId;
     }
   }
+  if (projectId && (await refuseToOpenToolOn(projectId))) return undefined;
 
   const isCreateMissingBookLaunch = intent === 'createMissingBook' && !!projectId;
 
@@ -392,11 +402,12 @@ const REUSE_EXISTING_FIND_ONLY = { existingId: '?', createNewIfNotFound: false }
 /**
  * Re-points an already-open Find web view at `projectId`, creating nothing.
  *
- * Simple mode's Column 3 panels follow the active translation project, and the editor re-points
- * them as a group whenever the project changes. Find is one of those panels but is not opened by
- * that group operation — it lives in the fixed layout from startup — so without this it would keep
- * showing the previous project's results and searching the previous project while its three
- * siblings had already moved on, in a tab that is always on screen.
+ * Simple mode's Column 3 panels follow whatever the editor shows — an editable project, a read-only
+ * project, or a published resource, except the Text Collection, which stays put for a published
+ * resource — and the editor re-points them whenever that changes. Find is one of those panels but
+ * is not opened by that group operation — it lives in the fixed layout from startup — so without
+ * this it would keep showing the previous project's results and searching the previous project
+ * while its sibling panels had already moved on.
  *
  * Deliberately does not create a Find web view when none is open: outside the fixed Simple-mode
  * layout, Find is a panel the user opens explicitly, and a project switch is not a request to open
@@ -643,19 +654,13 @@ export async function activate(context: ExecutionActivationContext) {
     );
 
   const characterInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_characterInventory_title%',
     characterInventoryWebViewType,
   );
   const repeatedWordsInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_repeatedWordsInventory_title%',
     repeatedWordsInventoryWebViewType,
   );
-  const markersInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_markersInventory_title%',
-    markersInventoryWebViewType,
-  );
+  const markersInventoryWebViewProvider = new InventoryWebViewProvider(markersInventoryWebViewType);
   const punctuationInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_punctuationInventory_title%',
     punctuationInventoryWebViewType,
   );
   const checksSidePanelWebViewProvider = new ChecksSidePanelWebViewProvider();
@@ -747,14 +752,6 @@ export async function activate(context: ExecutionActivationContext) {
       repeatedWordsInventoryWebViewType,
       repeatedWordsInventoryWebViewProvider,
     );
-  const validMarkersPromise = papi.projectSettings.registerValidator(
-    'platformScripture.validMarkers',
-    markersValidator,
-  );
-  const invalidMarkersPromise = papi.projectSettings.registerValidator(
-    'platformScripture.invalidMarkers',
-    markersValidator,
-  );
   const openMarkersInventoryPromise = papi.commands.registerCommand(
     'platformScripture.openMarkersInventory',
     openPlatformMarkersInventory,
@@ -848,6 +845,36 @@ export async function activate(context: ExecutionActivationContext) {
         result: {
           name: 'return value',
           summary: 'The ID of the opened checks side panel web view, or undefined if not opened',
+          schema: { type: ['string', 'null'] },
+        },
+      },
+    },
+  );
+  const updateChecksSidePanelProjectPromise = papi.commands.registerCommand(
+    'platformScripture.updateChecksSidePanelProject',
+    updateChecksSidePanelProject,
+    {
+      method: {
+        summary: 'Re-point an already-open checks side panel at a different project',
+        params: [
+          {
+            name: 'projectId',
+            required: true,
+            summary: 'The ID of the project the checks side panel should check from now on',
+            schema: { type: 'string' },
+          },
+          {
+            name: 'editorWebViewId',
+            required: false,
+            summary:
+              'The ID of the editor web view the checks side panel should act on; omit to keep the one it holds',
+            schema: { type: 'string' },
+          },
+        ],
+        result: {
+          name: 'return value',
+          summary:
+            'The ID of the checks side panel web view, or undefined if none was open or the re-point did not take',
           schema: { type: ['string', 'null'] },
         },
       },
@@ -1082,8 +1109,6 @@ export async function activate(context: ExecutionActivationContext) {
     await nonRepeatableWordsPromise,
     await openRepeatedWordsInventoryPromise,
     await repeatableWordsInventoryWebViewProviderPromise,
-    await validMarkersPromise,
-    await invalidMarkersPromise,
     await openMarkersInventoryPromise,
     await markersInventoryWebViewProviderPromise,
     await validPunctuationPromise,
@@ -1094,6 +1119,7 @@ export async function activate(context: ExecutionActivationContext) {
     await openPunctuationInventoryPromise,
     await punctuationInventoryWebViewProviderPromise,
     await showChecksSidePanelPromise,
+    await updateChecksSidePanelProjectPromise,
     await showChecksSidePanelWebViewProviderPromise,
     await openMarkersChecklistPromise,
     await openMarkersChecklistSettingsPromise,

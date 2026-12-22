@@ -24,7 +24,7 @@ internal static class ScopeFilterService
         if (tokens == null || tokens.Length == 0)
             return s_emptyResult;
 
-        if (!Enum.IsDefined(typeof(ScopeEnum), input.Scope))
+        if (!Enum.IsDefined(input.Scope))
         {
             throw PlatformErrorCodes.WithCode(
                 PlatformErrorCodes.InvalidArgument,
@@ -73,7 +73,7 @@ internal static class ScopeFilterService
         if (tokens == null || tokens.Length == 0)
             return Array.Empty<MarbleToken>();
 
-        if (!Enum.IsDefined(typeof(ScopeEnum), input.Scope))
+        if (!Enum.IsDefined(input.Scope))
         {
             throw PlatformErrorCodes.WithCode(
                 PlatformErrorCodes.InvalidArgument,
@@ -93,7 +93,7 @@ internal static class ScopeFilterService
     /// Single-pass collection of in-scope TextLink tokens. Tracks current chapter/verse,
     /// applies scope filtering, link-type matching, and optional text filter.
     /// </summary>
-    private static IReadOnlyList<MarbleToken> CollectScopedTokens(
+    private static List<MarbleToken> CollectScopedTokens(
         MarbleToken[] tokens,
         ScopeFilterInput input,
         SectionBoundary? sectionBoundary

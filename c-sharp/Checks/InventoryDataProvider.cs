@@ -3,9 +3,11 @@ using System.Text;
 using System.Text.Json;
 using Paranext.DataProvider.JsonUtils;
 using Paranext.DataProvider.NetworkObjects;
+using Paranext.DataProvider.NetworkObjects.Documentation;
 using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paratext.Checks;
+using Paratext.Data;
 using PtxUtils;
 
 namespace Paranext.DataProvider.Checks;
@@ -55,6 +57,7 @@ internal sealed class InventoryDataProvider(
             ("buildInventorySummary", BuildInventorySummary),
             ("discardInventorySummary", DiscardInventorySummary),
             ("getAvailableInventories", GetAvailableInventories),
+            ("getInventoryAlwaysValidItems", GetInventoryAlwaysValidItems),
             ("getInventoryItemStatus", GetInventoryItemStatus),
             ("getInventoryOptionValues", GetInventoryOptionValues),
             ("retrieveItemizedInventoryJobUpdate", RetrieveItemizedInventoryJobUpdate),
@@ -64,23 +67,58 @@ internal sealed class InventoryDataProvider(
         ];
     }
 
+    /// <summary>
+    /// Marks only <c>getInventoryAlwaysValidItems</c> experimental (<c>x-experimental: true</c>);
+    /// the rest of the inventory contract is stable. Mirrors the <c>@experimental</c> tag on
+    /// <c>InventoryAlwaysValidItems</c> in <c>platform-scripture.d.ts</c>.
+    /// </summary>
+    protected override NetworkObjectDocumentation GetNetworkObjectDocumentation() =>
+        new()
+        {
+            Methods = new Dictionary<string, OpenRpcSingleMethodDocumentation>
+            {
+                ["getInventoryAlwaysValidItems"] = ExperimentalMethodDocumentation.Create(
+                    "The items an inventory always counts as valid, whatever its lists say.",
+                    [
+                        ExperimentalMethodDocumentation.Param(
+                            "selector",
+                            "InventoryAlwaysValidItemsSelector: { projectId, inventoryId }"
+                        ),
+                    ],
+                    ExperimentalMethodDocumentation.ResultOf("array", "The items, as strings")
+                ),
+            },
+        };
+
     protected override Task StartDataProviderAsync()
     {
         // Inventory options require a real Settings.xml file to be enumerated
-        // We aren't looking for any settings values here, so we don't care about the project data
-        var anyProjectDetails = _paratextProjects.GetAllProjectDetails().FirstOrDefault();
+        // We aren't looking for any settings values here, so we don't care about the project data.
+        // Skip projects Platform.Bible can't open: their inventories are refused anyway, and for a
+        // Study Bible Additions project ChecksDataSource builds a merged Study Bible, which throws
+        // when the base project is missing and would leave no inventories for the session.
+        var anyProjectDetails = _paratextProjects
+            .GetAllProjectDetails()
+            .FirstOrDefault(details => string.IsNullOrEmpty(details.Metadata.UnsupportedReason));
         if (anyProjectDetails == null)
         {
-            Console.WriteLine("No Paratext projects found; InventoryDataProvider not started.");
+            Console.WriteLine(
+                "No Paratext projects that can be opened found; InventoryDataProvider not started."
+            );
             return Task.CompletedTask;
         }
 
         var scrText = LocalParatextProjects.GetParatextProject(anyProjectDetails.Metadata.Id);
+        // open-block: exempt — anyProjectDetails has no unsupported reason; only lists inventory options
         var dataSource = new ChecksDataSource(scrText);
         foreach (var inventoryId in InventoryFactory.GetAvailableInventoryIds())
         {
+            // Nobody asked for anything to be written to this project, so the inventories are
+            // only described here, never initialized against it where that can be avoided. The
+            // one exception is the paragraph-final punctuation inventory (see
+            // InventoryFactory.CreateInventoryToDescribe), which can leave one default in memory.
             _inventoryDetailsByInventoryId[inventoryId] = new InventoryDetails(
-                InventoryFactory.CreateInventory(inventoryId, dataSource)
+                InventoryFactory.CreateInventoryToDescribe(inventoryId, dataSource)
             );
         }
 
@@ -100,12 +138,13 @@ internal sealed class InventoryDataProvider(
 
     private List<InventoryItemStatus> GetInventoryItemStatus(InventoryItemStatusSelector selector)
     {
-        ArgumentException.ThrowIfNullOrEmpty(selector.ProjectId);
+        ScrText scrText = GetOpenableProject(selector.ProjectId);
         ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
 
-        var inventory = InventoryFactory.CreateInventory(
+        var inventory = InventoryFactory.CreateInventoryInItsOwnWriteScope(
+            selector.ProjectId,
             selector.InventoryId,
-            new ChecksDataSource(LocalParatextProjects.GetParatextProject(selector.ProjectId))
+            new ChecksDataSource(scrText)
         );
 
         var allItemsStatus = new List<InventoryItemStatus>();
@@ -134,6 +173,21 @@ internal sealed class InventoryDataProvider(
         return allItemsStatus;
     }
 
+    private List<string> GetInventoryAlwaysValidItems(InventoryAlwaysValidItemsSelector selector)
+    {
+        ScrText scrText = GetOpenableProject(selector.ProjectId);
+        ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
+
+        // The characters inventory reads its letters and word-medial punctuation from the data
+        // source when it is initialized
+        var inventory = InventoryFactory.CreateInventoryInItsOwnWriteScope(
+            selector.ProjectId,
+            selector.InventoryId,
+            new ChecksDataSource(scrText)
+        );
+        return [.. inventory.AlwaysValidItems];
+    }
+
     private bool SetInventoryItemStatus(InventoryItemStatusSelector selector, JsonElement status)
     {
         // Bracket the whole mutation in a write scope — inventory.Save() below persists
@@ -144,12 +198,12 @@ internal sealed class InventoryDataProvider(
         // mutation) and EnterWrite already rejects a null project id.
         using var _ = SendReceiveWriteLock.EnterWrite(selector.ProjectId);
 
-        ArgumentException.ThrowIfNullOrEmpty(selector.ProjectId);
+        ScrText scrText = GetOpenableProject(selector.ProjectId);
         ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
 
         var inventory = InventoryFactory.CreateInventory(
             selector.InventoryId,
-            new ChecksDataSource(LocalParatextProjects.GetParatextProject(selector.ProjectId))
+            new ChecksDataSource(scrText)
         );
 
         // No key was provided, so we were given an array of all items with their statuses
@@ -255,15 +309,15 @@ internal sealed class InventoryDataProvider(
 
     private List<InventoryOptionValue> GetInventoryOptionValues(InventoryOptionsSelector selector)
     {
-        ArgumentException.ThrowIfNullOrEmpty(selector.ProjectId);
+        ScrText scrText = GetOpenableProject(selector.ProjectId);
         ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
 
-        var inventory = InventoryFactory.CreateInventory(
+        var inventory = InventoryFactory.CreateInventoryInItsOwnWriteScope(
+            selector.ProjectId,
             selector.InventoryId,
-            new ChecksDataSource(LocalParatextProjects.GetParatextProject(selector.ProjectId))
+            new ChecksDataSource(scrText)
         );
         var inventoryOptions = inventory.InventoryOptions ?? [];
-        var scrText = LocalParatextProjects.GetParatextProject(selector.ProjectId);
         var inventoryDetails = _inventoryDetailsByInventoryId[selector.InventoryId];
         var retVal = new List<InventoryOptionValue>();
 
@@ -323,15 +377,14 @@ internal sealed class InventoryDataProvider(
         // already rejects a null project id.
         using var _ = SendReceiveWriteLock.EnterWrite(selector.ProjectId);
 
-        ArgumentException.ThrowIfNullOrEmpty(selector.ProjectId);
+        ScrText scrText = GetOpenableProject(selector.ProjectId);
         ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
 
         var inventory = InventoryFactory.CreateInventory(
             selector.InventoryId,
-            new ChecksDataSource(LocalParatextProjects.GetParatextProject(selector.ProjectId))
+            new ChecksDataSource(scrText)
         );
         var inventoryOptions = inventory.InventoryOptions ?? [];
-        var scrText = LocalParatextProjects.GetParatextProject(selector.ProjectId);
         var inventoryDetails = _inventoryDetailsByInventoryId[selector.InventoryId];
 
         if (!string.IsNullOrEmpty(selector.OptionName))
@@ -474,10 +527,22 @@ internal sealed class InventoryDataProvider(
 
     #region Private Helper methods
 
+    /// <summary>
+    /// Looks up the project a selector names, refusing one Platform.Bible can't open (see
+    /// <see cref="ScrTextExtensions.ThrowIfOpenBlocked"/>).
+    /// </summary>
+    private static ScrText GetOpenableProject(string projectId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectId);
+        var scrText = LocalParatextProjects.GetParatextProject(projectId);
+        scrText.ThrowIfOpenBlocked();
+        return scrText;
+    }
+
     private ItemizedInventoryJobStatus GetItemizedInventoryJobById(string jobId)
     {
         return (_activeItemizedInventoryJobsByJobId.TryGetValue(jobId, out var x) ? x : null)
-            ?? throw new Exception($"No active inventory job with ID {jobId} (status)");
+            ?? throw new KeyNotFoundException($"No active inventory job with ID {jobId} (status)");
     }
 
     private void RunItemizedInventoryJob(ItemizedInventoryJobStatus job)
@@ -497,7 +562,9 @@ internal sealed class InventoryDataProvider(
 
                     var summaryId = job.JobScope.SummarizedInventoryId;
                     if (!_inventoryWorkersBySummaryId.TryGetValue(summaryId, out var worker))
-                        throw new Exception($"No inventory summary found for ID {summaryId}");
+                        throw new KeyNotFoundException(
+                            $"No inventory summary found for ID {summaryId}"
+                        );
                     worker.RunItemizedInventoryJob(job);
 
                     if (job.PercentComplete < 100.0 && job.StopRequested)

@@ -58,7 +58,6 @@
 // buttons
 
 // icon button variant "ghost"
-.Button__root,
 button.toolbar-item {
   color: hsl(var(--foreground));
 
@@ -73,46 +72,11 @@ button.toolbar-item {
   }
 }
 
-// hover button, input button
-.CommentPlugin_CommentsPanel_SendButton,
-.CommentPlugin_CommentsPanel_List_DeleteButton {
-  color: hsl(var(--accent-foreground));
-}
-
-// text button variant "ghost" on popover
-.Modal__closeButton {
-  color: hsl(var(--popover-foreground));
-  background-color: hsl(var(--popover));
-}
-
-// toggle button
-.CommentPlugin_ShowCommentsButton.active {
-  background-color: hsl(var(--accent));
-}
-
 // hover and active states
 .toolbar-item:hover:not([disabled]),
-.toolbar-item:active:not([disabled]),
-.CommentPlugin_ShowCommentsButton.Button__root:hover:not([disabled]),
-.CommentPlugin_AddCommentBox_button.Button__root:hover:not([disabled]), // needs to be overwritten
-.CommentPlugin_AddCommentBox:hover:not([disabled]),                     // fills until the border
-.CommentPlugin_CommentsPanel_SendButton:hover:not([disabled]),
-.CommentPlugin_CommentsPanel_SendButton:active:not([disabled]),
-.CommentPlugin_CommentsPanel_List_DeleteButton:hover:not([disabled]),
-.CommentPlugin_CommentsPanel_List_DeleteButton:active:not([disabled]),
-.Modal__closeButton:hover:not([disabled]) {
+.toolbar-item:active:not([disabled]) {
   color: hsl(var(--accent-foreground));
   background-color: hsl(var(--accent));
-}
-
-.CommentPlugin_CommentsPanel_List_DeleteButton:hover,
-.CommentPlugin_CommentsPanel_SendButton:hover i.send,
-.CommentPlugin_CommentsPanel_DeletedComment,
-.CommentPlugin_CommentsPanel_List_Comment:hover .CommentPlugin_CommentsPanel_List_DeleteButton,
-.CommentPlugin_CommentsPanel_List_Thread_QuoteBox:hover
-  .CommentPlugin_CommentsPanel_List_DeleteButton {
-  filter: unset;
-  opacity: unset;
 }
 
 // toolbar
@@ -161,33 +125,6 @@ button.toolbar-item {
   min-width: 20px;
 }
 
-// _commenting.scss
-
-.CommentPlugin_CommentInputBox,
-.Modal__modal {
-  background-color: hsl(var(--popover));
-  color: hsl(var(--popover-foreground));
-
-  &::before {
-    background-color: hsl(var(--popover));
-    border-color: transparent transparent hsl(var(--popover)) hsl(var(--popover));
-  }
-
-  .Button__root {
-    background-color: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
-  }
-
-  .Button__root.primary {
-    background-color: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-  }
-
-  .Button__root:hover:not([disabled]) {
-    opacity: 0.8;
-  }
-}
-
 .typeahead-popover,
 .typeahead-popover li {
   background-color: hsl(var(--popover));
@@ -198,54 +135,6 @@ button.toolbar-item {
 .typeahead-popover li:hover {
   background-color: hsl(var(--accent));
   color: hsl(var(--accent-foreground));
-}
-
-.CommentPlugin_CommentInputBox_Editor,
-.CommentPlugin_CommentsPanel_Editor {
-  background-color: hsl(var(--popover));
-  color: hsl(var(--popover-foreground));
-  border-color: hsl(var(--border));
-  caret-color: hsl(var(--foreground));
-}
-
-.CommentPlugin_CommentsPanel_Heading,
-.CommentPlugin_CommentsPanel_List_Thread {
-  border-color: hsl(var(--border));
-}
-
-.CommentPlugin_ShowCommentsButton {
-  z-index: 10;
-  right: 26px;
-}
-
-// work around https://github.com/BiblioNexus-Foundation/scripture-editors/issues/127
-.CommentPlugin_AddCommentBox {
-  left: unset !important;
-  right: 0 !important;
-
-  background-color: hsl(var(--popover));
-  color: hsl(var(--popover-foreground));
-  border: 1px solid hsl(var(--border));
-}
-
-.CommentPlugin_AddCommentBox_button {
-  color: hsl(var(--popover-foreground));
-
-  &:hover {
-    background-color: hsl(var(--accent));
-    color: hsl(var(--accent-foreground));
-  }
-}
-
-.CommentPlugin_CommentsPanel {
-  background-color: hsl(var(--popover));
-  color: hsl(var(--popover-foreground));
-}
-
-.CommentPlugin_CommentsPanel_SendButton {
-  margin: 10px;
-  top: 0;
-  right: 0;
 }
 
 // inside the editor
@@ -268,34 +157,6 @@ button {
     mask-position: center;
     background-color: currentColor;
   }
-}
-
-i.add-comment {
-  // could be replaced with lucid icon message-square-text
-  mask-image: url('papi-extension://platformScriptureEditor/assets/images/icons/chat-left-text.svg');
-  background-image: none;
-}
-
-i.comments {
-  // could be replaced with lucid icon messages-square
-  mask-image: url('papi-extension://platformScriptureEditor/assets/images/icons/comments.svg');
-  background-image: none;
-}
-
-i.send {
-  // could be replaced with lucid icon send
-  mask-image: url('papi-extension://platformScriptureEditor/assets/images/icons/send.svg');
-  background-image: none;
-}
-
-.CommentPlugin_CommentsPanel_List_DeleteButton i.delete {
-  // could be replaced with lucid icon trash-2
-  mask-image: url('papi-extension://platformScriptureEditor/assets/images/icons/trash3.svg');
-  background-image: none;
-  // linting does not like a duplicate rule, therefore putting it in here.
-  // overwriting requires this exact selector (or a more specific one)
-  left: 8px;
-  top: 8px;
 }
 
 // _editor.scss

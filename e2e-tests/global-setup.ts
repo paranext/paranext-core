@@ -82,6 +82,35 @@ export function clearInheritedPidFile(pidFile: string): void {
   if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile);
 }
 
+/**
+ * The dev-server child process's platform-dependent spawn options.
+ *
+ * POSIX: `detached: true` creates a new process group so global-teardown can kill the entire tree
+ * via `process.kill(-pid)` — without it, the shell child inherits the parent's PGID and
+ * `process.kill(-pid)` throws ESRCH. Windows has no addressable process group for `detached` to
+ * create, so global-teardown reaches the tree there via `taskkill /t` instead (see
+ * `killProcessTree` in `fixtures/helpers.ts`), and `detached` is left off there: combined with
+ * `windowsHide`, Node would otherwise request DETACHED_PROCESS on Windows, and Windows silently
+ * ignores CREATE_NO_WINDOW whenever DETACHED_PROCESS is also set — the two flags would lose to each
+ * other, reopening the visible console window `windowsHide` exists to suppress. Splitting them by
+ * platform keeps both properties: a killable tree on POSIX, no console window on Windows.
+ *
+ * `windowsHide` is set on every platform regardless: a detached (and/or shell-wrapped) child gets
+ * its own console window on Windows unless told otherwise — Node's own doc for `detached`: "On
+ * Windows, ... the child process will have its own console window". Without it, every
+ * isolated-suite run opens a visible cmd window nobody asked for, on top of the app windows under
+ * test.
+ */
+export function devServerSpawnFlags(platform: NodeJS.Platform): {
+  detached: boolean;
+  windowsHide: boolean;
+} {
+  return {
+    detached: platform !== 'win32',
+    windowsHide: true,
+  };
+}
+
 /** Last few lines of a file, for putting a process's own words into the error that reports it. */
 function tailFile(filePath: string, lines = 20): string {
   try {
@@ -252,21 +281,41 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
     // never started: a developer's own `npm start`, or a server another concurrent run still needs.
     clearInheritedPidFile(path.join(rootDir, 'e2e-tests', '.dev-server.pid'));
   } else {
+    // Build the bundled extensions once, and wait for it, before the dev server starts. The dev
+    // server starts an extension builder in watch mode alongside the first app launch; when the
+    // extension sources changed since `extensions/dist` was last built, that builder rewrites files
+    // there a few seconds into the launch. The app watches `extensions/dist` in development, so it
+    // then restarts every extension and reloads every open web view, tearing down the editor in the
+    // middle of the first test of the run. Building first leaves the watcher nothing to write:
+    // webpack does not rewrite an output whose content is unchanged. That holds only while both
+    // builds write the same bytes, so this one pins the NODE_ENV that `start:renderer` gives the
+    // watcher.
+    //
+    // It runs every time rather than only when `extensions/dist` looks stale: webpack leaves an
+    // unchanged output's timestamp alone, so a timestamp check would see a stale build after every
+    // edit that changes nothing, and its persistent cache makes an up-to-date build quick.
+    //
+    // Only when this run starts the server: a reused server's own builder keeps `extensions/dist`
+    // current, and a second webpack writing the same build cache alongside it is not safe. A failed
+    // build throws, so the run stops instead of testing extensions from an earlier build.
+    console.log('Building extensions...');
+    execSync('npm run build:extensions', {
+      cwd: rootDir,
+      stdio: 'inherit',
+      env: { ...process.env, NODE_ENV: 'development' },
+    });
+
     console.log('Starting renderer dev server...');
     // Log the dev server's output instead of discarding it. When this process dies mid-run, every
     // subsequent test fails with `Window URL: chrome-error://chromewebdata/` — the renderer cannot
     // load — and with `stdio: 'ignore'` there is no record anywhere of why it went. One dead dev
     // server then costs a whole suite's runtime and leaves nothing to diagnose from.
     const devServerLog = fs.openSync(devServerLogPath, 'w');
-    const devServer = spawn('npm', ['run', 'start:renderer'], {
+    const devServer = spawn('npm run start:renderer', {
       cwd: rootDir,
       stdio: ['ignore', devServerLog, devServerLog],
       shell: true,
-      // Create a new process group so global-teardown can kill the entire tree: on POSIX via
-      // process.kill(-pid) (without this, the shell child inherits the parent's PGID and
-      // process.kill(-pid) throws ESRCH), on Windows via `taskkill /t` instead, since `detached`
-      // does not create an addressable process group there.
-      detached: true,
+      ...devServerSpawnFlags(process.platform),
       // Must clear ELECTRON_RUN_AS_NODE for the env to be clean.
       // SKIP_START_MAIN tells the webpack dev server's setupMiddlewares to skip
       // spawning start:main — Playwright launches Electron directly via electron.launch().

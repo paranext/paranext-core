@@ -1,5 +1,5 @@
 import { LocalizationData } from '@shared/services/localization.service-model';
-import { LocalizeKey } from 'platform-bible-utils';
+import { LocalizeKey, resolveLocalizedString } from 'platform-bible-utils';
 import { Direction, readDirection } from 'platform-bible-react/experimental';
 import { CSSProperties } from 'react';
 
@@ -102,21 +102,17 @@ export function buildCrashedViewButtonStateCss(buttonClass: string): string {
 export function createCrashedViewLocalizer<TKey extends LocalizeKey>(
   englishDefaults: Readonly<Record<TKey, string>>,
 ): (localizedStrings: LocalizationData, key: TKey) => string {
-  return (localizedStrings, key) => {
-    const value = localizedStrings[key];
-    // `useLocalizedStrings` seeds each key with the key itself, so an unresolved string is
-    // indistinguishable from one that resolved to its own name — treat both as unresolved
-    return value && value !== key ? value : englishDefaults[key];
-  };
+  return (localizedStrings, key) =>
+    resolveLocalizedString(localizedStrings[key], englishDefaults[key]);
 }
 
 /**
  * The layout direction to lay a crash screen out in, or `'ltr'` when it cannot be determined.
  *
- * `readDirection` reads `localStorage` unguarded, and a `localStorage` property access itself
- * throws when storage is unavailable. Every other caller in the app renders under a boundary that
- * would catch that; a crash screen is what the boundaries fall back TO, so a throw here has nothing
- * above it to catch it and unmounts the root - the blank window the screens exist to replace.
+ * `readDirection` (`dir-helper.util.ts`) already guards its own `localStorage` reads, but this
+ * wrapper's `try`/`catch` stays as belt-and-braces: a crash screen is what every other boundary in
+ * the app falls back TO, so it has nothing above it to catch a throw, and it must stay `'ltr'`-safe
+ * even if that library util's own guard ever regresses.
  *
  * @returns The persisted direction, or `'ltr'` if storage is unavailable
  */

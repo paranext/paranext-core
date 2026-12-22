@@ -1,8 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
+using Paranext.DataProvider.ParatextUtils;
 using Paranext.DataProvider.Projects.DigitalBibleLibrary;
+using Paranext.DataProvider.Projects.SendReceive;
 using Paratext.Data;
 using Paratext.Data.Archiving;
 using PtxUtils;
+using TestParanextDataProvider.Projects.SendReceive;
 
 namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
 {
@@ -33,6 +36,12 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
     {
         private const string RecomputeUpdateStatusWireName =
             "object:platformGetResources.dblResourcesProvider-data.recomputeDblResourcesUpdateStatus";
+
+        // A uid on DblResourceWhiteList, so a fetched catalog keeps it after filtering.
+        private const string WhitelistedUid = "008ee554c0859eb6";
+
+        // A uid absent from DblResourceWhiteList, so filtering drops it.
+        private const string NotWhitelistedUid = "0123456789abcdef";
 
         /// <summary>
         /// A catalog entry whose <see cref="InstallableResource.ExistingScrText"/> throws. That
@@ -113,12 +122,64 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
         /// An installed entry that reports an update available, via the name-mismatch branch of
         /// <c>IsNewerThanCurrentlyInstalled</c>.
         /// </summary>
-        private static InstallableResource OutOfDateResource(string dblEntryUid, ScrText existing) =>
+        private static InstallableResource OutOfDateResource(
+            string dblEntryUid,
+            ScrText existing
+        ) =>
             new InstalledResource(existing)
             {
                 DBLEntryUid = HexId.FromStr(dblEntryUid),
                 Name = existing.Name + "-renamed",
             };
+
+        /// <summary>
+        /// Installing a resource that is already installed and up to date is what the caller asked
+        /// for, so it is a no-op success rather than a throw. A caller whose
+        /// catalog wrongly reports the resource missing would otherwise retry forever.
+        /// </summary>
+        [Test]
+        public void IsInstallAlreadySatisfied_TrueForAnInstalledUpToDateResourceOnDisk()
+        {
+            using DummyScrText existing = new();
+
+            Assert.That(
+                DblResourcesDataProvider.IsInstallAlreadySatisfied(
+                    UpToDateResource("97196133a859179b", existing)
+                ),
+                Is.True
+            );
+        }
+
+        /// <summary>
+        /// A resource with no local project is not "already satisfied", so the install proceeds.
+        /// This is also why the caller asks twice either side of a refresh rather than comparing
+        /// two different properties: <c>Installed</c> is <c>ExistingScrText != null</c> resolved
+        /// against the live collection, so refreshing is the only thing that changes the answer.
+        /// </summary>
+        [Test]
+        public void IsInstallAlreadySatisfied_FalseWhenNoLocalProjectBacksTheResource()
+        {
+            InstallableResource notInstalled = new InstalledResource(null!)
+            {
+                DBLEntryUid = HexId.FromStr("97196133a859179b"),
+            };
+
+            Assert.That(DblResourcesDataProvider.IsInstallAlreadySatisfied(notInstalled), Is.False);
+        }
+
+        /// <summary>An update is still an install: it must not be skipped as already satisfied.</summary>
+        [Test]
+        public void IsInstallAlreadySatisfied_FalseWhenANewerVersionIsAvailable()
+        {
+            using DummyScrText existing = new();
+
+            Assert.That(
+                DblResourcesDataProvider.IsInstallAlreadySatisfied(
+                    OutOfDateResource("97196133a859179b", existing)
+                ),
+                Is.False
+            );
+        }
 
         [Test]
         public async Task RecomputeDblResourcesUpdateStatus_ReturnsEmptyBeforeCatalogIsFetched()
@@ -414,5 +475,445 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
             // the suite would stay green, because every consumer test constructs the record itself.
             Assert.That(installedProjectIds.IsComplete, Is.False);
         }
+
+        [Test]
+        public void RequireFetchedCatalog_ThrowsWhenTheDblCouldNotBeReached()
+        {
+            // What ParatextData hands back offline: no resources, and the alert it raised instead
+            // of throwing.
+            var alerts = new List<AlertEntry>
+            {
+                new(
+                    "Paratext was not able to connect to the DBL server to retrieve available resources.",
+                    "Paratext",
+                    AlertLevel.Information
+                ),
+            };
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => DblResourcesDataProvider.RequireFetchedCatalog([], false, alerts)
+            );
+
+            Assert.That(
+                exception!.Message,
+                Does.Contain("Could not retrieve the resource list from the DBL.")
+                    .And.Contain("not able to connect to the DBL server")
+            );
+        }
+
+        [Test]
+        public void RequireFetchedCatalog_ThrowsForAnEmptyCatalogEvenWithoutAnAlert()
+        {
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => DblResourcesDataProvider.RequireFetchedCatalog([], false, [])
+            );
+
+            Assert.That(
+                exception!.Message,
+                Is.EqualTo("Could not retrieve the resource list from the DBL.")
+            );
+        }
+
+        [Test]
+        public void RequireFetchedCatalog_ReportsAnInvalidRegistrationAheadOfAnEmptyCatalog()
+        {
+            // A 401 also comes back as an empty list. The TypeScript side matches this exact text
+            // (`isErrorMessageAboutRegistryAuthFailure`), so it must win over the generic failure.
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => DblResourcesDataProvider.RequireFetchedCatalog([], true, [])
+            );
+
+            Assert.That(
+                exception!.Message,
+                Is.EqualTo("User registration is not valid. Cannot retrieve resources from DBL.")
+            );
+        }
+
+        [Test]
+        public void RequireFetchedCatalog_ReturnsADeliveredCatalog()
+        {
+            List<InstallableResource> fetched = [ResourceWithUid(WhitelistedUid)];
+
+            Assert.That(
+                DblResourcesDataProvider.RequireFetchedCatalog(fetched, false, []),
+                Is.SameAs(fetched)
+            );
+        }
+
+        [Test]
+        public void RequireFetchedCatalog_RedactsPathsFromAlertText()
+        {
+            var alerts = new List<AlertEntry>
+            {
+                new(
+                    @"Failed reading C:\Users\someone\secret\file.xml",
+                    "Paratext",
+                    AlertLevel.Error
+                ),
+            };
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => DblResourcesDataProvider.RequireFetchedCatalog([], false, alerts)
+            );
+
+            // Positive control: proves the redactor actually ran over this text (and did not,
+            // say, drop the whole alert), not merely that the raw path happens to be absent.
+            Assert.That(
+                exception!.Message,
+                Does.Contain("Failed reading").And.Contain("<path>").And.Not.Contain(@"C:\Users")
+            );
+        }
+
+        /// <summary>
+        /// The state half of the contract: an offline first fetch must leave the provider in its
+        /// never-fetched state, so install status keeps answering from disk.
+        /// </summary>
+        [Test]
+        public async Task GetDblResources_AnUnreachableFirstFetchLeavesInstallStatusAnsweringFromDisk()
+        {
+            DblResourcesDataProvider provider = new(Client, ParatextProjects, () => []);
+            var installed = AddInstalledResourceProject(WhitelistedUid);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDblResources(default));
+            var installStatus = await provider.RecomputeDblResourcesInstallStatus();
+
+            Assert.That(
+                installStatus[WhitelistedUid],
+                Is.EqualTo(installed.Guid.ToString().ToUpperInvariant())
+            );
+        }
+
+        /// <summary>
+        /// A catalog the whitelist empties is rejected like an unreachable one, so the provider
+        /// stays in its never-fetched state and install status keeps answering from disk.
+        /// </summary>
+        [Test]
+        public async Task GetDblResources_ACatalogWithNoWhitelistedResourceLeavesInstallStatusAnsweringFromDisk()
+        {
+            DblResourcesDataProvider provider =
+                new(Client, ParatextProjects, () => [ResourceWithUid(NotWhitelistedUid)]);
+            var installed = AddInstalledResourceProject(WhitelistedUid);
+
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetDblResources(default)
+            );
+            var installStatus = await provider.RecomputeDblResourcesInstallStatus();
+
+            Assert.That(exception!.Message, Does.Contain("no compatible resources"));
+            Assert.That(
+                installStatus[WhitelistedUid],
+                Is.EqualTo(installed.Guid.ToString().ToUpperInvariant())
+            );
+        }
+
+        /// <summary>
+        /// A catalog loaded earlier in the session survives a later fetch that could not reach the
+        /// DBL: the 12-hour refresh after the network drops.
+        /// </summary>
+        [Test]
+        public async Task GetDblResources_AnUnreachableLaterFetchKeepsTheLoadedCatalog()
+        {
+            using DummyScrText existing = new();
+            var fetches = new Queue<List<InstallableResource>>(
+                [
+                    [UpToDateResource(WhitelistedUid, existing)],
+                    [],
+                ]
+            );
+            DblResourcesDataProvider provider = new(Client, ParatextProjects, fetches.Dequeue);
+
+            await provider.GetDblResources(default);
+            Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDblResources(default));
+            var updateStatus = await provider.RecomputeDblResourcesUpdateStatus();
+
+            Assert.That(updateStatus.Keys, Does.Contain(WhitelistedUid));
+        }
+
+        /// <summary>
+        /// End-to-end version of <c>RequireFetchedCatalog_ThrowsWhenTheDblCouldNotBeReached</c>: an
+        /// alert a fetcher raises through the real <c>Alert.Show</c> reaches the thrown exception,
+        /// not just an <see cref="AlertEntry"/> list built by hand.
+        /// </summary>
+        [Test]
+        public void GetDblResources_CapturesAnAlertRaisedDuringTheFetchIntoTheThrownException()
+        {
+            DblResourcesDataProvider provider =
+                new(
+                    Client,
+                    ParatextProjects,
+                    () =>
+                    {
+                        Alert.Show(
+                            "Paratext was not able to connect to the DBL server to retrieve available resources.",
+                            "Paratext"
+                        );
+                        return [];
+                    }
+                );
+
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetDblResources(default)
+            );
+
+            Assert.That(exception!.Message, Does.Contain("not able to connect"));
+        }
+
+        /// <summary>
+        /// A captured alert must reach the console even when the fetch never gets far enough to
+        /// build a catalog to accept or reject — the capture scope suppresses AlertCapture's own
+        /// console fallback, so nothing else will log it.
+        /// </summary>
+        [Test]
+        public void GetDblResources_LogsACapturedAlertEvenWhenTheFetcherThrows()
+        {
+            DblResourcesDataProvider provider =
+                new(
+                    Client,
+                    ParatextProjects,
+                    () =>
+                    {
+                        Alert.Show("alert raised before the fetcher failed", "Paratext");
+                        throw new InvalidOperationException("network exploded");
+                    }
+                );
+
+            using var output = new StringWriter();
+            TextWriter previousOut = Console.Out;
+            Console.SetOut(output);
+            try
+            {
+                Assert.ThrowsAsync<InvalidOperationException>(
+                    () => provider.GetDblResources(default)
+                );
+            }
+            finally
+            {
+                Console.SetOut(previousOut);
+            }
+
+            Assert.That(output.ToString(), Does.Contain("alert raised before the fetcher failed"));
+        }
+
+        /// <summary>
+        /// A captured alert from a fetch that succeeds anyway must still reach the console — the
+        /// capture scope exists to route the alert into an exception message on failure, but a
+        /// success has no exception to carry it, so logging is its only way out.
+        /// </summary>
+        [Test]
+        public void GetDblResources_LogsACapturedAlertFromASuccessfulFetch()
+        {
+            using DummyScrText existing = new();
+            DblResourcesDataProvider provider =
+                new(
+                    Client,
+                    ParatextProjects,
+                    () =>
+                    {
+                        Alert.Show("non-fatal warning during a successful fetch", "Paratext");
+                        return [UpToDateResource(WhitelistedUid, existing)];
+                    }
+                );
+
+            using var output = new StringWriter();
+            TextWriter previousOut = Console.Out;
+            Console.SetOut(output);
+            try
+            {
+                Assert.DoesNotThrowAsync(() => provider.GetDblResources(default));
+            }
+            finally
+            {
+                Console.SetOut(previousOut);
+            }
+
+            Assert.That(
+                output.ToString(),
+                Does.Contain("non-fatal warning during a successful fetch")
+            );
+        }
+
+        #region Interaction with a sync that updates the same resource
+
+        // The guard is process-wide; end any run a test left open so it cannot hold the next test.
+        [TearDown]
+        public void EndSyncRunResourceGuardRun() => SyncRunResourceGuard.ResetForTests();
+
+        private static readonly TimeSpan s_stillBlockedWindow = TimeSpan.FromMilliseconds(300);
+        private static readonly TimeSpan s_shouldFinishBound = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// A provider whose catalog holds one installed, up-to-date resource, so an install of it
+        /// succeeds without touching the DBL or the disk.
+        /// </summary>
+        private DblResourcesDataProvider ProviderWithInstalledResource(ScrText existing) =>
+            new(Client, ParatextProjects, () => [UpToDateResource(WhitelistedUid, existing)]);
+
+        private static async Task<bool> FinishesWithin(Task task, TimeSpan bound) =>
+            await Task.WhenAny(task, Task.Delay(bound)) == task;
+
+        [Test]
+        public async Task InstallDblResource_WaitsForARunningSyncThatUpdatesTheResource()
+        {
+            using DummyScrText existing = new();
+            var provider = ProviderWithInstalledResource(existing);
+            var run = SyncRunResourceGuardTestHelpers.StartRun([WhitelistedUid]);
+
+            var install = provider.InstallDblResource(WhitelistedUid);
+
+            Assert.That(
+                await FinishesWithin(install, s_stillBlockedWindow),
+                Is.False,
+                "the install must wait while the sync run holds the resource"
+            );
+
+            run.Dispose();
+
+            Assert.That(
+                await FinishesWithin(install, s_shouldFinishBound),
+                Is.True,
+                "the install must proceed once the run ends"
+            );
+            await install; // surfaces a fault, so "finished" cannot mean "failed"
+        }
+
+        [Test]
+        public async Task InstallDblResource_DoesNotWaitForARunThatUpdatesOtherResources()
+        {
+            using DummyScrText existing = new();
+            var provider = ProviderWithInstalledResource(existing);
+            using var run = SyncRunResourceGuardTestHelpers.StartRun(["6c21e835eb8ca3b2"]);
+
+            var install = provider.InstallDblResource(WhitelistedUid);
+
+            Assert.That(await FinishesWithin(install, s_shouldFinishBound), Is.True);
+            await install;
+        }
+
+        [Test]
+        public async Task InstallDblResource_AWaitingInstallDoesNotBlockOtherResourceOperations()
+        {
+            using DummyScrText existing = new();
+            var provider = ProviderWithInstalledResource(existing);
+            var run = SyncRunResourceGuardTestHelpers.StartRun([WhitelistedUid]);
+            var install = provider.InstallDblResource(WhitelistedUid);
+            Assert.That(await FinishesWithin(install, s_stillBlockedWindow), Is.False);
+
+            // GetDblResources takes the provider's lock, so it finishes only if the waiting install
+            // is not holding that lock while it waits.
+            var list = provider.GetDblResources(default);
+
+            Assert.That(await FinishesWithin(list, s_shouldFinishBound), Is.True);
+            Assert.That(install.IsCompleted, Is.False, "the install is still waiting for the run");
+
+            // Finish the install inside the test, while the objects it uses are still alive.
+            run.Dispose();
+            Assert.That(await FinishesWithin(install, s_shouldFinishBound), Is.True);
+            await install;
+        }
+
+        [Test]
+        public async Task InstallDblResource_ProceedsWithAWarningWhenTheWaitTimesOut()
+        {
+            using DummyScrText existing = new();
+            var provider = ProviderWithInstalledResource(existing);
+            SyncRunResourceGuard.WaitTimeout = TimeSpan.FromMilliseconds(50);
+            using var run = SyncRunResourceGuardTestHelpers.StartRun([WhitelistedUid]);
+
+            using var output = new StringWriter();
+            TextWriter previousOut = Console.Out;
+            Console.SetOut(output);
+            try
+            {
+                var install = provider.InstallDblResource(WhitelistedUid);
+                Assert.That(await FinishesWithin(install, s_shouldFinishBound), Is.True);
+                await install;
+            }
+            finally
+            {
+                Console.SetOut(previousOut);
+            }
+
+            Assert.That(
+                output.ToString(),
+                Does.Contain("Warning").And.Contain(WhitelistedUid).And.Contain("anyway")
+            );
+        }
+
+        [Test]
+        public async Task UninstallDblResource_WaitsForARunningSyncThatUpdatesTheResource()
+        {
+            // Not installed, so the removal fails at once when it does run — without touching the
+            // disk. What this pins is that it does not run while the sync holds the resource.
+            var provider = new DblResourcesDataProvider(
+                Client,
+                ParatextProjects,
+                () => [new InstalledResource(null!) { DBLEntryUid = HexId.FromStr(WhitelistedUid) }]
+            );
+            var run = SyncRunResourceGuardTestHelpers.StartRun([WhitelistedUid]);
+
+            var uninstall = provider.UninstallDblResource(WhitelistedUid);
+
+            Assert.That(
+                await FinishesWithin(uninstall, s_stillBlockedWindow),
+                Is.False,
+                "the removal must wait while the sync run holds the resource"
+            );
+
+            run.Dispose();
+
+            Assert.That(
+                await FinishesWithin(uninstall, s_shouldFinishBound),
+                Is.True,
+                "the removal must proceed once the run ends"
+            );
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(() => uninstall);
+            Assert.That(exception!.Message, Does.Contain("not currently installed"));
+        }
+
+        [Test]
+        public async Task InstallDblResource_ASyncRunSkipsAResourceWhoseInstallIsInFlight()
+        {
+            // The catalog fetch runs inside the install's write, so blocking it holds the install
+            // mid-write for as long as the test needs.
+            using DummyScrText existing = new();
+            using var fetchEntered = new ManualResetEventSlim(false);
+            using var releaseFetch = new ManualResetEventSlim(false);
+            var provider = new DblResourcesDataProvider(
+                Client,
+                ParatextProjects,
+                () =>
+                {
+                    fetchEntered.Set();
+                    releaseFetch.Wait(s_shouldFinishBound);
+                    return [UpToDateResource(WhitelistedUid, existing)];
+                }
+            );
+            var install = provider.InstallDblResource(WhitelistedUid);
+            Assert.That(fetchEntered.Wait(s_shouldFinishBound), Is.True, "install never started");
+
+            var registration = SyncRunResourceGuard.RegisterRunSkippingOpenWrites([WhitelistedUid]);
+
+            Assert.That(
+                registration.SkippedIds,
+                Is.EquivalentTo(new[] { WhitelistedUid }),
+                "the sync run must skip a resource whose install is writing it, not wait for it"
+            );
+            Assert.That(install.IsCompleted, Is.False, "the install is still in flight");
+            registration.Run.Dispose();
+
+            releaseFetch.Set();
+
+            Assert.That(await FinishesWithin(install, s_shouldFinishBound), Is.True);
+            await install;
+            var afterInstall = SyncRunResourceGuard.RegisterRunSkippingOpenWrites([WhitelistedUid]);
+            Assert.That(
+                afterInstall.SkippedIds,
+                Is.Empty,
+                "a later sync run holds the resource once the install has finished"
+            );
+            afterInstall.Run.Dispose();
+        }
+
+        #endregion
     }
 }

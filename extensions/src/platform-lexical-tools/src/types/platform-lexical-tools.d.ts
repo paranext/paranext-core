@@ -688,15 +688,27 @@ declare module 'papi-shared-types' {
   export interface DataProviders {
     'platformLexicalTools.lexicalReferenceService': ILexicalReferenceService;
   }
+
+  export interface SettingTypes {
+    /**
+     * Whether the Dictionary hides an entry's senses that do not occur in the current chapter (or
+     * verse, in verse scope). Like Paratext 9's `MarbleHideIrrelevantMeanings`, it is the reader's
+     * preference for every entry, set by the "Hide/Show less-relevant senses" link, and it lasts
+     * across restarts. Hidden from the settings UI.
+     */
+    'platformLexicalTools.hideLessRelevantSenses': boolean;
+  }
 }
 
 declare module 'papi-shared-types' {
   export interface CommandHandlers {
     /**
-     * Opens the dictionary web view
+     * In Simple mode, brings the one pinned (column 3) Dictionary tab to the front. In Power mode,
+     * opens a new Dictionary tab, so multiple Dictionary tabs can each independently track a
+     * different scroll group.
      *
      * @param editorWebViewId - The id of the editor web view the user opened the dictionary from
-     * @returns WebView id for new Dictionary WebView or `undefined` if not created
+     * @returns WebView id for the Dictionary WebView, or `undefined` if it couldn't be shown
      */
     'platformLexicalTools.openDictionary': (
       editorWebViewId: string | undefined,

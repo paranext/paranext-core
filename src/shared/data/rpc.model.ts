@@ -14,6 +14,35 @@ import { deserialize, getErrorMessage, retryUntil, serialize } from 'platform-bi
 export const WEBSOCKET_PORT = 8876;
 
 /**
+ * WebSocket handshake request header in which a child main launched presents its client secret.
+ * Mirrored by `CLIENT_SECRET_HEADER` in `c-sharp/PapiClient.cs`.
+ */
+export const PAPI_CLIENT_SECRET_HEADER = 'x-papi-client-secret';
+
+/**
+ * WebSocket handshake reply header in which main proves itself to a child it launched. Mirrored by
+ * `SERVER_SECRET_HEADER` in `c-sharp/PapiClient.cs`.
+ */
+export const PAPI_SERVER_SECRET_HEADER = 'x-papi-server-secret';
+
+/**
+ * The two secrets main hands a child it launches: the client secret the child presents in
+ * {@link PAPI_CLIENT_SECRET_HEADER}, and the server secret main returns in
+ * {@link PAPI_SERVER_SECRET_HEADER}. The .NET data provider parses the same JSON shape
+ * (`LaunchSecrets.Parse` in `c-sharp/LaunchSecrets.cs`).
+ */
+export type LaunchSecrets = { clientSecret: string; serverSecret: string };
+
+/**
+ * Largest message the WebSocket transport carries. A message over this is not a failed request: the
+ * receiver closes the connection with 1009, taking down every request in flight on it and, for the
+ * C# data provider, the process itself. Declared here rather than left to the `ws` default so a
+ * producer sizing a response against it - see `Pt9InterlinearReader.MaxPt9InterlinearDataBytes` -
+ * is measuring against a number this repository states.
+ */
+export const MAX_WEBSOCKET_PAYLOAD_BYTES = 100 * 1024 * 1024;
+
+/**
  * How many times to try sending a request before giving up if the request is not yet registered.
  * Exported so callers that layer their own retry policy on top of {@link requestWithRetry}'s cadence
  * (e.g. the Power-mode startup sync's boot-race loop) can derive from this shared policy instead of
@@ -323,8 +352,39 @@ export function describeWebSocketErrorEvent(ev: unknown): string {
   return `message=${describedMessage} code=${code}${stack ? ` stack: ${stack}` : ''}`;
 }
 
+/**
+ * The subset of a socket the main-process RPC layer touches. Both `ws`'s server-side sockets and
+ * the DOM `WebSocket` type satisfy it structurally, and so does a MessagePort wrapped to look like
+ * one. `RpcServer` and `RpcWebSocketListener` are written against this rather than against
+ * `WebSocket` so that main can serve a client over something other than a TCP socket.
+ *
+ * @experimental
+ */
+export interface ServerSocketLike {
+  /**
+   * 0=CONNECTING, 1=OPEN, 2=CLOSING, 3=CLOSED, as on `WebSocket.readyState`
+   *
+   * @experimental
+   */
+  readonly readyState: number;
+  /** @experimental */
+  send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void;
+  /** @experimental */
+  close(code?: number, reason?: string): void;
+  /** @experimental */
+  addEventListener<K extends 'close' | 'error' | 'message'>(
+    type: K,
+    listener: (ev: WebSocketEventMap[K]) => void,
+  ): void;
+  /** @experimental */
+  removeEventListener<K extends 'close' | 'error' | 'message'>(
+    type: K,
+    listener: (ev: WebSocketEventMap[K]) => void,
+  ): void;
+}
+
 /** Serialize a payload, if needed, and send it over the provided WebSocket */
-export function sendPayloadToWebSocket(ws: WebSocket | undefined, payload: unknown): void {
+export function sendPayloadToWebSocket(ws: ServerSocketLike | undefined, payload: unknown): void {
   if (!ws) throw new Error(`Tried to send payload while not connected`);
 
   // Skip if the socket is already closing/closed. This avoids `ws.send` throwing
@@ -516,10 +576,11 @@ export function getJsonRpcRequestErrorMessagePrefix(code: number): string {
  *
  * The code has to be read back out of the message because `doRequest` flattens every RPC-level
  * error — method-not-found and a handler throwing alike — into a thrown value whose `message` is
- * `JSON-RPC Request error (${code}): ${message}`, with no other machine-readable marker (the richer
- * `platformErrorCode` field is populated only for C# `PlatformErrorCodes.WithCode` throws, which a
- * "no handler yet" response never carries — it has no `error.data` at all). Deriving the format
- * from {@link getJsonRpcRequestErrorMessagePrefix}, the same producer `doRequest` builds the message
+ * `JSON-RPC Request error (${code}): ${message}`, with no other machine-readable marker for this
+ * case: a "no handler yet" response has no `error.data` at all, so the thrown error has no platform
+ * error `code` either. (That `code` is set only when a handler that did run threw one, as the .NET
+ * data provider's `PlatformErrorCodes.WithCode` does.) Deriving the format from
+ * {@link getJsonRpcRequestErrorMessagePrefix}, the same producer `doRequest` builds the message
  * with, keeps this matcher in lockstep with any reformat there.
  *
  * @param error Error thrown by a `networkService` request

@@ -58,14 +58,16 @@ type UsersnapCommandName =
 const USERSNAP_COMMAND_DOCS: Record<UsersnapCommandName, SingleMethodDocumentation> = {
   'platform.usersnapSubmitIdea': {
     method: {
-      summary: 'Open Usersnap feedback form to submit an idea',
+      summary:
+        'Open Usersnap feedback form to submit an idea. The idea is sent with technical details about the app and this computer that do not identify the user; the app adds no personal details or logs. In a build without Usersnap keys, notifies the user that feedback forms are not available instead',
       params: [],
       result: { name: 'return value', schema: { type: 'null' } },
     },
   },
   'platform.usersnapReportIssue': {
     method: {
-      summary: 'Open Usersnap feedback form to report an issue',
+      summary:
+        'Start reporting an issue through Usersnap: asks the user whether to include their personal details, then opens the feedback form. Returns as soon as the request starts, before the user answers or the form opens. In a build without Usersnap keys, notifies the user that feedback forms are not available instead',
       params: [],
       result: { name: 'return value', schema: { type: 'null' } },
     },

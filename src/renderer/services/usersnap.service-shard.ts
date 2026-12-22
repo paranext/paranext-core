@@ -15,9 +15,8 @@
 import {
   closeOpenUsersnapForm,
   isUsersnapFormCurrentlyOpen,
-  openUsersnapForm,
-  USERSNAP_PROJECT_REPORT_ISSUE_API_KEY,
-  USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY,
+  openReportIssueFlow,
+  openSubmitIdeaFlow,
 } from '@renderer/services/usersnap.service';
 import {
   getServiceShardAttributes,
@@ -27,13 +26,23 @@ import {
   IUsersnapServiceShard,
   USERSNAP_SERVICE_SHARD_NETWORK_OBJECT_NAME,
 } from '@shared/models/usersnap.service-shard.model';
+import { logger } from '@shared/services/logger.service';
 import { networkObjectService } from '@shared/services/network-object.service';
+import { getErrorMessage } from 'platform-bible-utils';
 
 const usersnapServiceShard: IUsersnapServiceShard = {
-  submitIdea: () => openUsersnapForm(USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY),
-  reportIssue: () => openUsersnapForm(USERSNAP_PROJECT_REPORT_ISSUE_API_KEY),
+  submitIdea: () => openSubmitIdeaFlow(),
+  // Returns at once: the flow waits for the user to answer a dialog, which can outlast the
+  // router's request timeout.
+  reportIssue: async () => {
+    openReportIssueFlow().catch((error) => {
+      logger.warn(`"Report a problem" failed: ${getErrorMessage(error)}`);
+    });
+  },
   isFormCurrentlyOpen: async () => isUsersnapFormCurrentlyOpen(),
-  closeOpenForm: () => closeOpenUsersnapForm(),
+  closeOpenForm: async () => {
+    await closeOpenUsersnapForm();
+  },
 };
 
 /**

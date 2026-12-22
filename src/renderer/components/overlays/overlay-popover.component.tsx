@@ -9,11 +9,13 @@
 
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
+import { markOverlayFocusReturnIfFocusInside } from '@renderer/services/overlays/overlay-focus-return.util';
 import { resolveAndRemoveOverlay } from '@renderer/services/overlays/overlay-store';
 import {
   OverlayEntry,
   PopoverContent as PopoverContentModel,
 } from '@renderer/services/overlays/overlay.service-model';
+import { isWindowBlurPress } from '@renderer/services/overlays/window-blur-press.util';
 import {
   Button,
   MarkdownRenderer,
@@ -51,6 +53,20 @@ export type OverlayPopoverPresentationalProps = {
   onAction?: (actionId: string) => void;
   /** Called when the popover is dismissed */
   onDismiss: () => void;
+  /**
+   * Called when the user presses Escape in the popover, just before {@link onDismiss}. Lets the
+   * owner tell an Escape close apart from a click away.
+   *
+   * @experimental This property is unstable and may change or disappear without notice
+   */
+  onEscape?: () => void;
+  /**
+   * Id of the overlay this renders, written to the content as `data-overlay-id` so the overlay
+   * service can tell whether focus is inside this overlay's own content rather than another's.
+   *
+   * @experimental This property is unstable and may change or disappear without notice
+   */
+  overlayId?: string;
 };
 
 // ── Constants ──
@@ -156,12 +172,18 @@ export function OverlayPopoverPresentational({
   position,
   anchor,
   side = 'bottom',
-  maxWidth = DEFAULT_MAX_WIDTH,
-  maxHeight = DEFAULT_MAX_HEIGHT,
+  maxWidth,
+  maxHeight,
   showArrow = true,
   onAction,
   onDismiss,
+  onEscape,
+  overlayId,
 }: OverlayPopoverPresentationalProps) {
+  // The caller's own maxWidth/maxHeight fall back to this component's own defaults when unsupplied.
+  const resolvedMaxWidth = maxWidth ?? DEFAULT_MAX_WIDTH;
+  const resolvedMaxHeight = maxHeight ?? DEFAULT_MAX_HEIGHT;
+
   const handleOpenChange = useCallback(
     (open: boolean) => {
       if (!open) onDismiss();
@@ -173,10 +195,11 @@ export function OverlayPopoverPresentational({
     (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        onEscape?.();
         onDismiss();
       }
     },
-    [onDismiss],
+    [onDismiss, onEscape],
   );
 
   const handleAction = useCallback(
@@ -203,20 +226,43 @@ export function OverlayPopoverPresentational({
       </PopoverAnchor>
       <PopoverContent
         data-overlay-popover
+        data-overlay-id={overlayId}
+        // PopoverContent must not carry a fixed width or padding, so the inner wrapper below owns
+        // width, padding and layout instead. `tw:p-0` strips the shared class's `tw:p-2.5` padding
+        // only; the shared `tw:w-72` survives the class merge and is overridden by the inline
+        // `width: 'auto'` in `style` below — removing that would bring the fixed width back.
+        // `tw:max-h-[none] tw:overflow-visible` drop the shared height cap and scroller: the inner
+        // wrapper owns the caller's caps and the scrolling, and a scrolling PopoverContent would
+        // clip the arrow, which sits outside its box.
+        className="tw:max-h-[none] tw:overflow-visible tw:p-0"
         side={side}
         align="start"
         sideOffset={showArrow ? 8 : 4}
-        // The inline maxHeight beats PopoverContent's available-height class cap, so this overlay
-        // keeps the caller's fixed height rather than sizing to the space Radix has.
         style={{
           zIndex: Z_INDEX_OVERLAY,
-          maxWidth,
-          maxHeight,
+          // PopoverContent holds only the inner wrapper and the arrow. Radix requires Popover.Arrow
+          // to be a descendant of PopoverContent; keeping it beside the wrapper, which owns sizing,
+          // the caps and the scrolling, leaves the arrow outside the scrolled box.
+          width: 'auto',
         }}
         onKeyDown={handleKeyDown}
+        onEscapeKeyDown={() => onEscape?.()}
+        // The shared wrappers turn a window blur into an outside press. The overlay
+        // service owns blur dismissal for this surface (creation grace period,
+        // `dismissOnClickOutside`), so that press is ignored here.
+        onPointerDownOutside={(event) => {
+          if (isWindowBlurPress(event.detail.originalEvent)) event.preventDefault();
+        }}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
+        <div
+          data-overlay-popover-zoom
+          className="tw:flex tw:w-72 tw:flex-col tw:gap-2.5 tw:overflow-y-auto tw:p-2.5"
+          style={{ maxWidth: resolvedMaxWidth, maxHeight: resolvedMaxHeight }}
+        >
+          <PopoverBody content={content} onAction={handleAction} />
+        </div>
         {showArrow && (
           <PopoverPrimitive.Arrow
             style={{
@@ -226,7 +272,6 @@ export function OverlayPopoverPresentational({
             }}
           />
         )}
-        <PopoverBody content={content} onAction={handleAction} />
       </PopoverContent>
     </Popover>
   );
@@ -343,6 +388,13 @@ export function OverlayPopover({ overlay }: OverlayPopoverProps) {
     resolveAndRemoveOverlay(overlay.id, overlay.type, undefined);
   }, [overlay]);
 
+  const handleEscape = useCallback(() => {
+    // Radix reports Escape first and the dismissal settles the overlay; a later report from the
+    // key handler must not leave a mark behind
+    if (hasResolved.current) return;
+    markOverlayFocusReturnIfFocusInside(overlay.id);
+  }, [overlay]);
+
   return (
     <OverlayPopoverPresentational
       content={localizedContent}
@@ -357,6 +409,8 @@ export function OverlayPopover({ overlay }: OverlayPopoverProps) {
       showArrow={overlay.request.showArrow}
       onAction={handleAction}
       onDismiss={handleDismiss}
+      onEscape={handleEscape}
+      overlayId={overlay.id}
     />
   );
 }

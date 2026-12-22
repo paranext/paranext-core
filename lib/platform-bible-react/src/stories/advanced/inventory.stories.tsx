@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   Inventory,
+  InventoryLocalizedStrings,
   InventorySummaryItem,
 } from '@/components/advanced/inventory/inventory.component';
 import {
@@ -16,7 +17,9 @@ import { Scope } from '@/components/utils/scripture.util';
 import { escapeStringRegexp } from 'platform-bible-utils';
 import { useState } from 'react';
 
-const localizedStrings = {
+// Typed `Required<InventoryLocalizedStrings>` so the compiler flags a dropped key: Inventory
+// resolves `strings[key] ?? key`, so a missing key would render the raw `%…%` token in the UI.
+const localizedStrings: Required<InventoryLocalizedStrings> = {
   '%webView_inventory_all%': 'All items',
   '%webView_inventory_approved%': 'Approved items',
   '%webView_inventory_unapproved%': 'Unapproved items',
@@ -28,6 +31,9 @@ const localizedStrings = {
   '%webView_inventory_scope_currentBook%': 'Current book',
   '%webView_inventory_scope_chapter%': 'Current chapter',
   '%webView_inventory_scope_verse%': 'Current verse',
+  // Shown by the results table when a filter matches nothing. Missing here previously, so the raw
+  // key `%webView_inventory_no_results%` leaked into the UI once a filter emptied the list.
+  '%webView_inventory_no_results%': 'No results.',
 };
 
 const sampleInventoryItems: InventorySummaryItem[] = [
@@ -231,12 +237,8 @@ const markerNames: string[] = [
   'fq - Footnote - Footnote Translation Quotation',
 ];
 
-const createMarkerColumns = (
-  approvedItems: string[],
-  onApprovedItemsChange: (items: string[]) => void,
-  unapprovedItems: string[],
-  onUnapprovedItemsChange: (items: string[]) => void,
-): ColumnDef<InventoryTableData>[] => [
+// Markers have no statuses, so there is no status column
+const markerColumns: ColumnDef<InventoryTableData>[] = [
   inventoryItemColumn('Marker'),
   inventoryCountColumn('Count'),
   {
@@ -248,13 +250,6 @@ const createMarkerColumns = (
       return getDescription(markerNames, marker) || 'unknownMarkerLabel';
     },
   },
-  inventoryStatusColumn(
-    'Status',
-    approvedItems,
-    onApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange,
-  ),
 ];
 
 export const MarkersInventory: Story = {
@@ -302,35 +297,27 @@ export const MarkersInventory: Story = {
       },
     ];
 
-    const [approvedItems, setApprovedItems] = useState<string[]>(['xt']);
-    const [unapprovedItems, setUnapprovedItems] = useState<string[]>(['f']);
-
     return (
       <Inventory
         inventoryItems={markersItems}
         setVerseRef={(ref: SerializedVerseRef) => console.log('Set verse ref:', ref)}
         localizedStrings={localizedStrings}
-        approvedItems={approvedItems}
-        unapprovedItems={unapprovedItems}
+        hasStatus={false}
         additionalItemsLabels={{
           checkboxText: 'Show Preceding Markers',
           tableHeaders: ['Preceding Markers'],
         }}
         scope="chapter"
         onScopeChange={(scope: Scope) => console.log('Scope changed:', scope)}
-        columns={createMarkerColumns(
-          approvedItems,
-          setApprovedItems,
-          unapprovedItems,
-          setUnapprovedItems,
-        )}
+        columns={markerColumns}
       />
     );
   },
   parameters: {
     docs: {
       description: {
-        story: 'Inventory component for checking markers.',
+        story:
+          'Inventory component for checking markers. Markers have no statuses, so there is no status filter or column.',
       },
     },
   },

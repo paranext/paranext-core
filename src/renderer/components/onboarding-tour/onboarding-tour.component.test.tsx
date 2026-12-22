@@ -13,6 +13,7 @@ import {
   knobs,
   recordTourDoneElsewhere,
   resetTourHarness,
+  setHeldForFirstSync,
 } from './onboarding-tour.test-utils';
 import { readTourDone, requestTourReplay, writeTourDone } from './onboarding-tour.store';
 import { OnboardingTour } from './onboarding-tour.component';
@@ -40,6 +41,11 @@ vi.mock('@renderer/hooks/use-is-power-mode.hook', async () => {
   return powerModeMock();
 });
 
+vi.mock('@renderer/hooks/use-tour-held-for-first-sync.hook', async () => {
+  const { tourHeldForFirstSyncMock } = await import('./onboarding-tour.test-utils');
+  return tourHeldForFirstSyncMock();
+});
+
 vi.mock('@renderer/hooks/papi-hooks', async () => {
   const { papiHooksMock } = await import('./onboarding-tour.test-utils');
   return papiHooksMock();
@@ -65,6 +71,10 @@ vi.mock('./tour.component', async (importOriginal) => {
       <div data-testid="mock-tour">
         <span data-testid="step-count">{steps.length}</span>
         <span data-testid="step-sides">{steps.map((s: TourStep) => s.side).join(',')}</span>
+        <span data-testid="step-titles">{steps.map((s: TourStep) => s.title).join(',')}</span>
+        <span data-testid="step-descriptions">
+          {steps.map((s: TourStep) => s.description).join(',')}
+        </span>
         <span data-testid="step-padding">
           {steps.map((s: TourStep) => s.spotlightPadding ?? '').join(',')}
         </span>
@@ -118,6 +128,17 @@ describe('OnboardingTour', () => {
     expect(screen.getByTestId('step-count').textContent).toBe('5');
     // Logical sides only — never physical left/right (Tour resolves those via readDirection).
     expect(screen.getByTestId('step-sides').textContent).toBe('start,end,start,bottom,bottom');
+  });
+
+  // The second stop spotlights a column that holds a Base or Model text, so it must name both
+  // rather than the model text alone.
+  it('names both Base and Model texts at the left-column stop', () => {
+    render(<OnboardingTour />);
+    const titles = screen.getByTestId('step-titles').textContent?.split(',');
+    const descriptions = screen.getByTestId('step-descriptions').textContent?.split(',');
+
+    expect(titles?.[1]).toBe('%onboardingTour_step_baseOrModelText_title%');
+    expect(descriptions?.[1]).toBe('%onboardingTour_step_baseOrModelText_description%');
   });
 
   it('resolves the tour chrome keys Tour declares, alongside its own step keys', () => {
@@ -351,5 +372,55 @@ describe('OnboardingTour', () => {
     render(<OnboardingTour />);
 
     expect(screen.queryByTestId('mock-tour')).toBeNull();
+  });
+
+  describe('while the first sync is pending', () => {
+    it('does not open the tour while the first sync holds it', () => {
+      knobs.isHeldForFirstSync = true;
+      render(<OnboardingTour />);
+      expect(screen.queryByTestId('mock-tour')).toBeNull();
+    });
+
+    it('opens the tour as soon as the first sync is recorded, without spending the done flag', () => {
+      knobs.isHeldForFirstSync = true;
+      render(<OnboardingTour />);
+      expect(screen.queryByTestId('mock-tour')).toBeNull();
+      expect(readTourDone()).toBe(false);
+
+      act(() => {
+        setHeldForFirstSync(false);
+      });
+
+      expect(screen.getByTestId('mock-tour')).toBeInTheDocument();
+      expect(readTourDone()).toBe(false);
+    });
+
+    it('opens a replay even while the first sync holds the tour', () => {
+      knobs.tourDone = true;
+      knobs.isHeldForFirstSync = true;
+      render(<OnboardingTour />);
+      expect(screen.queryByTestId('mock-tour')).toBeNull();
+
+      act(() => {
+        requestTourReplay();
+      });
+
+      expect(screen.getByTestId('mock-tour')).toBeInTheDocument();
+    });
+
+    it('stays unmounted for a completed tour whatever the first-sync state', () => {
+      knobs.tourDone = true;
+      render(<OnboardingTour />);
+      expect(screen.queryByTestId('mock-tour')).toBeNull();
+
+      act(() => {
+        setHeldForFirstSync(true);
+      });
+      act(() => {
+        setHeldForFirstSync(false);
+      });
+
+      expect(screen.queryByTestId('mock-tour')).toBeNull();
+    });
   });
 });

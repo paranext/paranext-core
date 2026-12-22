@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Paranext.DataProvider.NetworkObjects;
 using Paranext.DataProvider.NetworkObjects.Documentation;
 using Paranext.DataProvider.ParatextUtils;
@@ -437,6 +438,11 @@ internal sealed class ManageBooksService : NetworkObject
     /// map any lookup failure to the appropriate <see cref="PlatformErrorCodes"/>.
     /// Target vs model lookups differ only in the error code they throw
     /// (NOT_FOUND for target, FAILED_PRECONDITION for model per Theme 7).
+    /// A project Platform.Bible can't open is refused with
+    /// <see cref="ProjectOpenBlockedException"/> whichever role it has; TypeScript
+    /// recognizes it by its message's sentinel, since its FAILED_PRECONDITION code
+    /// stays in C#. In the mutating methods this runs inside their write scope,
+    /// which they open first per the write-gate rule.
     /// </summary>
     private static ScrText ResolveProjectOrThrow(
         string projectId,
@@ -444,9 +450,10 @@ internal sealed class ManageBooksService : NetworkObject
         string errorMessage
     )
     {
+        ScrText scrText;
         try
         {
-            return LocalParatextProjects.GetParatextProject(projectId);
+            scrText = LocalParatextProjects.GetParatextProject(projectId);
         }
         // Theme 9 (2026-04-30): narrowed from `catch (Exception)` to the
         // expected lookup-failure types only. ScrTextCollection.GetById
@@ -464,6 +471,11 @@ internal sealed class ManageBooksService : NetworkObject
         {
             throw PlatformErrorCodes.WithCode(platformErrorCode, errorMessage);
         }
+
+        // Every Manage Books operation reads or writes the resolved project's books, so refuse a
+        // project Platform.Bible can't open.
+        scrText.ThrowIfOpenBlocked();
+        return scrText;
     }
 
     /// <summary>
@@ -591,6 +603,7 @@ internal sealed class ManageBooksService : NetworkObject
     {
         try
         {
+            // open-block: exempt — reads only whether the project is shared, never its text
             ScrText scrText = LocalParatextProjects.GetParatextProject(projectId);
             return Task.FromResult(scrText.IsProjectShared && scrText.Permissions.UserCount > 1);
         }
@@ -1381,7 +1394,7 @@ internal sealed class ManageBooksService : NetworkObject
     /// produces the keys; this service's wire methods resolve them via
     /// <see cref="ResolveTooltipEntries"/> before serialization.
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> TooltipFallbacks = new Dictionary<
+    private static readonly FrozenDictionary<string, string> TooltipFallbacks = new Dictionary<
         string,
         string
     >
@@ -1396,7 +1409,7 @@ internal sealed class ManageBooksService : NetworkObject
             CopyBooksOrchestrator.SourceIsNewerTooltipFallback,
         [CopyBooksOrchestrator.SourceIsOlderTooltipKey] =
             CopyBooksOrchestrator.SourceIsOlderTooltipFallback,
-    };
+    }.ToFrozenDictionary();
 
     /// <summary>
     /// Walks <paramref name="entries"/> and resolves any

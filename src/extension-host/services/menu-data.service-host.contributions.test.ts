@@ -1,21 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import menuDataObject from '@extension-host/data/menu.data.json';
-import { testingMenuDataService } from '@extension-host/services/menu-data.service-host';
-import { MenuDocumentCombiner } from '@shared/utils/menu-document-combiner';
-import { JsonDocumentLike, PlatformMenus } from 'platform-bible-utils';
-import { describe, expect, test, vi } from 'vitest';
-
-vi.mock('@shared/services/settings.service', () => ({
-  settingsService: {
-    get: vi.fn(async () => 'power'),
-    subscribe: vi.fn(async () => async () => true),
-  },
-}));
-
-// Note: using resolve(__dirname, ...) instead of fileURLToPath(new URL(..., import.meta.url))
-// because this test runs under jsdom where import.meta.url does not have a file: scheme.
-const EXTENSIONS_DIR = resolve(__dirname, '../../../extensions/src');
+import { USERSNAP_SPACE_API_KEY } from '@shared/data/platform.data';
+import { JsonDocumentLike } from 'platform-bible-utils';
+import { describe, expect, test } from 'vitest';
+import { LUCIDE_ICON_NAMES } from '../../../lib/platform-bible-react/src/components/basics/lucide-icons.util';
+import {
+  EXTENSIONS_DIR,
+  getMenuContributingExtensions,
+  getMenuDataEngineInMode,
+  getRealCombinedMenus,
+} from './menu-data.service-host.test-utils';
 
 /** How many application main menu items a shipped `menus.json` contributes. */
 function countMainMenuItems(menus: JsonDocumentLike): number {
@@ -27,69 +21,19 @@ function countMainMenuItems(menus: JsonDocumentLike): number {
   return Array.isArray(items) ? items.length : 0;
 }
 
-/** An extension's manifest `name`, which is how `contribution.service` keys its contributions. */
-function readManifestName(directory: string): string {
-  const manifest: unknown = JSON.parse(
-    readFileSync(resolve(EXTENSIONS_DIR, directory, 'manifest.json'), 'utf8'),
-  );
-  if (manifest && typeof manifest === 'object' && 'name' in manifest) {
-    const { name } = manifest;
-    if (typeof name === 'string') return name;
-  }
-  throw new Error(`Extension ${directory} contributes main menu items but has no manifest name`);
-}
-
 /**
- * Every shipped extension contributing application main menu items, as `[manifest name, menu
- * document]` pairs.
- *
- * Discovered by scanning `extensions/src` rather than listed by hand, so an extension that starts
- * contributing main menu items is covered without anyone having to remember this file — which
- * matters because the empty-group expectations below are only true of the menu as a whole.
- *
- * `contribution.service`'s combiner only ever sees `menu.data.json` under test, because extension
- * contributions are added inside the extension-load path, which does not run here. So these tests
- * read the shipped files off disk and combine them explicitly. Reading the real files (rather than
- * inlining fixtures) is what makes this track the shipped menus, and it borrows the combiner's
- * schema validation for free: a mistyped flag rejects the whole document.
+ * Extensions contributing at least one application main menu item — the empty-group expectations
+ * below are only true of the menu as a whole, so this file narrows to just those extensions.
  */
-function getMenuContributingExtensions(): [string, JsonDocumentLike][] {
-  return readdirSync(EXTENSIONS_DIR, { withFileTypes: true }).flatMap(
-    (entry): [string, JsonDocumentLike][] => {
-      if (!entry.isDirectory()) return [];
-      const menusPath = resolve(EXTENSIONS_DIR, entry.name, 'contributions/menus.json');
-      if (!existsSync(menusPath)) return [];
-      const menus: JsonDocumentLike = JSON.parse(readFileSync(menusPath, 'utf8'));
-      if (countMainMenuItems(menus) === 0) return [];
-      return [[readManifestName(entry.name), menus]];
-    },
-  );
-}
-
-/**
- * The shipped platform menu document combined with every shipped extension menu contribution — i.e.
- * the main menu as a running app actually assembles it.
- *
- * Builds a fresh combiner rather than reusing `contribution.service`'s exported singleton, which
- * other suites in this process read.
- */
-function getRealCombinedMenus(): PlatformMenus {
-  const combiner = new MenuDocumentCombiner(menuDataObject);
-  getMenuContributingExtensions().forEach(([extensionName, menus]) => {
-    combiner.addOrUpdateContribution(extensionName, menus);
-  });
-  const combined = combiner.rawOutput;
-  if (!combined) throw new Error('Platform menu document failed to combine with contributions');
-  return combined;
+function hasMainMenuItems(menus: JsonDocumentLike): boolean {
+  return countMainMenuItems(menus) > 0;
 }
 
 async function getMainMenuInMode(mode: 'simple' | 'power') {
-  const { settingsService } = await import('@shared/services/settings.service');
-  vi.mocked(settingsService.get).mockResolvedValue(mode);
-  const engine = testingMenuDataService.implementMenuDataDataProviderEngine(getRealCombinedMenus());
-  // Let the fire-and-forget settings read in the constructor resolve
-  await Promise.resolve();
-  await Promise.resolve();
+  const engine = await getMenuDataEngineInMode(
+    getRealCombinedMenus({ filter: hasMainMenuItems }),
+    mode,
+  );
   return engine.getMainMenu();
 }
 
@@ -116,7 +60,16 @@ describe('The shipped main menu is pinned exactly, per mode', () => {
    *
    * Update these lists only alongside a deliberate decision about whether the item belongs in each
    * mode — never to make a failing run green.
+   *
+   * A product build that sets the Usersnap space key (Paratext 10, through its repo patch) also
+   * re-adds two `platform.helpFeedback` items, so those are expected exactly when the key is set.
+   * The empty `platform.helpFeedback` group and the `%mainMenu_feedbackForm_screenshot%` /
+   * `%mainMenu_feedbackForm_textArea%` labels stay in core as anchors for that patch.
    */
+  const PRODUCT_FEEDBACK_ITEMS = USERSNAP_SPACE_API_KEY
+    ? ['platform.usersnapReportIssue', 'platform.usersnapSubmitIdea']
+    : [];
+
   const SIMPLE_MAIN_MENU = [
     'helloRock3.createNewProject',
     'helloRock3.deleteProject',
@@ -126,9 +79,9 @@ describe('The shipped main menu is pinned exactly, per mode', () => {
     'platform.openSettings',
     'platform.quit',
     'platform.showOnboardingTour',
-    'platform.usersnapReportIssue',
-    'platform.usersnapSubmitIdea',
+    ...PRODUCT_FEEDBACK_ITEMS,
     'platform.visitFAQsPage',
+    'platform.visitGettingStartedPage',
   ];
 
   const POWER_MAIN_MENU = [
@@ -139,16 +92,12 @@ describe('The shipped main menu is pinned exactly, per mode', () => {
     'paratextRegistration.showParatextRegistration',
     'platform.about',
     'platform.createWindow',
-    'platform.openDeveloperDocumentationUrl',
     'platform.openSettings',
     'platform.quit',
-    'platform.showOnboardingTour',
-    'platform.usersnapReportIssue',
-    'platform.usersnapSubmitIdea',
+    ...PRODUCT_FEEDBACK_ITEMS,
     'platform.visitFAQsPage',
-    'platform.visitFeatureRoadmapPage',
     'platform.visitGettingStartedPage',
-    'platformEnhancedResources.openEnhancedResource',
+    'platformGetResources.openGetResources',
     'platformGetResources.openHome',
     'platformLexicalTools.openDictionary',
   ];
@@ -159,6 +108,108 @@ describe('The shipped main menu is pinned exactly, per mode', () => {
 
   test('Power offers exactly these entries', async () => {
     expect(entriesIn(await getMainMenuInMode('power'))).toEqual(POWER_MAIN_MENU);
+  });
+});
+
+/** English text of every string key the shipped menus use: core's `en.json` plus each extension's. */
+function readEnglishStrings(): Record<string, string> {
+  const coreStrings: Record<string, string> = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../assets/localization/en.json'), 'utf8'),
+  );
+  const extensionStrings = readdirSync(EXTENSIONS_DIR, { withFileTypes: true }).map((entry) => {
+    const stringsPath = resolve(EXTENSIONS_DIR, entry.name, 'contributions/localizedStrings.json');
+    if (!entry.isDirectory() || !existsSync(stringsPath)) return {};
+    const contributed: { localizedStrings?: { en?: Record<string, string> } } = JSON.parse(
+      readFileSync(stringsPath, 'utf8'),
+    );
+    return contributed.localizedStrings?.en ?? {};
+  });
+  return Object.assign({}, coreStrings, ...extensionStrings);
+}
+
+describe('The Power main menu is laid out as designed', () => {
+  async function getPowerLayout() {
+    const menu = await getMainMenuInMode('power');
+    const strings = readEnglishStrings();
+    const find = (command: string) => {
+      const item = menu.items.find((entry) => 'command' in entry && entry.command === command);
+      if (!item) throw new Error(`Power main menu has no ${command}`);
+      return item;
+    };
+    return { menu, strings, find };
+  }
+
+  test.each([
+    ['platformGetResources.openGetResources', 'Get resources'],
+    ['platformGetResources.openHome', 'Open'],
+    ['platformLexicalTools.openDictionary', 'Dictionary: SDBH/SDBG'],
+    ['platform.createWindow', 'New window'],
+    ['platform.visitGettingStartedPage', 'Browse help'],
+    ['paratextRegistration.showParatextRegistration', 'Registration information'],
+  ])('%s is labelled "%s"', async (command, label) => {
+    const { strings, find } = await getPowerLayout();
+    expect(strings[find(command).label]).toBe(label);
+  });
+
+  test.each([
+    ['platformGetResources.openGetResources', 'download'],
+    ['platformGetResources.openHome', 'house'],
+    ['platformLexicalTools.openDictionary', 'book-a'],
+    ['platform.openSettings', 'settings'],
+    ['platform.visitGettingStartedPage', 'circle-question-mark'],
+    ['platform.visitFAQsPage', 'users'],
+  ])('%s shows the lucide icon "%s" before its label', async (command, icon) => {
+    const { find } = await getPowerLayout();
+    expect(find(command)).toMatchObject({ iconNameBefore: icon });
+  });
+
+  test.each(['platform.visitGettingStartedPage', 'platform.visitFAQsPage'])(
+    '%s marks its external destination with the lucide "external-link" icon',
+    async (command) => {
+      const { find } = await getPowerLayout();
+      const item = find(command);
+      expect(item).toMatchObject({ iconNameAfter: 'external-link' });
+      expect(item).not.toHaveProperty('iconPathAfter');
+    },
+  );
+
+  test('groups hold the items in the designed order', async () => {
+    const { menu } = await getPowerLayout();
+    const commandsIn = (group: string) =>
+      menu.items
+        .filter((item) => item.group === group && 'command' in item)
+        .sort((a, b) => a.order - b.order)
+        .map((item) => ('command' in item ? item.command : ''))
+        .filter((command) => !command.startsWith('helloRock3.'));
+    expect(commandsIn('platform.projectProjects')).toEqual([
+      'platformGetResources.openGetResources',
+    ]);
+    expect(commandsIn('platform.projectResources')).toEqual([
+      'platformGetResources.openHome',
+      'platformLexicalTools.openDictionary',
+    ]);
+    expect(commandsIn('platform.projectSettings')).toEqual(['platform.openSettings']);
+    expect(commandsIn('platform.projectMisc')).toEqual(['platform.createWindow', 'platform.quit']);
+    expect(commandsIn('platform.helpInfo')).toEqual([
+      'platform.visitGettingStartedPage',
+      'platform.visitFAQsPage',
+    ]);
+    expect(commandsIn('platform.helpRegistration')).toEqual([]);
+    expect(commandsIn('platform.helpMisc')).toEqual([
+      'paratextRegistration.showParatextRegistration',
+      'platform.about',
+    ]);
+  });
+
+  test('Open shows its shortcut hint', async () => {
+    const { find } = await getPowerLayout();
+    expect(find('platformGetResources.openHome')).toHaveProperty('shortcut', expect.any(String));
+  });
+
+  test('Get resources is absent in Simple', async () => {
+    expect(
+      hasCommand(await getMainMenuInMode('simple'), 'platformGetResources.openGetResources'),
+    ).toBe(false);
   });
 });
 
@@ -174,7 +225,9 @@ describe('Shipped menu contributions are discovered', () => {
     'platformEnhancedResources',
     'paratextRegistration',
   ])('%s is picked up from the shipped extensions', (extensionName) => {
-    expect(getMenuContributingExtensions().map(([name]) => name)).toContain(extensionName);
+    expect(
+      getMenuContributingExtensions({ filter: hasMainMenuItems }).map(([name]) => name),
+    ).toContain(extensionName);
   });
 });
 
@@ -184,26 +237,38 @@ describe('Extension-contributed main menu items are gated for Simple mode', () =
    * a flag that wrongly hides an item in both modes still passes.
    */
   const HIDDEN_IN_SIMPLE = [
-    ['Open...', 'platformGetResources.openHome'],
-    ['Open Dictionary: SDBH/SDBG', 'platformLexicalTools.openDictionary'],
+    ['Open', 'platformGetResources.openHome'],
+    ['Dictionary: SDBH/SDBG', 'platformLexicalTools.openDictionary'],
     ['Open enhanced resource', 'platformEnhancedResources.openEnhancedResource'],
-    ['Paratext Registration Information...', 'paratextRegistration.showParatextRegistration'],
+    ['Registration information', 'paratextRegistration.showParatextRegistration'],
+  ] as const;
+
+  /** Hidden in both modes: Power's main menu leaves enhanced resources to the Open home view. */
+  const HIDDEN_IN_POWER = [
+    ['Open enhanced resource', 'platformEnhancedResources.openEnhancedResource'],
   ] as const;
 
   test.each(HIDDEN_IN_SIMPLE)('"%s" is absent from the main menu in Simple', async (_, command) => {
     expect(hasCommand(await getMainMenuInMode('simple'), command)).toBe(false);
   });
 
-  test.each(HIDDEN_IN_SIMPLE)('"%s" is still present in Power', async (_, command) => {
+  test.each(
+    HIDDEN_IN_SIMPLE.filter(
+      ([, command]) => !HIDDEN_IN_POWER.some(([, hidden]) => hidden === command),
+    ),
+  )('"%s" is still present in Power', async (_, command) => {
     expect(hasCommand(await getMainMenuInMode('power'), command)).toBe(true);
+  });
+
+  test.each(HIDDEN_IN_POWER)('"%s" is absent from the main menu in Power', async (_, command) => {
+    expect(hasCommand(await getMainMenuInMode('power'), command)).toBe(false);
   });
 });
 
 describe('Simple main menu keeps what Saroj still needs', () => {
   /**
    * These must survive the pruning. `platform.visitFAQsPage` is relabeled to "Community support",
-   * not removed, so its command is expected to still be here. The two Usersnap items are
-   * load-bearing for PT-4558, which refines them.
+   * not removed, so its command is expected to still be here.
    *
    * "Show the tour" is a deliberate addition to that list: it postdates the Simple Help menu
    * screenshots this pruning follows, and an onboarding tour is aimed squarely at the newcomer
@@ -214,13 +279,27 @@ describe('Simple main menu keeps what Saroj still needs', () => {
     ['Exit', 'platform.quit'],
     ['Community support', 'platform.visitFAQsPage'],
     ['Show the tour', 'platform.showOnboardingTour'],
-    ['Submit an idea', 'platform.usersnapSubmitIdea'],
-    ['Report a bug / Send feedback', 'platform.usersnapReportIssue'],
     ['About Platform.Bible', 'platform.about'],
   ] as const;
 
   test.each(KEPT_IN_SIMPLE)('"%s" is present in Simple', async (_, command) => {
     expect(hasCommand(await getMainMenuInMode('simple'), command)).toBe(true);
+  });
+});
+
+/**
+ * The main menu's Settings opens Settings for no particular project, while the Project settings
+ * chord opens them for the focused tab's project — so the chord's hint belongs only on the web view
+ * menus' Project settings item, which runs a command of its own.
+ */
+describe('The main menu Settings item shows no shortcut hint', () => {
+  test.each(['simple', 'power'] as const)('in %s', async (mode) => {
+    const menu = await getMainMenuInMode(mode);
+    const settings = menu.items.find(
+      (item) => 'command' in item && item.command === 'platform.openSettings',
+    );
+    expect(settings).toBeDefined();
+    expect(settings).not.toHaveProperty('shortcut');
   });
 });
 
@@ -234,6 +313,9 @@ describe('Pruning empties menu groups but never a whole column', () => {
    */
   const EMPTIED_IN_SIMPLE = ['platform.projectResources', 'platform.helpRegistration'];
 
+  /** Groups Simple prunes empty that Power still fills; `helpRegistration` is left for extensions. */
+  const FILLED_IN_POWER = ['platform.projectResources'];
+
   function itemCountsByGroup(menu: Awaited<ReturnType<typeof getMainMenuInMode>>) {
     const counts = new Map<string, number>();
     menu.items.forEach((item) => {
@@ -246,7 +328,7 @@ describe('Pruning empties menu groups but never a whole column', () => {
     expect(itemCountsByGroup(await getMainMenuInMode('simple')).get(group) ?? 0).toBe(0);
   });
 
-  test.each(EMPTIED_IN_SIMPLE)('group "%s" still has items in Power', async (group) => {
+  test.each(FILLED_IN_POWER)('group "%s" still has items in Power', async (group) => {
     expect(itemCountsByGroup(await getMainMenuInMode('power')).get(group) ?? 0).toBeGreaterThan(0);
   });
 
@@ -271,5 +353,76 @@ describe('Pruning empties menu groups but never a whole column', () => {
       .filter(([, count]) => count === 0)
       .map(([column]) => column);
     expect(emptyColumns).toEqual([]);
+  });
+});
+
+describe("The Scripture editor's hamburger offers zoom in both Power and Simple mode", () => {
+  const ZOOM_COMMANDS = [
+    'platform.webViewContentZoomIn',
+    'platform.webViewContentZoomOut',
+    'platform.webViewContentZoomReset',
+  ];
+
+  /** The editor's top menu as the menu data service serves it in `mode`. */
+  async function getEditorTopMenuInMode(mode: 'simple' | 'power') {
+    const engine = await getMenuDataEngineInMode(
+      getRealCombinedMenus({ excludeDevOnly: true }),
+      mode,
+    );
+    return (await engine.getWebViewMenu('platformScriptureEditor.react')).topMenu;
+  }
+
+  function zoomCommandsIn(topMenu: Awaited<ReturnType<typeof getEditorTopMenuInMode>>): string[] {
+    return (topMenu?.items ?? []).flatMap((item) =>
+      'command' in item && ZOOM_COMMANDS.includes(item.command) ? [item.command] : [],
+    );
+  }
+
+  test('Power mode: all three zoom items in the hamburger, in the View column', async () => {
+    const topMenu = await getEditorTopMenuInMode('power');
+    // Positive control: the editor's own menu was served.
+    expect(
+      topMenu?.items.some(
+        (item) => 'command' in item && item.command === 'platformScriptureEditor.toggleFootnotes',
+      ),
+    ).toBe(true);
+    expect(zoomCommandsIn(topMenu).sort()).toEqual([...ZOOM_COMMANDS].sort());
+    const viewColumnGroups = Object.entries(topMenu?.groups ?? {})
+      .filter(
+        ([, group]) => 'column' in group && group.column === 'platformScriptureEditor.options',
+      )
+      .map(([key]) => key);
+    const zoomGroups = (topMenu?.items ?? []).flatMap((item) =>
+      'command' in item && ZOOM_COMMANDS.includes(item.command) ? [item.group] : [],
+    );
+    zoomGroups.forEach((group) => expect(viewColumnGroups).toContain(group));
+  });
+
+  test('Simple mode: all three zoom items in the hamburger', async () => {
+    expect(zoomCommandsIn(await getEditorTopMenuInMode('simple')).sort()).toEqual(
+      [...ZOOM_COMMANDS].sort(),
+    );
+  });
+});
+
+describe('Shipped menu icons name icons the menus can draw', () => {
+  /** Every string value of an `iconNameBefore` / `iconNameAfter` key, at any depth of `value`. */
+  function collectIconNames(value: unknown): string[] {
+    if (Array.isArray(value)) return value.flatMap(collectIconNames);
+    if (!value || typeof value !== 'object') return [];
+    return Object.entries(value).flatMap(([key, child]) =>
+      (key === 'iconNameBefore' || key === 'iconNameAfter') && typeof child === 'string'
+        ? [child]
+        : collectIconNames(child),
+    );
+  }
+
+  // Covers only the menus shipped in this repo; menus contributed from other repos are not checked.
+  test('every iconNameBefore and iconNameAfter is a known icon name', () => {
+    const iconNames = collectIconNames(getRealCombinedMenus({ excludeDevOnly: true }));
+    // Positive control: the walk found icons to check.
+    expect(iconNames.length).toBeGreaterThan(0);
+    const knownIconNames = new Set(LUCIDE_ICON_NAMES);
+    expect([...new Set(iconNames)].filter((name) => !knownIconNames.has(name))).toEqual([]);
   });
 });

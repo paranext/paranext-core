@@ -9,6 +9,7 @@ import { SCOPE_SELECTOR_STRING_KEYS } from 'platform-bible-react';
 import { ProjectSelectorOpenTab } from 'platform-bible-react/experimental';
 import { LanguageStrings, LocalizeKey } from 'platform-bible-utils';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { isProjectSelectorSharedKey, localizedValueFor } from '../project-selector.test-utils';
 import {
   BookResultEntry,
   Find,
@@ -20,10 +21,11 @@ import { LocalizedBookData } from './find-types';
 import { HidableFindResult, SEARCH_RESULT_LOCALIZED_STRING_KEYS } from './search-result.component';
 import { DEFAULT_REPLACE_PREVIEW_OPTIONS } from './replace-preview-types';
 
-// jsdom implements none of ResizeObserver, IntersectionObserver, matchMedia, or scrollIntoView, and
-// the render path touches all four: platform-bible-react's Tooltip/Popover wire ResizeObservers, the
-// results container calls scrollIntoView, and the shared components query media features. No-op stubs
-// keep rendering from throwing so these tests can assert on what is rendered.
+// jsdom implements none of ResizeObserver, IntersectionObserver, or matchMedia, and the render path
+// touches all three: platform-bible-react's Tooltip/Popover wire ResizeObservers and the shared
+// components query media features. No-op stubs keep rendering from throwing so these tests can
+// assert on what is rendered. The results container also calls scrollIntoView, which is shimmed
+// repo-wide in vitest.setup.ts.
 beforeAll(() => {
   // `vi.stubGlobal` accepts `unknown`, so these no-op stubs need no type assertion to stand in for
   // the real constructors — only `observe`/`disconnect` are ever reached from this render path.
@@ -50,20 +52,39 @@ beforeAll(() => {
     })),
   );
 
-  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = vi.fn();
   // Radix's PopoverContent calls scrollTo when it focuses children, which the project
   // selector tests below reach by opening the picker.
   if (!Element.prototype.scrollTo) Element.prototype.scrollTo = vi.fn();
 });
 
 /**
+ * Find's own keys whose values are merged onto the `ProjectSelector`'s `localizedStrings` bag as
+ * `ariaLabel`, `buttonPlaceholder` and `commandEmptyMessage`. Like the shared `%projectSelector_*%`
+ * block they must resolve to a real value; see the header comment in
+ * `../project-selector.test-utils` for why a stub's choice here decides which path a test takes.
+ */
+const PICKER_BOUND_FIND_KEYS: readonly LocalizeKey[] = [
+  '%webView_find_projectSelector_label%',
+  '%webView_find_projectFilter_noOpenProjectsOrResources%',
+  '%webView_find_projectFilter_noProjectsFound%',
+];
+
+/**
  * Maps every localized key to the key itself, so assertions can target an exact, stable string
  * without depending on the shipped English wording (which is free to change).
+ *
+ * The exceptions are the keys the picker reads: the shared `%projectSelector_*%` block (by
+ * membership, see {@link isProjectSelectorSharedKey}) and {@link PICKER_BOUND_FIND_KEYS}, which get a
+ * resolved value instead — see {@link localizedValueFor}. This component's other `%webView_find_*%`
+ * keys are rendered verbatim, so identity is still the clearest stub for them.
  */
 function stubLocalizedStrings(keys: readonly LocalizeKey[]): LanguageStrings {
   const strings: LanguageStrings = {};
   keys.forEach((key) => {
-    strings[key] = key;
+    strings[key] =
+      isProjectSelectorSharedKey(key) || PICKER_BOUND_FIND_KEYS.includes(key)
+        ? localizedValueFor(key)
+        : key;
   });
   return strings;
 }
@@ -85,6 +106,7 @@ const RESULT: HidableFindResult = {
   text: RESULT_MATCH_TEXT,
   start: { verseRef: VERSE_REF, offset: 0 },
   end: { verseRef: VERSE_REF, offset: RESULT_MATCH_TEXT.length },
+  matchedUsfm: RESULT_MATCH_TEXT,
 };
 
 const RESULTS_BY_BOOK = new Map<string, BookResultEntry[]>([
@@ -270,7 +292,8 @@ const OPEN_TABS_TWO_GROUPS: ProjectSelectorOpenTab[] = [
 
 const OTHER_PROJECT: FindProject = { id: 'OTH', shortName: 'OTH', fullName: 'Other Bible' };
 
-const PROJECT_SELECTOR_LABEL_KEY = '%webView_find_projectSelector_label%';
+/** The picker's resolved accessible name — see {@link PICKER_BOUND_FIND_KEYS}. */
+const PROJECT_SELECTOR_LABEL = localizedValueFor('%webView_find_projectSelector_label%');
 
 /**
  * Radix Popover and cmdk rely on PointerEvent sequences `fireEvent.click` does not synthesize;
@@ -282,7 +305,9 @@ function setupUser() {
 }
 
 function openProjectSelector(user: ReturnType<typeof setupUser>) {
-  return user.click(screen.getByRole('combobox', { name: PROJECT_SELECTOR_LABEL_KEY }));
+  return user.click(
+    screen.getByRole('combobox', { name: new RegExp(`^${PROJECT_SELECTOR_LABEL}`) }),
+  );
 }
 
 /** Opens the Find filters panel, which is where every filter control lives */
@@ -290,19 +315,59 @@ function openFilters(user: ReturnType<typeof setupUser>) {
   return user.click(screen.getByRole('button', { name: 'Toggle filters' }));
 }
 
+describe("Find project selector — Find's own strings unresolved", () => {
+  // Every key comes back as itself, which is what `useLocalizedStrings` hands over before strings
+  // load and permanently on a platform error. The picker treats those as unresolved, so without
+  // Find supplying its own English the trigger would show the picker's generic "Select a project"
+  // — an instruction to pick, at the moment the placeholder's job is to report there is nothing to
+  // pick.
+  const UNRESOLVED_STRINGS: LanguageStrings = Object.fromEntries(
+    FIND_LOCALIZED_STRING_KEYS.map((key) => [key, key]),
+  );
+  const RAW_KEY = /%[^%\s]+%/;
+
+  it("keeps Find's own placeholder wording rather than the picker's generic English", () => {
+    render(<Find {...buildProps({ localizedStrings: UNRESOLVED_STRINGS, projects: [] })} />);
+
+    const trigger = screen.getByRole('combobox', { name: 'Project' });
+    expect(trigger).toHaveTextContent('No open projects or resources');
+    expect(trigger).not.toHaveTextContent('Select a project');
+    // Asserting the English wording alone would still pass if a raw key sat beside it in the
+    // trigger. Nothing the trigger renders may be a key, whatever its prefix.
+    expect(trigger.textContent ?? '').not.toMatch(RAW_KEY);
+  });
+
+  it("keeps Find's own empty message inside the popover", async () => {
+    // The trigger assertion above cannot reach this: `commandEmptyMessage` only renders once the
+    // popover is open. Any `%…%` key, whatever its prefix — a sweep narrowed to `%webView_find_`
+    // would miss the shared `%projectSelector_*%` block the popover also renders.
+    const user = setupUser();
+    render(<Find {...buildProps({ localizedStrings: UNRESOLVED_STRINGS, projects: [] })} />);
+
+    await user.click(screen.getByRole('combobox', { name: 'Project' }));
+    const popover = await screen.findByRole('dialog');
+
+    expect(await within(popover).findByText('No projects found')).toBeInTheDocument();
+    expect(within(popover).queryAllByText(RAW_KEY)).toHaveLength(0);
+    expect(within(popover).queryAllByPlaceholderText(RAW_KEY)).toHaveLength(0);
+  });
+});
+
 describe('Find project selector — simple interface mode', () => {
   it('appends the scroll group letter to the trigger in power mode', () => {
     render(<Find {...buildProps()} />);
 
-    expect(screen.getByRole('combobox', { name: PROJECT_SELECTOR_LABEL_KEY })).toHaveTextContent(
-      'WEB · A',
-    );
+    expect(
+      screen.getByRole('combobox', { name: new RegExp(`^${PROJECT_SELECTOR_LABEL}`) }),
+    ).toHaveTextContent('WEB · A');
   });
 
   it('shows the bare project short name in the trigger when scroll groups are hidden', () => {
     render(<Find {...buildProps({ hideScrollGroups: true })} />);
 
-    const trigger = screen.getByRole('combobox', { name: PROJECT_SELECTOR_LABEL_KEY });
+    const trigger = screen.getByRole('combobox', {
+      name: new RegExp(`^${PROJECT_SELECTOR_LABEL}`),
+    });
     expect(trigger).toHaveTextContent('WEB');
     // The separator is what carries the group letter in power mode; its absence is the assertion.
     expect(trigger).not.toHaveTextContent('·');
@@ -364,11 +429,11 @@ describe('Find project selector — simple interface mode', () => {
 
 /**
  * The picker's grouping menu labels come from the shared `%projectSelector_grouping_*%` keys, which
- * `buildProps` stubs key-as-value along with the rest of `FIND_LOCALIZED_STRING_KEYS`.
+ * `buildProps` stubs with a resolved value — see {@link localizedValueFor}.
  */
-const LANGUAGE_GROUPING_LABEL_KEY = '%projectSelector_grouping_language_label%';
-const TYPE_GROUPING_LABEL_KEY = '%projectSelector_grouping_type_label%';
-const LAST_USED_GROUPING_LABEL_KEY = '%projectSelector_grouping_lastUsed_label%';
+const LANGUAGE_GROUPING_LABEL = localizedValueFor('%projectSelector_grouping_language_label%');
+const TYPE_GROUPING_LABEL = localizedValueFor('%projectSelector_grouping_type_label%');
+const LAST_USED_GROUPING_LABEL = localizedValueFor('%projectSelector_grouping_lastUsed_label%');
 
 const PROJECTS_WITH_LANGUAGES: FindProject[] = [
   { id: 'WEB', shortName: 'WEB', fullName: 'World English Bible', language: 'English' },
@@ -408,9 +473,7 @@ describe('Find project selector — groupings', () => {
     );
 
     await openGroupByMenu(user);
-    await user.click(
-      await screen.findByRole('menuitemradio', { name: LANGUAGE_GROUPING_LABEL_KEY }),
-    );
+    await user.click(await screen.findByRole('menuitemradio', { name: LANGUAGE_GROUPING_LABEL }));
 
     // Section headings, not row text: no project's short or full name is exactly 'English' or
     // 'Spanish', so these match the language buckets and nothing else.
@@ -431,13 +494,13 @@ describe('Find project selector — groupings', () => {
     // Falsifies the negative assertions below: the menu did open, and it offers the groupings Find
     // can actually populate.
     expect(
-      await screen.findByRole('menuitemradio', { name: LANGUAGE_GROUPING_LABEL_KEY }),
+      await screen.findByRole('menuitemradio', { name: LANGUAGE_GROUPING_LABEL }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('menuitemradio', { name: TYPE_GROUPING_LABEL_KEY }),
+      screen.queryByRole('menuitemradio', { name: TYPE_GROUPING_LABEL }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('menuitemradio', { name: LAST_USED_GROUPING_LABEL_KEY }),
+      screen.queryByRole('menuitemradio', { name: LAST_USED_GROUPING_LABEL }),
     ).not.toBeInTheDocument();
   });
 });
@@ -610,7 +673,60 @@ const FAKE_RESULT = {
   start: { verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, offset: 0 },
   end: { verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, offset: 3 },
   text: 'God',
+  matchedUsfm: 'God',
 };
+
+describe('Find — search errors', () => {
+  it('shows why a project cannot be searched on its own, without the generic error wording', () => {
+    render(
+      <Find
+        {...buildLifecycleProps({
+          searchStatus: 'errored',
+          openBlockedMessage: "Study Bible Additions projects aren't supported yet.",
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Study Bible Additions projects aren't supported yet."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/An error occurred/)).toBeNull();
+  });
+
+  it('wraps any other error in the generic error wording (positive control)', () => {
+    render(
+      <Find
+        {...buildLifecycleProps({
+          searchStatus: 'errored',
+          searchError: 'Invalid regular expression',
+        })}
+      />,
+    );
+
+    expect(screen.getByText('An error occurred: Invalid regular expression')).toBeInTheDocument();
+  });
+});
+
+describe('Find — Replace All availability', () => {
+  const replaceModeProps = {
+    activeMode: 'replace',
+    searchTerm: 'God',
+    searchStatus: 'completed',
+    results: [FAKE_RESULT],
+    focusedResultIndex: 0,
+  } satisfies Partial<FindProps>;
+
+  it('shows Replace All when given a handler for it', () => {
+    render(<Find {...buildLifecycleProps(replaceModeProps)} />);
+    expect(screen.getByRole('button', { name: 'Replace all' })).toBeInTheDocument();
+  });
+
+  it('hides Replace All but keeps Replace when no handler for it is given', () => {
+    render(<Find {...buildLifecycleProps({ ...replaceModeProps, onReplaceAll: undefined })} />);
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Replace all' })).toBeNull();
+  });
+});
 
 describe('Find — permission-blocked Replace', () => {
   function buildReplaceProps(overrides: Partial<FindProps>): FindProps {
@@ -1456,10 +1572,9 @@ describe('Find — current reference in extra material', () => {
   });
 });
 
-// `buildProps` stubs every localized string as its own key, which is exactly what
-// `useLocalizedStrings` hands a consumer before the strings arrive. `RecentSearches` treats a raw
-// key as not-yet-localized and falls back to its English default, so this — not the key — is the
-// button's accessible name here. That fallback is what keeps a `%key%` off the screen when it is
+// `buildProps` stubs every localized string as its own key (see `../project-selector.test-utils`),
+// so `RecentSearches` is on its English fallback path and this — not the key — is the button's
+// accessible name. That fallback is what keeps a `%key%` off the screen when the label is also
 // rendered as visible tooltip text.
 const RECENT_SEARCHES_LABEL = 'Show recent searches';
 
@@ -1510,5 +1625,83 @@ describe('Find — recent searches menu', () => {
     await user.click(screen.getByRole('button', { name: 'Mostrar búsquedas recientes' }));
 
     expect(await screen.findByRole('menu', { name: 'Recientes' })).toBeInTheDocument();
+  });
+});
+
+describe('Find — Replace on a result whose span holds markers', () => {
+  // Replace asks before deleting a marker, which the web view owns. This component's part is to
+  // leave Replace clickable so that the question can be asked.
+  const BOUNDARY_RESULT: HidableFindResult = {
+    ...RESULT,
+    removedMarkers: ['p', 'v:2'],
+  };
+
+  // The toolbar's Replace button and the card's carry the same localized key, so a render that
+  // stubs both to their key gives the two buttons the same accessible name and `name: 'Replace'`
+  // silently resolves to the toolbar one. Relabelling the card's, as the per-result permission
+  // suite above does, is what keeps an assertion about the card an assertion about the card.
+  const CARD_REPLACE_LABEL = 'Replace card';
+
+  function buildReplaceProps(overrides: Partial<FindProps> = {}): FindProps {
+    return buildLifecycleProps({
+      results: [BOUNDARY_RESULT],
+      resultsByBook: new Map<string, BookResultEntry[]>([
+        ['GEN', [{ result: BOUNDARY_RESULT, originalIndex: 0 }]],
+      ]),
+      searchStatus: 'completed',
+      totalNumberOfResults: 1,
+      activeMode: 'replace',
+      replaceTerm: 'replacement',
+      isEditable: true,
+      focusedResultIndex: 0,
+      searchResultLocalizedStrings: { '%webView_find_replace%': CARD_REPLACE_LABEL },
+      ...overrides,
+    });
+  }
+
+  it('reports a click on the card’s Replace, for the web view to ask about', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onReplace = vi.fn();
+    render(<Find {...buildReplaceProps({ onReplace })} />);
+
+    await user.click(screen.getByRole('button', { name: CARD_REPLACE_LABEL }));
+
+    expect(onReplace).toHaveBeenCalledWith(0);
+  });
+
+  it('reports a click on the toolbar’s Replace, which acts on the focused result', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onReplace = vi.fn();
+    render(<Find {...buildReplaceProps({ onReplace })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+
+    expect(onReplace).toHaveBeenCalledWith();
+  });
+
+  it('shows the result’s markers only when asked to', () => {
+    // A span that holds a marker; `matchedUsfm` is what the chips are built from.
+    const withMarker = { ...BOUNDARY_RESULT, matchedUsfm: 'b\n\\p And' };
+    const props = {
+      results: [withMarker],
+      resultsByBook: new Map<string, BookResultEntry[]>([
+        ['GEN', [{ result: withMarker, originalIndex: 0 }]],
+      ]),
+    };
+    const { unmount } = render(
+      <Find {...buildReplaceProps({ ...props, shouldShowMarkers: true })} />,
+    );
+    expect(screen.getAllByText('\\p').length).toBeGreaterThan(0);
+    unmount();
+
+    render(<Find {...buildReplaceProps(props)} />);
+    expect(screen.queryByText('\\p')).toBeNull();
+  });
+
+  it('still disables Replace on a result when the project is read-only', () => {
+    render(<Find {...buildReplaceProps({ isEditable: false })} />);
+
+    expect(screen.getByRole('button', { name: CARD_REPLACE_LABEL })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeDisabled();
   });
 });

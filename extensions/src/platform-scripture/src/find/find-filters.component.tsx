@@ -136,10 +136,10 @@ export function FindFilters({
           <TooltipContent>{localizedStrings.toggleFilters}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      {/* The height cap and internal scrolling are load-bearing, and PopoverContent — unlike
-          DropdownMenuContent — does not supply them. Without them this panel outgrows a short web
-          view, so moving focus down it scrolls the document instead, and the popper repositions on
-          every keypress. Scrolling inside the panel keeps it anchored.
+      {/* PopoverContent's default height cap and internal scrolling are load-bearing here: without
+          them this panel outgrows a short web view, so moving focus down it scrolls the document
+          instead, and the popper repositions on every keypress. Scrolling inside the panel keeps it
+          anchored, so do not override them.
 
           `gap-0` stops PopoverContent's flex gap stacking on each fieldset's own bottom margin, which
           would spread the groups further apart than those margins intend.
@@ -175,7 +175,7 @@ export function FindFilters({
           triggerRef.current?.focus();
         }}
         aria-label={localizedStrings.filtersPanel}
-        className="tw:max-h-(--radix-popover-content-available-height) tw:w-72 tw:gap-0 tw:overflow-x-hidden tw:overflow-y-auto tw:p-3"
+        className="tw:w-72 tw:gap-0 tw:p-3"
       >
         {/* 1. Match content in */}
         <fieldset className="tw:mb-3">

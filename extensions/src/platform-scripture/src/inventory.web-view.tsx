@@ -1,6 +1,11 @@
 import { WebViewProps } from '@papi/core';
 import { logger } from '@papi/frontend';
-import { useLocalizedStrings, useProjectData, useProjectSetting } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useLocalizedStrings,
+  useProjectData,
+  useProjectSetting,
+} from '@papi/frontend/react';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import { INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
@@ -23,7 +28,14 @@ import {
   REPEATED_WORDS_INVENTORY_STRING_KEYS,
 } from './checks/inventories/repeated-words-inventory.component';
 import { useInventory } from './hooks/use-inventory';
+import { INVENTORY_TITLE_KEYS } from './inventory.model';
+import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
+import { useOnSyncWriteLockReleased } from './hooks/use-sync-write-lock-release';
+import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-message';
+
+/** Shown in place of "No results." while an automatic sync keeps the inventory from loading */
+const WAITING_FOR_SYNC_KEY = '%webView_inventory_waitingForSync%';
 
 const VALID_ITEMS_DEFAULT = '';
 const INVALID_ITEMS_DEFAULT = '';
@@ -40,30 +52,39 @@ type InventoryItemOccurrence = {
   text: string;
 };
 
-/** Configuration mapping web view types to their corresponding components and check IDs */
+/**
+ * Configuration mapping web view types to their corresponding components and check IDs. An
+ * inventory whose items have statuses names the project settings that hold them in
+ * `statusSettings`: `valid` for the approved items, `invalid` for the unapproved ones.
+ */
 const INVENTORY_TYPE_CONFIG = {
   'platformScripture.characterInventory': {
     checkId: 'Character' satisfies CheckType,
-    validItemsSetting: 'platformScripture.validCharacters',
-    invalidItemsSetting: 'platformScripture.invalidCharacters',
+    statusSettings: {
+      valid: 'platformScripture.validCharacters',
+      invalid: 'platformScripture.invalidCharacters',
+    },
     typeStringKeys: CHARACTER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.repeatedWordsInventory': {
     checkId: 'RepeatedWord' satisfies CheckType,
-    validItemsSetting: 'platformScripture.repeatableWords',
-    invalidItemsSetting: 'platformScripture.nonRepeatableWords',
+    statusSettings: {
+      valid: 'platformScripture.repeatableWords',
+      invalid: 'platformScripture.nonRepeatableWords',
+    },
     typeStringKeys: REPEATED_WORDS_INVENTORY_STRING_KEYS,
   },
+  // Markers have no statuses, as in Paratext 9: a marker is judged only against the stylesheet
   'platformScripture.markersInventory': {
     checkId: 'Marker' satisfies CheckType,
-    validItemsSetting: 'platformScripture.validMarkers',
-    invalidItemsSetting: 'platformScripture.invalidMarkers',
     typeStringKeys: MARKER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.punctuationInventory': {
     checkId: 'Punctuation' satisfies CheckType,
-    validItemsSetting: 'platformScripture.validPunctuation',
-    invalidItemsSetting: 'platformScripture.invalidPunctuation',
+    statusSettings: {
+      valid: 'platformScripture.validPunctuation',
+      invalid: 'platformScripture.invalidPunctuation',
+    },
     typeStringKeys: PUNCTUATION_INVENTORY_STRING_KEYS,
   },
 } as const;
@@ -177,6 +198,7 @@ global.webViewComponent = function InventoryWebView({
   projectId,
   useWebViewState,
   useWebViewScrollGroupScrRef,
+  updateWebViewDefinition,
 }: WebViewProps) {
   const isMounted = useRef(false);
   useEffect(() => {
@@ -190,18 +212,25 @@ global.webViewComponent = function InventoryWebView({
   const [verseRef, setVerseRef] = useWebViewScrollGroupScrRef();
   const [scope, setScope] = useState<Scope>('chapter');
 
-  const { checkId, validItemsSetting, invalidItemsSetting, typeStringKeys } = useMemo(() => {
+  const { checkId, statusSettings, typeStringKeys, titleKey } = useMemo(() => {
     // Validate and get inventory configuration
     if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
       throw new Error(`"${webViewType}" is not a valid inventory type`);
     }
-    return INVENTORY_TYPE_CONFIG[webViewType];
+    const config = INVENTORY_TYPE_CONFIG[webViewType];
+    return {
+      ...config,
+      statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
+      titleKey: INVENTORY_TITLE_KEYS[webViewType],
+    };
   }, [webViewType]);
+
+  useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out
   // of the per-type components so they no longer import `@papi`).
   const [localizedStrings] = useLocalizedStrings(
-    useMemo(() => Array.from(INVENTORY_STRING_KEYS), []),
+    useMemo(() => [...INVENTORY_STRING_KEYS, WAITING_FOR_SYNC_KEY], []),
   );
   const [typeStrings] = useLocalizedStrings(useMemo(() => [...typeStringKeys], [typeStringKeys]));
 
@@ -210,9 +239,33 @@ global.webViewComponent = function InventoryWebView({
   const {
     inventoryItems,
     isLoading: areInventoryItemsLoading,
+    error: inventoryError,
     getItemOccurrences,
     cleanup,
+    reload: reloadInventory,
   } = useInventory(checkId, inventoryInputRange, projectId);
+
+  // An automatic sync on the project refuses the inventory; it loads once the sync ends.
+  const isWaitingForSync = isSyncEditBlockedError(inventoryError);
+  useOnSyncWriteLockReleased(projectId ?? undefined, () => {
+    if (isWaitingForSync) reloadInventory();
+  });
+
+  // When the backend refuses the project because it cannot be opened, the empty table says why
+  // instead of reporting that nothing was found.
+  const openBlockedMessage = useProjectOpenBlockedMessage(
+    getProjectOpenBlockedReasonKeyFromResult(inventoryError),
+  );
+  const inventoryLocalizedStrings = useMemo(() => {
+    if (openBlockedMessage)
+      return { ...localizedStrings, '%webView_inventory_no_results%': openBlockedMessage };
+    if (isWaitingForSync)
+      return {
+        ...localizedStrings,
+        '%webView_inventory_no_results%': localizedStrings[WAITING_FOR_SYNC_KEY],
+      };
+    return localizedStrings;
+  }, [localizedStrings, openBlockedMessage, isWaitingForSync]);
 
   useEffect(() => {
     return () => {
@@ -249,10 +302,11 @@ global.webViewComponent = function InventoryWebView({
     setInventoryItemsWithOccurrences({});
   }, [inventoryItems]);
 
-  // Use project settings for approved/unapproved items
+  // Use project settings for approved/unapproved items. An inventory without statuses (Markers)
+  // still calls the hooks, so they run in the same order, but against no project: nothing is read.
   const [validItemsPossiblyError, setValidItems] = useProjectSetting(
-    projectId,
-    validItemsSetting,
+    statusSettings ? projectId : undefined,
+    statusSettings?.valid ?? 'platformScripture.validCharacters',
     VALID_ITEMS_DEFAULT,
   );
 
@@ -265,8 +319,8 @@ global.webViewComponent = function InventoryWebView({
   }, [validItemsPossiblyError]);
 
   const [invalidItemsPossiblyError, setInvalidItems] = useProjectSetting(
-    projectId,
-    invalidItemsSetting,
+    statusSettings ? projectId : undefined,
+    statusSettings?.invalid ?? 'platformScripture.invalidCharacters',
     INVALID_ITEMS_DEFAULT,
   );
 
@@ -376,21 +430,29 @@ global.webViewComponent = function InventoryWebView({
   const sharedProps = {
     inventoryItems: enhancedInventoryItems,
     setVerseRef,
-    localizedStrings,
-    approvedItems,
-    onApprovedItemsChange: handleApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange: handleUnapprovedItemsChange,
+    localizedStrings: inventoryLocalizedStrings,
     scope,
     onScopeChange: setScope,
     areInventoryItemsLoading,
     onItemSelected: handleItemSelected,
   };
 
+  // Props for the inventories whose items have statuses: every type but the marker inventory
+  const statusProps = {
+    approvedItems,
+    onApprovedItemsChange: handleApprovedItemsChange,
+    unapprovedItems,
+    onUnapprovedItemsChange: handleUnapprovedItemsChange,
+  };
+
   switch (webViewType) {
     case 'platformScripture.repeatedWordsInventory':
       return (
-        <RepeatedWordsInventory {...sharedProps} repeatedWordsInventoryStrings={typeStrings} />
+        <RepeatedWordsInventory
+          {...sharedProps}
+          {...statusProps}
+          repeatedWordsInventoryStrings={typeStrings}
+        />
       );
     case 'platformScripture.markersInventory':
       return (
@@ -401,9 +463,21 @@ global.webViewComponent = function InventoryWebView({
         />
       );
     case 'platformScripture.punctuationInventory':
-      return <PunctuationInventory {...sharedProps} punctuationInventoryStrings={typeStrings} />;
+      return (
+        <PunctuationInventory
+          {...sharedProps}
+          {...statusProps}
+          punctuationInventoryStrings={typeStrings}
+        />
+      );
     case 'platformScripture.characterInventory':
     default:
-      return <CharacterInventory {...sharedProps} characterInventoryStrings={typeStrings} />;
+      return (
+        <CharacterInventory
+          {...sharedProps}
+          {...statusProps}
+          characterInventoryStrings={typeStrings}
+        />
+      );
   }
 };

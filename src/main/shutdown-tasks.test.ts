@@ -10,10 +10,41 @@ import { logger } from '@shared/services/logger.service';
 import { RUN_SCHEDULED_SESSION_SYNC_REQUEST_TYPE } from '@main/scheduled-session-sync.util';
 import type { SettingTypes } from 'papi-shared-types';
 import {
+  markQuitRequested,
+  resetShutdownLatchesForNewSession,
+} from '@main/services/shutdown-latch.service';
+import { getJsonRpcRequestErrorMessagePrefix } from '@shared/data/rpc.model';
+import { FAILED_PRECONDITION, INTERNAL, newPlatformError } from 'platform-bible-utils';
+import {
+  CANCELLED_SYNC_POLL_INTERVAL_MS,
+  CANCELLED_SYNC_STOP_WAIT_MS,
+  DROP_SYNC_QUEUE_TIMEOUT_MS,
+  SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS,
+  SHUTDOWN_SYNC_BUSY_RETRY_INTERVAL_MS,
   performShutdownTasks,
   performWindowCloseTasks,
+  resumeSyncQueue,
+  shouldResumeSyncQueue,
   startWindowCloseTasksWithoutWaiting,
 } from './shutdown-tasks';
+import { createSettingsStub, READ_THROWS } from './settings-stub.test-util';
+import {
+  deferAutomaticSyncForSession,
+  resetAutomaticSyncDeferralForTesting,
+} from './first-run-consent.util';
+
+// A test can shorten the overall quit bound below the busy retry budget to reach the case where the
+// quit gives up on the sync while a busy retry is still pending; every other test keeps the real one
+const quitBound = vi.hoisted((): { overrideMs: number | undefined } => ({ overrideMs: undefined }));
+vi.mock('@shared/data/platform.data', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@shared/data/platform.data')>();
+  return {
+    ...original,
+    get AUTO_SYNC_MAX_DURATION_MS() {
+      return quitBound.overrideMs ?? original.AUTO_SYNC_MAX_DURATION_MS;
+    },
+  };
+});
 
 vi.mock('@shared/services/settings.service', () => ({
   settingsService: { get: vi.fn() },
@@ -61,8 +92,19 @@ function openWebViews(
   >;
 }
 
+/**
+ * The settings this suite's code under test reads (see {@link createSettingsStub}). Deliberately no
+ * `platform.syncOnStartup`: shutdown never reads it, so a read added here would throw rather than
+ * pass unnoticed.
+ */
+const stubSettings = createSettingsStub(mockSettingsGet, {
+  mode: 'simple',
+  firstRunComplete: true,
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAutomaticSyncDeferralForTesting();
   mockRequestNoRetry.mockResolvedValue(undefined);
 });
 
@@ -128,7 +170,8 @@ describe('performShutdownTasks', () => {
     vi.useFakeTimers();
     try {
       const shutdownPromise = performShutdownTasks();
-      await vi.advanceTimersByTimeAsync(AUTO_SYNC_MAX_DURATION_MS);
+      // The queue drop never answers either, so it gives up first
+      await vi.advanceTimersByTimeAsync(DROP_SYNC_QUEUE_TIMEOUT_MS + AUTO_SYNC_MAX_DURATION_MS);
       await expect(shutdownPromise).resolves.toBeUndefined();
     } finally {
       vi.useRealTimers();
@@ -137,8 +180,388 @@ describe('performShutdownTasks', () => {
     expect(mockLoggerInfo).not.toHaveBeenCalledWith(expect.stringContaining('complete'));
   });
 
+  describe('the sync queue at quit', () => {
+    const commandsSent = () => mockRequestNoRetry.mock.calls.map(([command]) => String(command));
+    const indexOfCommand = (name: string) =>
+      commandsSent().findIndex((command) => command.endsWith(`.${name}`));
+
+    it('drops the sync queue before cancelling the running sync', async () => {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(
+        openWebViews([
+          {
+            webViewType: 'platformScriptureEditor.react',
+            state: { isReadOnly: false },
+            projectId: 'p1',
+          },
+        ]),
+      );
+
+      await performShutdownTasks();
+
+      expect(indexOfCommand('dropSyncQueue')).toBe(0);
+      expect(indexOfCommand('cancelSync')).toBeGreaterThan(0);
+      expect(indexOfCommand('sendReceiveProjects')).toBeGreaterThan(indexOfCommand('cancelSync'));
+    });
+
+    it('drops the sync queue before the power-mode session sync', async () => {
+      mockSettingsGet.mockResolvedValue('power');
+
+      await performShutdownTasks();
+
+      expect(indexOfCommand('dropSyncQueue')).toBe(0);
+      expect(commandsSent()[1]).toBe(RUN_SCHEDULED_SESSION_SYNC_REQUEST_TYPE);
+    });
+
+    it('a missing Send/Receive extension does not block quit', async () => {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(
+        openWebViews([
+          {
+            webViewType: 'platformScriptureEditor.react',
+            state: { isReadOnly: false },
+            projectId: 'p1',
+          },
+        ]),
+      );
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (command.endsWith('.dropSyncQueue'))
+          throw new Error(`${getJsonRpcRequestErrorMessagePrefix(-32601)}: Method not found`);
+        return undefined;
+      });
+
+      await expect(performShutdownTasks()).resolves.toBeUndefined();
+
+      expect(indexOfCommand('sendReceiveProjects')).toBeGreaterThan(0);
+      expect(mockLoggerDebug).toHaveBeenCalledWith(
+        expect.stringContaining('Could not drop the sync queue'),
+      );
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('a method-not-found drop is logged at debug, not warn', async () => {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (command.endsWith('.dropSyncQueue'))
+          throw new Error(
+            `${getJsonRpcRequestErrorMessagePrefix(-32601)}: Method not found command:paratextBibleSendReceive.dropSyncQueue`,
+          );
+        return undefined;
+      });
+
+      await performShutdownTasks();
+
+      expect(mockLoggerDebug).toHaveBeenCalledWith(
+        expect.stringContaining('Could not drop the sync queue'),
+      );
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('a drop that throws is logged at warn', async () => {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (command.endsWith('.dropSyncQueue')) throw new Error('drop exploded');
+        return undefined;
+      });
+
+      await expect(performShutdownTasks()).resolves.toBeUndefined();
+
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining('Could not drop the sync queue'),
+      );
+      expect(mockLoggerWarn).toHaveBeenCalledWith(expect.stringContaining('drop exploded'));
+    });
+
+    it('an extension host that does not answer the drop does not hold quit open', async () => {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (command.endsWith('.dropSyncQueue')) return new Promise(() => {});
+        return undefined;
+      });
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(DROP_SYNC_QUEUE_TIMEOUT_MS - 1);
+        expect(indexOfCommand('cancelSync')).toBe(-1);
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(indexOfCommand('cancelSync')).toBeGreaterThan(0);
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining('Dropping the sync queue did not answer'),
+      );
+    });
+
+    it('a drop that rejects after quit stopped waiting for it is not an unhandled rejection', async () => {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
+      let rejectDrop: (reason: Error) => void = () => {};
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (command.endsWith('.dropSyncQueue'))
+          return new Promise((_resolve, reject) => {
+            rejectDrop = reject;
+          });
+        return undefined;
+      });
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(DROP_SYNC_QUEUE_TIMEOUT_MS);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+        rejectDrop(new Error('late failure'));
+        await vi.advanceTimersByTimeAsync(0);
+      } finally {
+        vi.useRealTimers();
+        // Unhandled rejections are reported on a later turn of the real event loop
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        process.off('unhandledRejection', unhandled);
+      }
+      expect(unhandled).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a sync running at quit', () => {
+    const commandsSent = () => mockRequestNoRetry.mock.calls.map(([command]) => String(command));
+    const indexOfCommand = (name: string) =>
+      commandsSent().findIndex((command) => command.endsWith(`.${name}`));
+    const countOfCommand = (name: string) =>
+      commandsSent().filter((command) => command.endsWith(`.${name}`)).length;
+
+    /**
+     * A writable editor is open, and the extension answers `getSyncActivity` from `isSyncing()` —
+     * or throws when that is `'throws'`. Every other command resolves.
+     */
+    function stubSyncActivity(isSyncing: () => boolean | 'throws') {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(
+        openWebViews([
+          {
+            webViewType: 'platformScriptureEditor.react',
+            state: { isReadOnly: false },
+            projectId: 'p1',
+          },
+        ]),
+      );
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (!command.endsWith('.getSyncActivity')) return undefined;
+        const answer = isSyncing();
+        if (answer === 'throws') throw new Error('Method not found');
+        return { isSyncing: answer, projectIds: answer ? ['p1'] : [] };
+      });
+    }
+
+    it('waits for a cancelled sync to stop before the quit sync', async () => {
+      // The cancelled run still holds the Send/Receive lock while it unwinds, so a quit sync sent
+      // right after the cancel is refused as already in progress and the newest edits stay unsent
+      let isSyncing = true;
+      stubSyncActivity(() => isSyncing);
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(CANCELLED_SYNC_POLL_INTERVAL_MS * 4);
+        expect(indexOfCommand('cancelSync')).toBeGreaterThan(indexOfCommand('getSyncActivity'));
+        expect(indexOfCommand('sendReceiveProjects')).toBe(-1);
+
+        isSyncing = false;
+        await vi.advanceTimersByTimeAsync(CANCELLED_SYNC_POLL_INTERVAL_MS);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(mockRequestNoRetry).toHaveBeenCalledWith(
+        expect.stringContaining('sendReceiveProjects'),
+        ['p1'],
+      );
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+      expect(mockLoggerInfo).toHaveBeenCalledWith('Sync on shutdown complete');
+    });
+
+    it('goes ahead after the wait budget when the sync never stops (and warns)', async () => {
+      stubSyncActivity(() => true);
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(CANCELLED_SYNC_STOP_WAIT_MS - 1);
+        expect(indexOfCommand('cancelSync')).toBeGreaterThan(0);
+        expect(indexOfCommand('sendReceiveProjects')).toBe(-1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+      // Sent anyway: it may still be refused, but nothing is lost by trying
+      expect(mockRequestNoRetry).toHaveBeenCalledWith(
+        expect.stringContaining('sendReceiveProjects'),
+        ['p1'],
+      );
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining(`did not stop within ${CANCELLED_SYNC_STOP_WAIT_MS} ms`),
+      );
+    });
+
+    it('does not wait when no sync was running', async () => {
+      stubSyncActivity(() => false);
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        // No timer has to fire for the quit sync to go out
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+      // Asked once, before the cancel — the control showing the activity was read and found idle
+      expect(countOfCommand('getSyncActivity')).toBe(1);
+      expect(indexOfCommand('getSyncActivity')).toBeLessThan(indexOfCommand('cancelSync'));
+      expect(indexOfCommand('sendReceiveProjects')).toBeGreaterThan(indexOfCommand('cancelSync'));
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+
+    it("does not wait when the sync activity can't be read", async () => {
+      // Without the Send/Receive extension (or Paratext 10) there is nothing to wait for
+      stubSyncActivity(() => 'throws');
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(countOfCommand('getSyncActivity')).toBe(1);
+      expect(indexOfCommand('getSyncActivity')).toBeLessThan(indexOfCommand('cancelSync'));
+      expect(indexOfCommand('sendReceiveProjects')).toBeGreaterThan(indexOfCommand('cancelSync'));
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the quit sync while the backend reports busy', () => {
+    const commandsSent = () => mockRequestNoRetry.mock.calls.map(([command]) => String(command));
+    const sendCount = () =>
+      commandsSent().filter((command) => command.endsWith('.sendReceiveProjects')).length;
+
+    /**
+     * A writable editor is open; `getSyncActivity` reads `isSyncing`; each `sendReceiveProjects`
+     * call runs the next outcome (the last one repeats). An outcome is an error to reject with, or
+     * `undefined` to resolve.
+     */
+    function stubSendOutcomes(outcomes: unknown[], isSyncing = false) {
+      stubSettings({ mode: 'simple' });
+      mockGetOpenWebViews.mockResolvedValue(
+        openWebViews([
+          {
+            webViewType: 'platformScriptureEditor.react',
+            state: { isReadOnly: false },
+            projectId: 'p1',
+          },
+        ]),
+      );
+      let sends = 0;
+      mockRequestNoRetry.mockImplementation(async (command: string) => {
+        if (command.endsWith('.getSyncActivity')) return { isSyncing, projectIds: [] };
+        if (!command.endsWith('.sendReceiveProjects')) return undefined;
+        const outcome = outcomes[Math.min(sends, outcomes.length - 1)];
+        sends += 1;
+        if (outcome) throw outcome;
+        return undefined;
+      });
+    }
+
+    async function runQuit(advanceMs: number) {
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(advanceMs);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it('retries while the backend reports busy and ends synced', async () => {
+      stubSendOutcomes([new Error('Sync is busy (SYNC_BUSY)'), undefined]);
+      await runQuit(SHUTDOWN_SYNC_BUSY_RETRY_INTERVAL_MS);
+      expect(sendCount()).toBe(2);
+      expect(mockLoggerInfo).toHaveBeenCalledWith('Sync on shutdown complete');
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+      expect(mockLoggerDebug).toHaveBeenCalledWith(expect.stringContaining('busy'));
+    });
+
+    it('retries a busy refusal after the stop wait for a never-stopping sync runs out', async () => {
+      stubSendOutcomes([new Error('Sync is busy (SYNC_BUSY)'), undefined], true);
+      // The activity keeps reading as syncing, so the stop wait runs out before the quit sync is sent
+      await runQuit(CANCELLED_SYNC_STOP_WAIT_MS + SHUTDOWN_SYNC_BUSY_RETRY_INTERVAL_MS);
+      expect(sendCount()).toBe(2);
+    });
+
+    it('stops retrying at the busy budget and ends unreachable', async () => {
+      stubSendOutcomes([new Error('Sync is busy (SYNC_BUSY)')]);
+      await runQuit(SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS * 2);
+      const sentAtBudget = sendCount();
+      expect(sentAtBudget).toBeGreaterThan(1);
+      expect(sentAtBudget).toBeLessThanOrEqual(
+        SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS / SHUTDOWN_SYNC_BUSY_RETRY_INTERVAL_MS + 1,
+      );
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining('quit sync could not run: backend busy; unsent changes stay local'),
+      );
+      expect(mockLoggerWarn).toHaveBeenCalledWith(expect.stringContaining('p1'));
+      expect(mockLoggerInfo).not.toHaveBeenCalledWith('Sync on shutdown complete');
+    });
+
+    it('sends nothing more once the quit has stopped waiting for the sync', async () => {
+      stubSendOutcomes([new Error('Sync is busy (SYNC_BUSY)')]);
+      const shortQuitBoundMs = SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS / 3;
+      quitBound.overrideMs = shortQuitBoundMs;
+      vi.useFakeTimers();
+      try {
+        const shutdownPromise = performShutdownTasks();
+        await vi.advanceTimersByTimeAsync(shortQuitBoundMs);
+        await expect(shutdownPromise).resolves.toBeUndefined();
+        expect(mockLoggerWarn).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+        const sentAtSettlement = sendCount();
+        expect(sentAtSettlement).toBeGreaterThan(1);
+
+        // The retry pending at settlement wakes up inside this window and must not send
+        await vi.advanceTimersByTimeAsync(SHUTDOWN_SYNC_BUSY_RETRY_INTERVAL_MS * 4);
+        expect(sendCount()).toBe(sentAtSettlement);
+      } finally {
+        quitBound.overrideMs = undefined;
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not retry an INTERNAL "not responding" failure', async () => {
+      stubSendOutcomes([newPlatformError('Sync is not responding', INTERNAL)]);
+      await runQuit(SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS);
+      expect(sendCount()).toBe(1);
+    });
+
+    it('does not retry a plain failure', async () => {
+      stubSendOutcomes([new Error('x')]);
+      await runQuit(SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS);
+      expect(sendCount()).toBe(1);
+    });
+
+    it('does not retry a FAILED_PRECONDITION failure without the marker', async () => {
+      stubSendOutcomes([newPlatformError('Project is locked', FAILED_PRECONDITION)]);
+      await runQuit(SHUTDOWN_SYNC_BUSY_RETRY_BUDGET_MS);
+      expect(sendCount()).toBe(1);
+    });
+  });
+
   it('cancels sync but skips S/R when no Scripture Editor is open', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
     await performShutdownTasks();
     expect(mockRequestNoRetry).toHaveBeenCalledWith(expect.stringContaining('cancelSync'));
@@ -148,7 +571,7 @@ describe('performShutdownTasks', () => {
   });
 
   it('skips S/R when the only open Scripture Editor is read-only', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews([
         {
@@ -165,7 +588,7 @@ describe('performShutdownTasks', () => {
   });
 
   it('calls sendReceiveProjects with the writable editor project id', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews([
         {
@@ -183,7 +606,7 @@ describe('performShutdownTasks', () => {
   });
 
   it('syncs every distinct writable editor project when several windows are open', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     // The main-process WebView service router fans getAllOpenWebViewDefinitions out across every
     // window and merges the results, so this one list represents two windows' editors.
     mockGetOpenWebViews.mockResolvedValue(
@@ -214,7 +637,7 @@ describe('performShutdownTasks', () => {
   });
 
   it('sends a project shared by two windows only once', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews([
         {
@@ -237,7 +660,7 @@ describe('performShutdownTasks', () => {
   });
 
   it('ignores a writable editor with no project id', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews([
         { webViewType: 'platformScriptureEditor.react', state: { isReadOnly: false } },
@@ -256,7 +679,7 @@ describe('performShutdownTasks', () => {
   });
 
   it('skips S/R when every writable editor lacks a project id', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews([
         { webViewType: 'platformScriptureEditor.react', state: { isReadOnly: false } },
@@ -272,7 +695,7 @@ describe('performShutdownTasks', () => {
     // This read happens once, at quit, with no event stream to correct it afterwards. A window that
     // failed to answer looks exactly like one with nothing open, so the projects it was editing
     // drop out of the sync silently — reporting that as a completed sync is the dangerous part.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews(
         [
@@ -298,7 +721,7 @@ describe('performShutdownTasks', () => {
     // Nothing was selected, so nothing syncs — but "nothing writable was open" was never
     // established, and a debug-only skip is the quietest line in the log on precisely the run most
     // likely to have dropped a user's unsynced work
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(openWebViews([], ['1']));
     await performShutdownTasks();
     expect(mockRequestNoRetry.mock.calls.map(([cmd]) => cmd)).not.toContainEqual(
@@ -316,7 +739,7 @@ describe('performShutdownTasks', () => {
     // surely as one that merely failed to answer — more so, since nothing is coming back to sync
     // them later. Reporting that run as a clean skip would put the quietest line in the log on the
     // session most likely to have lost the user's work.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(openWebViews([], [], ['4']));
 
     await performShutdownTasks();
@@ -334,7 +757,7 @@ describe('performShutdownTasks', () => {
   it('does not report a sync that ran alongside a given-up window as complete', async () => {
     // The projects that did surface still go out — some coverage beats none while the app is
     // closing — but "Sync on shutdown complete" would claim the app's whole picture was covered
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(
       openWebViews(
         [
@@ -363,7 +786,7 @@ describe('performShutdownTasks', () => {
     // Every window's unsynced work goes out unsynced here, and this is the app's last chance to know
     // it. A support engineer reading the log after a data-loss report must not find a clean
     // shutdown with nothing at all between "quitting" and process exit.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockRejectedValue(new Error('service unavailable'));
 
     await performShutdownTasks();
@@ -381,7 +804,7 @@ describe('performShutdownTasks', () => {
   it('records a skip when nothing writable was open anywhere', async () => {
     // Every exit path from the shutdown sync leaves a line, so the log distinguishes "nothing to
     // sync" from "the sync never got as far as choosing anything"
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
 
     await performShutdownTasks();
@@ -403,15 +826,139 @@ describe('performShutdownTasks', () => {
       ]),
     );
     await performShutdownTasks();
-    expect(mockRequestNoRetry).not.toHaveBeenCalled();
+    // Only the queue drop, which runs in every mode and starts no sync
+    expect(mockRequestNoRetry.mock.calls.map(([command]) => command)).toEqual([
+      expect.stringMatching(/\.dropSyncQueue$/),
+    ]);
     expect(mockGetOpenWebViews).not.toHaveBeenCalled();
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.stringContaining('Could not read platform.interfaceMode'),
     );
   });
 
+  describe('automatic sync consent gate (simple mode)', () => {
+    /** A writable editor is open, so only the gate can be what stops the S/R below */
+    function stubWritableEditorOpen() {
+      mockGetOpenWebViews.mockResolvedValue(
+        openWebViews([
+          {
+            webViewType: 'platformScriptureEditor.react',
+            state: { isReadOnly: false },
+            projectId: 'mid-wizard-project',
+          },
+        ]),
+      );
+    }
+
+    it('does NOT S/R on shutdown while the first-run wizard is still unfinished', async () => {
+      // Reachable mid-wizard: the Identify step restarts the app.
+      stubSettings({ mode: 'simple', firstRunComplete: false });
+      stubWritableEditorOpen();
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry.mock.calls.map(([cmd]) => cmd)).not.toContainEqual(
+        expect.stringContaining('sendReceiveProjects'),
+      );
+      // The skip must stay distinguishable from "nothing was open" — the whole reason
+      // skipped-consent-unconfirmed exists as its own outcome rather than reusing skipped.
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.stringContaining('first-run sync consent not confirmed'),
+      );
+      // ...and must never be reported as a sync that ran, per this file's logging contract.
+      expect(mockLoggerInfo).not.toHaveBeenCalledWith('Sync on shutdown complete');
+    });
+
+    it('still cancels an in-progress sync while the first-run wizard is unfinished', async () => {
+      // The consent step's own `syncProjects` runs while the flag is still false, so a quit during
+      // that user-initiated sync must still cancel it rather than let it hold the app open.
+      stubSettings({ mode: 'simple', firstRunComplete: false });
+      stubWritableEditorOpen();
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry).toHaveBeenCalledWith(expect.stringContaining('cancelSync'));
+    });
+
+    it('does NOT S/R on shutdown when the first-run flag cannot be read (consent-safe)', async () => {
+      stubSettings({ mode: 'simple', firstRunComplete: READ_THROWS });
+      stubWritableEditorOpen();
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry.mock.calls.map(([cmd]) => cmd)).not.toContainEqual(
+        expect.stringContaining('sendReceiveProjects'),
+      );
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining('Could not read platform.firstRunComplete'),
+      );
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.stringContaining('first-run sync consent could not be read'),
+      );
+      // The gate handled the failed read itself; it never escaped to the outer catch-all.
+      expect(mockLoggerError).not.toHaveBeenCalled();
+    });
+
+    it('S/Rs on shutdown once the first-run wizard has completed', async () => {
+      // Counterpart to the skip cases: without this, a gate that never opens would look correct.
+      stubSettings({ mode: 'simple', firstRunComplete: true });
+      stubWritableEditorOpen();
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry).toHaveBeenCalledWith(
+        expect.stringContaining('sendReceiveProjects'),
+        ['mid-wizard-project'],
+      );
+    });
+
+    it('does NOT S/R on shutdown after the user chose "Don\'t sync yet" this session', async () => {
+      // Declining also marks the wizard complete, so only the session deferral can stop this S/R.
+      stubSettings({ mode: 'simple', firstRunComplete: true });
+      deferAutomaticSyncForSession();
+      stubWritableEditorOpen();
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry).toHaveBeenCalledWith(expect.stringContaining('cancelSync'));
+      expect(mockRequestNoRetry.mock.calls.map(([cmd]) => cmd)).not.toContainEqual(
+        expect.stringContaining('sendReceiveProjects'),
+      );
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.stringContaining('automatic sync deferred for this session'),
+      );
+    });
+
+    it('does NOT S/R on shutdown while the first successful sync is pending', async () => {
+      stubSettings({ mode: 'simple', firstRunComplete: true, firstSyncState: 'pending' });
+      stubWritableEditorOpen();
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry.mock.calls.map(([cmd]) => cmd)).not.toContainEqual(
+        expect.stringContaining('sendReceiveProjects'),
+      );
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.stringContaining('Sync on shutdown skipped: no successful sync yet'),
+      );
+    });
+
+    it('leaves the power-mode shutdown sync ungated by the consent setting', async () => {
+      // The gate is Simple-mode only, on purpose (see getAutomaticSyncConsent): the setting is never
+      // written in Power mode, so gating there would permanently kill scheduled sync.
+      stubSettings({ mode: 'power', firstRunComplete: false });
+
+      await performShutdownTasks();
+
+      expect(mockRequestNoRetry).toHaveBeenCalledWith(
+        expect.stringContaining('runScheduledSessionSync'),
+        'shutdown',
+      );
+    });
+  });
+
   it('swallows unexpected errors and does not throw (exercises the outer try/catch)', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     // A WRITABLE editor so the flow runs past the `if (!projectId) return` early return and into
     // performSimpleModeShutdownSync's unguarded region (an empty list would return early and never
     // exercise the outer catch — the whole point of this test).
@@ -439,7 +986,7 @@ describe('performShutdownTasks', () => {
   it('drains an in-flight window-close sync even when the shutdown mode read fails', async () => {
     // A closing window's sync is the only thing that can ever cover its editors, and an unreadable
     // mode at quit must not skip waiting for it any more than either mode branch does.
-    mockSettingsGet.mockResolvedValueOnce('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(
       asWindowWebViews([
         {
@@ -546,7 +1093,7 @@ describe('performWindowCloseTasks', () => {
   it('syncs the projects the closing window was editing, asking that window and no other', async () => {
     // Nothing else can answer for this window: once it is gone the shutdown fan-out only reaches the
     // windows that are still there, so whatever it had open would never be sent
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(
       asWindowWebViews([writableEditor('p1'), writableEditor('p2')]),
     );
@@ -567,7 +1114,7 @@ describe('performWindowCloseTasks', () => {
   it('does not cancel a sync another window may have started', async () => {
     // The app is staying up, unlike a shutdown — an in-progress sync belongs to a window that is not
     // going anywhere
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
 
     await performWindowCloseTasks('2');
@@ -578,7 +1125,7 @@ describe('performWindowCloseTasks', () => {
   });
 
   it('deduplicates projects and ignores read-only viewers', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(
       asWindowWebViews([
         writableEditor('p1'),
@@ -601,7 +1148,7 @@ describe('performWindowCloseTasks', () => {
   });
 
   it('syncs nothing when the closing window had no writable editor open', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([]));
 
     await performWindowCloseTasks('2');
@@ -620,6 +1167,68 @@ describe('performWindowCloseTasks', () => {
     expect(mockGetOpenWebViewsForWindow).not.toHaveBeenCalled();
   });
 
+  it('does NOT sync a closing window while the first-run wizard is still unfinished', async () => {
+    stubSettings({ mode: 'simple', firstRunComplete: false });
+    mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
+
+    await performWindowCloseTasks('2');
+
+    expect(mockRequestNoRetry).not.toHaveBeenCalled();
+    // The skip line is the only record this window's editors were left unsent on purpose.
+    expect(mockLoggerInfo).toHaveBeenCalledWith(
+      expect.stringContaining('first-run sync consent not confirmed'),
+    );
+  });
+
+  it('does NOT sync a closing window when the first-run flag cannot be read (consent-safe)', async () => {
+    stubSettings({ mode: 'simple', firstRunComplete: READ_THROWS });
+    mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
+
+    await performWindowCloseTasks('2');
+
+    expect(mockRequestNoRetry).not.toHaveBeenCalled();
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.stringContaining('Could not read platform.firstRunComplete'),
+    );
+    // The gate handled the failed read itself; it never escaped to the outer catch-all.
+    expect(mockLoggerError).not.toHaveBeenCalled();
+  });
+
+  it('syncs a closing window once the first-run wizard has completed', async () => {
+    stubSettings({ mode: 'simple', firstRunComplete: true });
+    mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
+
+    await performWindowCloseTasks('2');
+
+    expect(mockRequestNoRetry).toHaveBeenCalledWith(
+      expect.stringContaining('sendReceiveProjects'),
+      ['p1'],
+    );
+  });
+
+  it('does NOT sync a closing window after the user chose "Don\'t sync yet" this session', async () => {
+    stubSettings({ mode: 'simple', firstRunComplete: true });
+    deferAutomaticSyncForSession();
+    mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
+
+    await performWindowCloseTasks('2');
+
+    expect(mockRequestNoRetry).not.toHaveBeenCalled();
+    expect(mockLoggerInfo).toHaveBeenCalledWith(
+      expect.stringContaining('automatic sync deferred for this session'),
+    );
+  });
+
+  it('does NOT sync a closing window while the first successful sync is pending', async () => {
+    stubSettings({ mode: 'simple', firstRunComplete: true, firstSyncState: 'pending' });
+    mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
+
+    await performWindowCloseTasks('2');
+
+    expect(mockRequestNoRetry).not.toHaveBeenCalled();
+    expect(mockLoggerInfo).toHaveBeenCalledWith(expect.stringContaining('no successful sync yet'));
+  });
+
   it('skips the sync and warns when the interface mode cannot be read', async () => {
     mockSettingsGet.mockRejectedValue(new Error('extension host is going away'));
 
@@ -634,7 +1243,7 @@ describe('performWindowCloseTasks', () => {
   it('warns rather than silently syncing nothing when the closing window cannot be asked', async () => {
     // This is the last moment anything can know what the window had open, so an unanswered read is
     // not the same as "nothing was open"
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockRejectedValue(new Error('window is unreachable'));
 
     await performWindowCloseTasks('2');
@@ -646,7 +1255,7 @@ describe('performWindowCloseTasks', () => {
   });
 
   it('swallows a missing or failing S/R command so the window can still close', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
     mockRequestNoRetry.mockRejectedValue(new Error('command not registered'));
 
@@ -655,7 +1264,7 @@ describe('performWindowCloseTasks', () => {
   });
 
   it('swallows unexpected errors and does not throw (exercises the outer try/catch)', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
     mockLoggerInfo.mockImplementationOnce(() => {
       throw new Error('unexpected logging failure');
@@ -672,7 +1281,7 @@ describe('performWindowCloseTasks', () => {
     // The closing window's editors only ever existed in it, so its sync is the only thing that can
     // ever cover them. A quit arriving while it runs used to cancel it with nothing left to sync
     // those projects.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(
       asWindowWebViews([writableEditor('closing-window-project')]),
     );
@@ -720,12 +1329,13 @@ describe('startWindowCloseTasksWithoutWaiting', () => {
     // caller, so the request for what it had open must already be in flight before that — reading
     // it only after learning the interface mode would let the window disappear first.
     let resolveModeRead: (mode: SettingTypes['platform.interfaceMode']) => void = () => {};
-    mockSettingsGet.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveModeRead = resolve;
-        }),
-    );
+    mockSettingsGet.mockImplementation(async (key: string) => {
+      if (key === 'platform.firstRunComplete') return true;
+      if (key === 'platform.firstSyncState') return 'synced';
+      return new Promise((resolve) => {
+        resolveModeRead = resolve;
+      });
+    });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
 
     startWindowCloseTasksWithoutWaiting(['2']);
@@ -749,7 +1359,7 @@ describe('startWindowCloseTasksWithoutWaiting', () => {
   it('lets the window go before the sync settles', async () => {
     // A window that is only changing mode comes back, so it must not sit on screen for as long as a
     // send/receive takes — once per window
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
     const release = holdTheSync();
 
@@ -771,7 +1381,7 @@ describe('startWindowCloseTasksWithoutWaiting', () => {
   it('registers the sync as in flight, so a quit waits for it rather than cancelling it', async () => {
     // This is what keeps a sync nobody is awaiting from being lost: the shutdown waits on the
     // in-flight set before it cancels anything
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
     const release = holdTheSync();
 
@@ -805,7 +1415,7 @@ describe('startWindowCloseTasksWithoutWaiting', () => {
     // mode was in force when the window closed, and the user can switch back before quitting. The
     // power branch then runs a scheduled sync of its own — against projects the held sync may still
     // be writing — and the shutdown ends without the window's edits ever going out.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(asWindowWebViews([writableEditor('p1')]));
     const release = holdTheSync();
 
@@ -841,7 +1451,7 @@ describe('startWindowCloseTasksWithoutWaiting', () => {
     // it. A snapshot taken once at the start misses any sync that registers afterward — which is
     // exactly the sync most likely to still be running, since it is the one whose window closing
     // triggered this shutdown in the first place.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) =>
       asWindowWebViews([writableEditor(`project-${windowId}`)]),
     );
@@ -893,7 +1503,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
     // The send/receive runs one call at a time and refuses the rest outright, so a request per
     // window would cover whichever window got there first and silently drop every sibling — each of
     // them already closed and unable to be asked again.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) =>
       asWindowWebViews([
         writableEditor('shared-project'),
@@ -915,7 +1525,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
   });
 
   it('asks every closing window, and asks each of them once', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) =>
       asWindowWebViews([writableEditor(`window-${windowId}-project`)]),
     );
@@ -927,7 +1537,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
   });
 
   it('a window with nothing writable open contributes nothing and blocks nothing', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) =>
       asWindowWebViews(
         windowId === '3'
@@ -950,7 +1560,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
   it('syncs nothing when no closing window had a writable editor open', async () => {
     // The ordinary empty case, not a failure: every window answered, and none of them had anything
     // a send/receive could push.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockResolvedValue(
       asWindowWebViews([readOnlyViewer('read-only-project')]),
     );
@@ -969,7 +1579,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
     // Each failed read is the last moment anything could know what that window had open, so it is
     // said on its own and naming the window it cost — and one window that cannot answer must not
     // take its siblings' editors down with it.
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) => {
       if (windowId === '3') throw new Error('window is unreachable');
       return asWindowWebViews([writableEditor(`window-${windowId}-project`)]);
@@ -989,7 +1599,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
   });
 
   it('is waited for by the quit drain rather than cancelled', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) =>
       asWindowWebViews([writableEditor(`window-${windowId}-project`)]),
     );
@@ -1081,7 +1691,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
   });
 
   it('reports a failed batch once, for the batch', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViewsForWindow.mockImplementation(async (windowId) =>
       asWindowWebViews([writableEditor(`window-${windowId}-project`)]),
     );
@@ -1104,7 +1714,7 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
   });
 
   it('does nothing at all for an empty list, and registers nothing for the quit to wait on', async () => {
-    mockSettingsGet.mockResolvedValue('simple');
+    stubSettings({ mode: 'simple' });
     mockGetOpenWebViews.mockResolvedValue(openWebViews([]));
 
     startWindowCloseTasksWithoutWaiting([]);
@@ -1117,5 +1727,103 @@ describe('startWindowCloseTasksWithoutWaiting with several windows', () => {
     expect(mockLoggerInfo).not.toHaveBeenCalledWith(
       expect.stringContaining('closing window sync(s) before the shutdown'),
     );
+  });
+});
+
+describe('shouldResumeSyncQueue', () => {
+  it('does not resume for the first window of the process', () => {
+    expect(shouldResumeSyncQueue(true, false)).toBe(false);
+  });
+
+  it('resumes for the first window after an earlier window closed in the same process', () => {
+    expect(shouldResumeSyncQueue(true, true)).toBe(true);
+  });
+
+  it('does not resume for an additional window', () => {
+    expect(shouldResumeSyncQueue(false, true)).toBe(false);
+    expect(shouldResumeSyncQueue(false, false)).toBe(false);
+  });
+});
+
+describe('resumeSyncQueue', () => {
+  const RESUME_REQUEST = 'command:paratextBibleSendReceive.resumeSyncQueue';
+  const methodNotFound = () =>
+    new Error(`${getJsonRpcRequestErrorMessagePrefix(-32601)}: Method not found ${RESUME_REQUEST}`);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetShutdownLatchesForNewSession();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetShutdownLatchesForNewSession();
+  });
+
+  it('sends the resume command once on success', async () => {
+    await resumeSyncQueue();
+
+    expect(mockRequestNoRetry).toHaveBeenCalledTimes(1);
+    expect(mockRequestNoRetry).toHaveBeenCalledWith(RESUME_REQUEST);
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  it('treats method-not-found as nothing to resume: one call, debug log, no retry', async () => {
+    mockRequestNoRetry.mockRejectedValue(methodNotFound());
+
+    await resumeSyncQueue();
+
+    expect(mockRequestNoRetry).toHaveBeenCalledTimes(1);
+    expect(mockLoggerDebug).toHaveBeenCalled();
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  it('retries a transient failure one second later without warning', async () => {
+    mockRequestNoRetry.mockRejectedValueOnce(new Error('socket hiccup'));
+
+    const done = resumeSyncQueue();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await done;
+
+    expect(mockRequestNoRetry).toHaveBeenCalledTimes(2);
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  it('warns once and resolves after three failed attempts', async () => {
+    mockRequestNoRetry.mockRejectedValue(new Error('socket hiccup'));
+
+    const done = resumeSyncQueue();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await done;
+
+    expect(mockRequestNoRetry).toHaveBeenCalledTimes(3);
+    expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry once a quit has begun', async () => {
+    mockRequestNoRetry.mockRejectedValue(new Error('socket hiccup'));
+
+    const done = resumeSyncQueue();
+    await vi.advanceTimersByTimeAsync(0);
+    markQuitRequested();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+
+    expect(mockRequestNoRetry).toHaveBeenCalledTimes(1);
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  it('leaves its caller unblocked: a request that never settles keeps only the returned promise pending', async () => {
+    mockRequestNoRetry.mockReturnValue(new Promise(() => {}));
+    let settled = false;
+
+    const pending = resumeSyncQueue().finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(settled).toBe(false);
+    expect(mockRequestNoRetry).toHaveBeenCalledTimes(1);
+    expect(pending).toBeInstanceOf(Promise);
   });
 });

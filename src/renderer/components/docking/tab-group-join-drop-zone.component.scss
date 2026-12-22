@@ -1,0 +1,40 @@
+@use './tab-bar-metrics';
+
+// rc-dock's own z-index for its edge-split layer (`.dock-drop-edge` in
+// node_modules/rc-dock/style/panel.less). Re-check it when upgrading rc-dock.
+$rc-dock-drop-edge-z-index: 100;
+
+// Covers the same rect as rc-dock's `.dock-drop-edge` (moved below the tab bar in
+// dock-layout-wrapper.component.scss), so the zone's percentage inset below resolves against the
+// same width and height `getTabGroupDropRegion` is given. Mounted only while a tab or tab group is
+// being dragged (`TabGroupJoinDropZone`), and passes the pointer through everywhere but the zone.
+.dock-layout .dock-panel.dock-style-platform-bible > .platform-tab-group-join-drop-zone-frame {
+  position: absolute;
+  top: tab-bar-metrics.$tab-bar-height;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  // Must paint above `.dock-drop-edge`, a sibling in the same `.dock-panel`. Both are positioned
+  // children of the tab group, and rc-dock appends its layer after this frame, so an equal z-index
+  // would put the layer on top and its hit test would never reach the zone. This orders two siblings
+  // inside one tab group; it is not a page-level layer, so no tier from z-index.ts applies (those
+  // order surfaces above the whole dock layout).
+  z-index: $rc-dock-drop-edge-z-index + 1;
+}
+
+// The center: the frame minus one split band per side. A band is `--split-band-fraction` of the
+// frame's width (left, right) or height (top, bottom) — absolute-position percentages resolve
+// against those — capped at `--split-band-max-depth`. Both come from tab-group-drop-region.util.ts.
+.platform-tab-group-join-drop-zone {
+  position: absolute;
+  inset: min(calc(var(--split-band-fraction) * 100%), var(--split-band-max-depth));
+  pointer-events: auto;
+}
+
+// A floating tab group has no split bands: rc-dock registers no drag-over handler on a floating
+// `.dock-panel`, so no `.dock-drop-edge` ever mounts there. Its whole content joins instead, so a
+// release near its edge does not fall into a band that accepts nothing.
+.dock-fbox .platform-tab-group-join-drop-zone {
+  inset: 0;
+}

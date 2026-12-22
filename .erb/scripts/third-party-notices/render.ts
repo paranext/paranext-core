@@ -8,7 +8,7 @@
  */
 
 import * as crypto from 'crypto';
-import { compareByNameThenVersion, compareStrings } from './compare';
+import { compareByNameThenVersion, compareStrings, npmKey } from './compare';
 import { canonicalText } from './corpus';
 import { parseDeclared } from './declared';
 import { normalizeText } from './package-files';
@@ -18,7 +18,9 @@ import type {
   BundledComponent,
   CopiedPlatformLibrary,
   ExternalExtension,
+  ExternalExtensionListing,
   NamedText,
+  NpmRow,
   ProductBlock,
   Report,
   ReportRow,
@@ -119,6 +121,7 @@ const MISSING_COPYRIGHT_NOTICE: Record<string, string> = {
   'npm-no-text':
     'no copyright notice — an npm manifest has no field for one, and it bundles no license file ' +
     'to carry one',
+  unkeyedOperand: 'no copyright notice — its reviewed exception records none for this license',
 };
 
 /**
@@ -165,6 +168,7 @@ export function canonicalTextCredit({
   copyright,
   hasText,
   inspected = true,
+  unkeyedOperand = false,
 }: {
   name: string;
   version: string;
@@ -173,13 +177,19 @@ export function canonicalTextCredit({
   /** Whether the package ships a license file of its own, which decides what "none" may be said of. */
   hasText: boolean;
   inspected?: boolean;
+  /**
+   * Whether a reviewed exception records per-operand credits and none for this operand: its
+   * determination that the package states no notice for it. The package's own notice must not stand
+   * in, since it belongs to another operand's grant.
+   */
+  unkeyedOperand?: boolean;
 }): string {
   const notice = (copyright || '').replace(/\s+/g, ' ').trim();
   // `hasText` is REQUIRED rather than defaulted: the two wordings make different claims about the
   // package's FILES, and a default picks one of them on behalf of a caller that never said which
   // case it was in - so a package bundling no license file is credited with what its license files
   // state. The notice itself is escaped because this line is Markdown prose; see `inlineText`.
-  const missingKey = `${ecosystem}${hasText ? '' : '-no-text'}`;
+  const missingKey = unkeyedOperand ? 'unkeyedOperand' : `${ecosystem}${hasText ? '' : '-no-text'}`;
   return `\`${name}@${version}\` (${ecosystem}) — ${
     notice ? inlineText(notice) : MISSING_COPYRIGHT_NOTICE[inspected ? missingKey : 'uninspected']
   }`;
@@ -415,14 +425,26 @@ function useCanonicalText(canonical: CollectedTexts, row: ReportRow, hasText: bo
   // text, which puts it in the document's "no license text is reproduced for these" list rather
   // than leaving a reader to notice the missing half.
   if (!corpusTexts.length || corpusTexts.some(({ text }) => !text)) return false;
-  const credit = canonicalTextCredit({
-    name: row.name,
-    version: row.version,
-    ecosystem: label,
-    copyright: row.copyright,
-    hasText,
-    inspected: row.inspected !== false,
-  });
+  // Per operand, because a conjunction's operands are routinely granted by different holders: the
+  // package's first notice belongs to whichever grant its file states first, and printed beside
+  // every operand's text it credits the others to the wrong holder. A reviewed exception records
+  // the right one where they differ - see `Exception.copyrightByOperand`. An operand such an
+  // exception leaves unkeyed is printed as having no notice.
+  const creditFor = (id: string) => {
+    const keyed = row.copyrightByOperand?.[id];
+    return canonicalTextCredit({
+      name: row.name,
+      version: row.version,
+      ecosystem: label,
+      // Where an exception records credits they are its whole determination: an operand with no
+      // key is one the package states no notice for, and the package's own notice would name
+      // another operand's holder beside it.
+      copyright: row.copyrightByOperand ? keyed : row.copyright,
+      unkeyedOperand: row.copyrightByOperand !== undefined && keyed === undefined,
+      hasText,
+      inspected: row.inspected !== false,
+    });
+  };
   corpusTexts.forEach(({ id, text }) => {
     // `useCanonicalText` returns false above unless EVERY operand has a text, so `text` is a
     // string by the time this runs - the all-or-nothing rule is what makes that true.
@@ -433,7 +455,7 @@ function useCanonicalText(canonical: CollectedTexts, row: ReportRow, hasText: bo
     // byte-compared against freshly generated output. A corpus text with CRLF endings would
     // otherwise be permanently unreproducible, failing a long way from its cause.
     if (!canonical.has(id)) canonical.set(id, { text: normalizeText(text), packages: [] });
-    canonical.get(id)?.packages.push(credit);
+    canonical.get(id)?.packages.push(creditFor(id));
   });
   return true;
 }
@@ -560,6 +582,11 @@ function pushPreamble(
    * npm and NuGet dependencies.
    */
   hasAddedComponentSections: boolean,
+  /**
+   * Whether any extension zip built in another repository is itemized. Its packages are rows of the
+   * npm table too, so the clause saying what that table covers has to name the zips.
+   */
+  hasExternalExtensionListings: boolean,
 ): void {
   // Escaped for the reason `inlineText` gives: the name is policy-supplied prose, and a `<` in it
   // would otherwise be swallowed by the Markdown renderer. `repository` is NOT escaped - it sits in
@@ -571,8 +598,10 @@ function pushPreamble(
   //
   // The sentence AFTER it is not: the product and no-product arms each spell the npm-closure clause
   // out in full, because they differ at both ends (the opening names the product and its source
-  // repository, and the tail names the added sections). It is legal prose, so a correction has to be
-  // applied to every arm - and only the no-product arm is byte-compared by the golden fixture.
+  // repository, and the tail names the added sections). Each arm also branches on whether any
+  // extension zip is itemized, since the npm table then covers those zips too. It is legal prose, so
+  // a correction has to be applied to every arm. The golden fixtures byte-compare the no-product arm
+  // without itemized zips (`expected.md`) and the product arm with them (`expected-product.md`).
   out.push(
     `${subject} incorporates the third-party components listed below. Where a component ships a`,
     'license file of its own, that text is reproduced in full, as those licenses require; where it ships',
@@ -582,8 +611,16 @@ function pushPreamble(
     ...(product
       ? [
           `closure of **${subject}**, built from paranext-core by \`${product.repository}\`: the npm`,
-          'packages webpack actually compiled into `dist/` (plus the stylesheet-only packages Tailwind',
-          'inlines before webpack runs, and anything `release/app` ships unbundled beside the bundle), the',
+          ...(hasExternalExtensionListings
+            ? [
+                'packages webpack actually compiled into `dist/` and into the extension zips listed',
+                'below (plus the stylesheet-only packages Tailwind inlines before webpack runs, and',
+                'anything `release/app` ships unbundled beside the bundle), the',
+              ]
+            : [
+                'packages webpack actually compiled into `dist/` (plus the stylesheet-only packages Tailwind',
+                'inlines before webpack runs, and anything `release/app` ships unbundled beside the bundle), the',
+              ]),
           ...(hasAddedComponentSections
             ? [
                 'NuGet closure of the bundled .NET data provider, Electron, and the components that',
@@ -592,9 +629,18 @@ function pushPreamble(
             : ['NuGet closure of the bundled .NET data provider, and Electron.']),
         ]
       : [
-          'closure of **this repository**: the npm packages webpack actually compiled into `dist/` (plus the',
-          'stylesheet-only packages Tailwind inlines before webpack runs, and anything `release/app` ships',
-          'unbundled beside the bundle), the NuGet closure of the bundled .NET data provider, and Electron.',
+          ...(hasExternalExtensionListings
+            ? [
+                'closure of **this repository**: the npm packages webpack actually compiled into `dist/` and into the',
+                'extension zips listed below (plus the stylesheet-only packages Tailwind inlines before webpack runs,',
+                'and anything `release/app` ships unbundled beside the bundle), the NuGet closure of the bundled .NET',
+                'data provider, and Electron.',
+              ]
+            : [
+                'closure of **this repository**: the npm packages webpack actually compiled into `dist/` (plus the',
+                'stylesheet-only packages Tailwind inlines before webpack runs, and anything `release/app` ships',
+                'unbundled beside the bundle), the NuGet closure of the bundled .NET data provider, and Electron.',
+              ]),
         ]),
     'Build and test tooling is excluded because it is not distributed.',
     '',
@@ -603,7 +649,14 @@ function pushPreamble(
       : 'Some of what this repository distributes is neither an npm nor a NuGet package - bundled data,',
     'the system libraries the Linux snap stages from Ubuntu, files copied verbatim out of a source',
     'tree, native libraries taken from the machine that built the installer, third-party programs',
-    'redistributed as separate executables, and extensions packed from other repositories. No scan of',
+    ...(hasExternalExtensionListings
+      ? [
+          'redistributed as separate executables, and extensions packed from other repositories (the zip',
+          'itself, and the bundled packages of a zip whose section says they are not listed). No scan of',
+        ]
+      : [
+          'redistributed as separate executables, and extensions packed from other repositories. No scan of',
+        ]),
     'either graph can reach any of them and none appears as a row below, so each is described in a',
     'section of its own, present only when that build actually carries it: a component that ships',
     'without a row is indistinguishable from one nobody considered.',
@@ -624,9 +677,24 @@ function pushPreamble(
     'are described from `package-lock.json` instead, and named as such below. Regenerate on Linux, or',
     'the file will not match what CI verifies.',
     '',
-    '> Generated by `.erb/scripts/third-party-notices/main.ts`. Do not edit by hand; run',
-    '> `npm run build:third-party-notices` after changing production dependencies. CI regenerates it',
-    '> on Linux and fails if the committed copy is out of date. License texts were identified with',
+    // A downstream product regenerates through a command of its own, which runs this generator
+    // inside its clone of this repository - so its preamble names that repository's README rather
+    // than `build:third-party-notices`, a script its own repository does not define. Its CI does run
+    // this repository's `verify:third-party-notices` scripts in that clone, so their names and
+    // behavior are a contract with it. CI only ever verifies, in either place: regeneration is a
+    // deliberate act on a developer's machine, whose diff a human reads before committing.
+    ...(product
+      ? [
+          "> Generated by paranext-core's `.erb/scripts/third-party-notices/main.ts`, run from",
+          `> \`${product.repository}\`. Do not edit by hand; regenerate it as that repository's README`,
+          '> describes after changing production dependencies. CI re-derives it on Linux and fails if',
+          '> the committed copy is out of date. License texts were identified with',
+        ]
+      : [
+          '> Generated by `.erb/scripts/third-party-notices/main.ts`. Do not edit by hand; run',
+          '> `npm run build:third-party-notices` after changing production dependencies. CI re-derives',
+          '> it on Linux and fails if the committed copy is out of date. License texts were identified with',
+        ]),
     `> licensee ${licenseeVersion} against the SPDX license list ${corpusVersion}; both versions are`,
     '> recorded in `THIRD-PARTY-NOTICES.lock.json` so a verdict that moved because the matcher was',
     '> upgraded stays distinguishable from one that moved because a license changed.',
@@ -778,8 +846,8 @@ function pushLexicalDatabaseSection(
     'more broadly than the paragraph below does \u2014 and the narrower reading below is the one this',
     'project relies on.',
     '',
-    'UBS Dictionary of Biblical Hebrew \u00a9 United Bible Societies, 2023. Adapted from Semantic Dictionary',
-    'of Biblical Hebrew \u00a9 2000-2023 United Bible Societies. Licensed under',
+    'UBS Dictionary of Biblical Hebrew \u00a9 United Bible Societies, 2026. Adapted from Semantic Dictionary',
+    'of Biblical Hebrew \u00a9 2000-2026 United Bible Societies. Licensed under',
     '[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).',
     '',
     'UBS Dictionary of the Greek New Testament \u00a9 United Bible Societies, 2023. Adapted from Semantic',
@@ -1002,30 +1070,82 @@ function addSeparateProgramTexts(
     });
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+export function joinNames(names: string[]): string {
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The heading of the section that lists the extensions packed from other repositories.
+ *
+ * The section's wording is shared with `read-external-listings.ts`, which reads it back for the
+ * `audit:shipped` script, so a change to it here changes what that reader accepts.
+ */
+export const EXTERNAL_EXTENSIONS_HEADING = '## Extensions packed from other repositories';
+
+/** The sentence that opens the paragraph under a not-itemized extension's heading. */
+export const NOT_ITEMIZED_SENTENCE =
+  'Its bundled dependencies are **not itemized** in this document.';
+
+/** The heading over one checkout's listing, naming its extensions and the checkout. */
+export function externalListingHeading(extensions: string[], checkoutName: string): string {
+  return `### ${joinNames(extensions.map(inlineText))} (built in ${inlineText(checkoutName)})`;
+}
+
+/** The paragraph under a listing's heading that names the packages the listing includes. */
+export function externalListingRowsParagraph(extensionCount: number, packages: NpmRow[]): string {
+  return (
+    `${extensionCount === 1 ? 'Its' : 'Their'} bundled npm packages, listed under ` +
+    `"npm production dependencies" below, include ${packageNames(packages)}.`
+  );
+}
+
 /** Extensions packed from other repositories - see `external-extensions.ts`. */
-function pushExternalExtensionsSection(
+export function pushExternalExtensionsSection(
   out: string[],
   externalExtensions: Record<string, ExternalExtension>,
+  listings: ExternalExtensionListing[],
 ): void {
-  const entries = Object.entries(externalExtensions).sort(([first], [second]) =>
-    compareStrings(first, second),
+  // An itemized entry appears inside its checkout's listing heading, so only the omissions get a
+  // heading of their own.
+  const entries = Object.entries(externalExtensions)
+    .filter(([, entry]) => !entry.itemized)
+    .sort(([first], [second]) => compareStrings(first, second));
+  const sortedListings = [...listings].sort((first, second) =>
+    compareStrings(first.checkoutName, second.checkoutName),
   );
-  if (!entries.length) return;
-  out.push('## Extensions packed from other repositories', '');
+  if (!entries.length && !sortedListings.length) return;
+  out.push(EXTERNAL_EXTENSIONS_HEADING, '');
   out.push(
     'The installer also carries these extensions, built in other repositories and packed as zips',
     'beside the ones built here. Each bundles every dependency outside the extension host’s',
-    'externals list, and no module manifest describes that bundle, so the packages inside it have no',
-    'rows above. That is an omission this document records rather than hides.',
+    'externals list. The bundled packages of the extensions itemized here have rows under "npm',
+    'production dependencies" below; any extension marked not itemized is an omission this document',
+    'records rather than hides.',
     '',
   );
-  entries.forEach(([name, entry]) => {
+  sortedListings.forEach((listing) => {
+    // "include" rather than "are": the paranext-core packages a zip reaches only as prebuilt-lib
+    // leaves of a linked library are not collected for the checkout, so this list can be short of
+    // everything the zips carry even though each of those packages has a row of its own.
     out.push(
-      `### ${name}`,
+      externalListingHeading(listing.extensions, listing.checkoutName),
       '',
-      `Its bundled dependencies are **not itemized** in this document. ${entry.reason}`,
+      externalListingRowsParagraph(listing.extensions.length, listing.packages),
       '',
     );
+    // Every entry's reason is required, itemized or not, and it is where a caveat about what the
+    // itemization does not cover lives - so it is reproduced here rather than dropped with the
+    // entry's own heading. Verbatim, as the not-itemized reason below is: see
+    // `ExternalExtension.reason`.
+    listing.extensions.forEach((extension) => {
+      const reason = externalExtensions[extension]?.reason;
+      if (reason) out.push(`**${inlineText(extension)}:** ${reason}`, '');
+    });
+  });
+  entries.forEach(([name, entry]) => {
+    out.push(`### ${name}`, '', `${NOT_ITEMIZED_SENTENCE} ${entry.reason}`, '');
   });
 }
 
@@ -1117,7 +1237,7 @@ function pushDotnetSection(
     'package-level view does not reproduce.',
     '',
     'Excluded from the table: packages that contribute no runtime, native, or resource asset (MSBuild',
-    'and analyzer tooling, metapackages), and packages whose assemblies the .NET 8 shared framework',
+    'and analyzer tooling, metapackages), and packages whose assemblies the .NET 10 shared framework',
     'supersedes. Those belong to the .NET runtime itself, which is bundled by the self-contained',
     'publish and is licensed by Microsoft under the MIT License',
     '(<https://github.com/dotnet/runtime/blob/main/LICENSE.TXT>).',
@@ -1341,7 +1461,6 @@ function assertNpmRowsAccountedFor(
   }: NpmAccount,
   canonical: CollectedTexts,
 ): void {
-  const rowKey = (row: { name: string; version: string }) => `${row.name}@${row.version}`;
   const named = new Set(
     [
       ...noTextCanonical,
@@ -1350,18 +1469,18 @@ function assertNpmRowsAccountedFor(
       ...unreadNoCanonical,
       ...platformOnly,
       ...platformOnlyNoCanonical,
-    ].map(rowKey),
+    ].map(npmKey),
   );
   // "Fully reproduced" is its own file AND, for a conjunction, the canonical texts of the operands
   // it does not carry. Anything else owes the reader a sentence saying so.
   const unaccounted = npmDescribed.filter(
-    (row) => !(row.hasText && (!row.compound || row.hasCanonicalText)) && !named.has(rowKey(row)),
+    (row) => !(row.hasText && (!row.compound || row.hasCanonicalText)) && !named.has(npmKey(row)),
   );
   if (unaccounted.length)
     throw new Error(
       `${unaccounted.length} npm package(s) have no license text reproduced in full and are named ` +
         'in none of the paragraphs that account for that: ' +
-        `${unaccounted.map((row) => `${row.name}@${row.version}`).join(', ')}. ` +
+        `${unaccounted.map(npmKey).join(', ')}. ` +
         'Every such package must appear in one of them - the document otherwise omits, silently, ' +
         'the fact that nothing of theirs is reproduced.',
     );
@@ -1379,7 +1498,7 @@ function assertNpmRowsAccountedFor(
     throw new Error(
       `${overclaimed.length} npm package(s) are named in a paragraph stating their canonical ` +
         'license text is reproduced, but no canonical text was reproduced for them: ' +
-        `${overclaimed.map((row) => `${row.name}@${row.version}`).join(', ')}.`,
+        `${overclaimed.map(npmKey).join(', ')}.`,
     );
 }
 
@@ -1560,6 +1679,7 @@ export function render({
   copiedPlatformLibraries = {},
   separatePrograms = {},
   externalExtensions = {},
+  externalExtensionListings = [],
   product,
 }: Report): string {
   assertKnownEcosystems(verdicts);
@@ -1585,7 +1705,10 @@ export function render({
     corpusVersion,
     licenseeVersion,
     product,
-    Object.keys(separatePrograms).length > 0 || Object.keys(externalExtensions).length > 0,
+    Object.keys(separatePrograms).length > 0 ||
+      Object.keys(externalExtensions).length > 0 ||
+      externalExtensionListings.length > 0,
+    externalExtensionListings.length > 0,
   );
   pushOpenQuestions(out, openPolicyQuestions);
   pushElectronSection(out, shipsElectron);
@@ -1594,7 +1717,7 @@ export function render({
   pushSnapSection(out, snapStagePackages, snapStagePackageLicenses, snapCopyrightTexts);
   pushCopiedPlatformLibrarySection(out, copiedPlatformLibraries);
   pushSeparateProgramsSection(out, separatePrograms);
-  pushExternalExtensionsSection(out, externalExtensions);
+  pushExternalExtensionsSection(out, externalExtensions, externalExtensionListings);
   pushDotnetSection(out, dotnetDescribed, copiedPlatformLibraries);
   pushNpmSection(out, npmDescribed, npmAccount);
   assertNpmRowsAccountedFor(npmDescribed, npmAccount, canonical);

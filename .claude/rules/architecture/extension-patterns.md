@@ -49,6 +49,10 @@ Derive contextual inputs from state — do not add them as open parameters:
 
 A structured request object / discriminated-union result that diverges from the sibling shape is over-engineering unless you can name a behavior the bare signature genuinely can't express. Internal behavior (e.g. dedup — reuse an existing web view instead of opening a duplicate) can still be preserved behind the conforming signature by passing the existing id to the web-view open helper, so conforming the public shape does not force you to drop it.
 
+## Project Lists
+
+A list for picking or opening a project must leave out, or show disabled with the reason, projects whose metadata has `unsupportedReason`: see "Projects that cannot be opened" in [Paranext-Core-Patterns.md](../../../.context/standards/Paranext-Core-Patterns.md).
+
 ## Service Lifecycle
 
 - Create service → Register with PAPI → Add to `context.registrations`
@@ -60,5 +64,10 @@ A structured request object / discriminated-union result that diverges from the 
 - Registration cleanup → ESLint: registration-cleanup
 - Method metadata → ESLint: registration-structure
 - File naming → ESLint: webview-file-naming, service-file-naming
+
+These `paranext/*` rules are in the strict config (`.eslintrc.strict.js`), which CI runs on
+extension code. CI fails only on errors: `registration-cleanup` and `registration-structure` are
+errors in an extension's `main.ts` and warnings elsewhere, and `service-file-naming` is always a
+warning, so check the warnings in review.
 
 See [Extension-Development-Guide.md](../../../.context/standards/Extension-Development-Guide.md) for details.

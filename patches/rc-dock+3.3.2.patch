@@ -1,8 +1,71 @@
+diff --git a/node_modules/rc-dock/es/DockData.d.ts b/node_modules/rc-dock/es/DockData.d.ts
+index c210270..164cd78 100644
+--- a/node_modules/rc-dock/es/DockData.d.ts
++++ b/node_modules/rc-dock/es/DockData.d.ts
+@@ -45,6 +45,13 @@ export interface TabGroup {
+      * If you don't need to show extra content in this case, just return null.
+      */
+     panelExtra?: (panel: PanelData, context: DockContext) => React.ReactElement;
++    /**
++     * patch-package notes:
++     *
++     * A component to render the tab bar's tab list in place of rc-tabs' `TabNavList`. It receives
++     * the props rc-tabs passes to its own `TabNavList`. Default: rc-tabs' `TabNavList`.
++     */
++    tabNavList?: React.ComponentType<any>;
+     /**
+      * When creating float panel from dragging, DockLayout would use the original panel's size.
+      * Use this to defined the [min, max] allowed with for the default size of a float panel.
 diff --git a/node_modules/rc-dock/es/DockLayout.js b/node_modules/rc-dock/es/DockLayout.js
-index bac288d..6e25d88 100644
+index bac288d..e720db7 100644
 --- a/node_modules/rc-dock/es/DockLayout.js
 +++ b/node_modules/rc-dock/es/DockLayout.js
-@@ -258,7 +258,17 @@ export class DockLayout extends DockPortalManager {
+@@ -161,6 +161,44 @@ export class DockLayout extends DockPortalManager {
+      * @param floatPosition @inheritDoc
+      */
+     dockMove(source, target, direction, floatPosition) {
++        /**
++         * patch-package notes:
++         *
++         * A drag keeps the tab or panel object it found at drag start (`DragState.setData`), and
++         * every drop target passes that object here. Any layout change during the drag that
++         * replaces the object — `updateTab` with new tab data does, and the app calls it for tab
++         * title, flash, focus and web view state changes — leaves it stale: removing it walks its
++         * old `parent` chain and rebuilds the root box from the layout as it was at drag start, so
++         * the drop loses the tab (when docking against the root box) or duplicates it (when the
++         * destination also changed). The target can be stale the same way, since the drag manager
++         * reads a drop target's handlers when the pointer enters it, and a handler that closes over
++         * its render-time panel keeps that panel. Look both objects up by id in the current layout
++         * instead. A source that isn't in the layout keeps the object passed in, since that is
++         * also how callers add a new tab. A target given as an id is looked up the same way, so the
++         * self-drop checks below apply to it too, and the move treats it as an object target,
++         * updating it after the source is removed. rc-dock's own string branch skips that update,
++         * which duplicates a tab moved into its own group by id. An id that isn't in the layout
++         * stays a string and reaches that branch, which can't find it either, so a docking move
++         * removes the source and doesn't re-add it, as in unpatched rc-dock.
++         */
++        if (source && source.id != null) {
++            source = this.find(source.id, Algorithm.Filter.AnyTabPanel) || source;
++        }
++        const targetId = typeof target === 'string' ? target : target && target.id;
++        if (targetId != null) {
++            target = this.find(targetId, Algorithm.Filter.All) || target;
++        }
++        if (source && target && typeof target !== 'string' && direction !== 'float') {
++            // Dropped onto itself, or a whole tab group dropped next to one of its own tabs. rc-dock's
++            // own drop handlers check these by object identity, which a replaced object gets past. A
++            // float ignores the target, and a tab group's own float drop targets pass the group itself.
++            if (target.id === source.id) {
++                return;
++            }
++            if ('tabs' in source && !('tabs' in target) && !('children' in target) && target.parent && target.parent.id === source.id) {
++                return;
++            }
++        }
+         let layout = this.getLayout();
+         if (direction === 'maximize') {
+             layout = Algorithm.maximize(layout, source);
+@@ -258,7 +296,17 @@ export class DockLayout extends DockPortalManager {
                  if (!makeActive) {
                      // restore the previous activeId
                      panelData.activeId = activeId;
@@ -21,7 +84,7 @@ index bac288d..6e25d88 100644
                  }
              }
              else if (makeActive && panelData.activeId !== id) {
-@@ -316,7 +326,21 @@ export class DockLayout extends DockPortalManager {
+@@ -316,7 +364,21 @@ export class DockLayout extends DockPortalManager {
          if (dropRect) {
              if (direction === 'remove') {
                  this.setState((oldStates) => {
@@ -45,7 +108,7 @@ index bac288d..6e25d88 100644
                      }
                      return {};
 diff --git a/node_modules/rc-dock/es/DockTabs.js b/node_modules/rc-dock/es/DockTabs.js
-index bce7122..3249feb 100644
+index bce7122..0555ba7 100644
 --- a/node_modules/rc-dock/es/DockTabs.js
 +++ b/node_modules/rc-dock/es/DockTabs.js
 @@ -24,8 +24,26 @@ function findParentPanel(element) {
@@ -77,3 +140,119 @@ index bce7122..3249feb 100644
  }
  export class TabCache {
      constructor(context) {
+@@ -51,7 +69,19 @@ export class TabCache {
+                 // when it's the only tab in a float panel, skip this drag, let parent tab bar handle it
+                 return;
+             }
+-            let panelElement = findParentPanel(this._ref);
++            /**
++             * patch-package notes:
++             *
++             * A drag normally starts from the tab's header in the tab bar (`_ref`). A tab group's own
++             * tab list (`TabGroup.tabNavList`) may show a tab only in its overflow list, so the tab has
++             * no header in the bar: `_ref` is unset, or a node no longer in the document. Start the
++             * drag from the header that was pressed instead, and size a floated tab from its panel,
++             * found by id because the overflow list is not inside the panel.
++             */
++            let ref = this._ref && this._ref.isConnected ? this._ref : e.component.element;
++            let panelElement = findParentPanel(ref) ||
++                Array.from(ref.ownerDocument.querySelectorAll('.dock-panel')).find((element) => element.dataset.dockid === panel.id) ||
++                null;
+             let tabGroup = this.context.getGroup(this.data.group);
+             let [panelWidth, panelHeight] = getFloatPanelSize(panelElement, tabGroup);
+             e.setData({
+@@ -59,7 +89,7 @@ export class TabCache {
+                 panelSize: [panelWidth, panelHeight],
+                 tabGroup: this.data.group
+             }, this.context.getDockId());
+-            e.startDrag(this._ref.parentElement, this._ref.parentElement);
++            e.startDrag(ref.parentElement, ref.parentElement);
+         };
+         this.onDragOver = (e) => {
+             var _a, _b;
+@@ -216,7 +246,15 @@ export class DockTabs extends React.PureComponent {
+                     panelExtraContent = maxBtn;
+                 }
+             }
+-            return (React.createElement(DockTabBar, Object.assign({ onDragStart: onPanelDragStart, onDragMove: onPanelDragMove, onDragEnd: onPanelDragEnd, TabNavList: TabNavList, isMaximized: panelData.parent.mode === 'maximize' }, props, { extra: panelExtraContent })));
++            /**
++             * patch-package notes:
++             *
++             * A tab group can supply its own tab-bar component (`TabGroup.tabNavList`) in place of
++             * the one rc-tabs passes in. `DockTabBar` renders it inside its `.dock-bar` drag source
++             * with the same props rc-tabs' own `TabNavList` gets, so a group that sets nothing keeps
++             * rc-tabs' scrolling tab bar unchanged.
++             */
++            return (React.createElement(DockTabBar, Object.assign({ onDragStart: onPanelDragStart, onDragMove: onPanelDragMove, onDragEnd: onPanelDragEnd, TabNavList: group.tabNavList || TabNavList, isMaximized: panelData.parent.mode === 'maximize' }, props, { extra: panelExtraContent })));
+         };
+         this.onTabChange = (activeId) => {
+             this.props.panelData.activeId = activeId;
+diff --git a/node_modules/rc-dock/lib/DockData.d.ts b/node_modules/rc-dock/lib/DockData.d.ts
+index c210270..164cd78 100644
+--- a/node_modules/rc-dock/lib/DockData.d.ts
++++ b/node_modules/rc-dock/lib/DockData.d.ts
+@@ -45,6 +45,13 @@ export interface TabGroup {
+      * If you don't need to show extra content in this case, just return null.
+      */
+     panelExtra?: (panel: PanelData, context: DockContext) => React.ReactElement;
++    /**
++     * patch-package notes:
++     *
++     * A component to render the tab bar's tab list in place of rc-tabs' `TabNavList`. It receives
++     * the props rc-tabs passes to its own `TabNavList`. Default: rc-tabs' `TabNavList`.
++     */
++    tabNavList?: React.ComponentType<any>;
+     /**
+      * When creating float panel from dragging, DockLayout would use the original panel's size.
+      * Use this to defined the [min, max] allowed with for the default size of a float panel.
+diff --git a/node_modules/rc-dock/lib/DockTabs.js b/node_modules/rc-dock/lib/DockTabs.js
+index fe44a18..c93ec9c 100644
+--- a/node_modules/rc-dock/lib/DockTabs.js
++++ b/node_modules/rc-dock/lib/DockTabs.js
+@@ -76,7 +76,19 @@ class TabCache {
+                 // when it's the only tab in a float panel, skip this drag, let parent tab bar handle it
+                 return;
+             }
+-            let panelElement = findParentPanel(this._ref);
++            /**
++             * patch-package notes:
++             *
++             * A drag normally starts from the tab's header in the tab bar (`_ref`). A tab group's own
++             * tab list (`TabGroup.tabNavList`) may show a tab only in its overflow list, so the tab has
++             * no header in the bar: `_ref` is unset, or a node no longer in the document. Start the
++             * drag from the header that was pressed instead, and size a floated tab from its panel,
++             * found by id because the overflow list is not inside the panel.
++             */
++            let ref = this._ref && this._ref.isConnected ? this._ref : e.component.element;
++            let panelElement = findParentPanel(ref) ||
++                Array.from(ref.ownerDocument.querySelectorAll('.dock-panel')).find((element) => element.dataset.dockid === panel.id) ||
++                null;
+             let tabGroup = this.context.getGroup(this.data.group);
+             let [panelWidth, panelHeight] = Algorithm_1.getFloatPanelSize(panelElement, tabGroup);
+             e.setData({
+@@ -84,7 +96,7 @@ class TabCache {
+                 panelSize: [panelWidth, panelHeight],
+                 tabGroup: this.data.group
+             }, this.context.getDockId());
+-            e.startDrag(this._ref.parentElement, this._ref.parentElement);
++            e.startDrag(ref.parentElement, ref.parentElement);
+         };
+         this.onDragOver = (e) => {
+             var _a, _b;
+@@ -242,7 +254,15 @@ class DockTabs extends React.PureComponent {
+                     panelExtraContent = maxBtn;
+                 }
+             }
+-            return (React.createElement(DockTabBar_1.DockTabBar, Object.assign({ onDragStart: onPanelDragStart, onDragMove: onPanelDragMove, onDragEnd: onPanelDragEnd, TabNavList: TabNavList, isMaximized: panelData.parent.mode === 'maximize' }, props, { extra: panelExtraContent })));
++            /**
++             * patch-package notes:
++             *
++             * A tab group can supply its own tab-bar component (`TabGroup.tabNavList`) in place of
++             * the one rc-tabs passes in. `DockTabBar` renders it inside its `.dock-bar` drag source
++             * with the same props rc-tabs' own `TabNavList` gets, so a group that sets nothing keeps
++             * rc-tabs' scrolling tab bar unchanged.
++             */
++            return (React.createElement(DockTabBar_1.DockTabBar, Object.assign({ onDragStart: onPanelDragStart, onDragMove: onPanelDragMove, onDragEnd: onPanelDragEnd, TabNavList: group.tabNavList || TabNavList, isMaximized: panelData.parent.mode === 'maximize' }, props, { extra: panelExtraContent })));
+         };
+         this.onTabChange = (activeId) => {
+             this.props.panelData.activeId = activeId;

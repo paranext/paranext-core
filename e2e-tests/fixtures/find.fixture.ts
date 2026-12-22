@@ -2,11 +2,10 @@
  * Fixture helpers for Find/Replace E2E tests.
  *
  * Re-exports a custom `test` built on top of app.fixture (worker-scoped Electron instance). The
- * custom `electronApp` fixture launches WITHOUT `DEV_NOISY` so test extensions like helloRock3 do
- * not open their webviews on startup. This keeps the initial webview list clean — without it,
- * helloRock3 opens 3 iframes before the scripture editor, breaking `nth(0)` selectors. Also
- * provides PAPI helpers used in `test.beforeAll` to auto-discover and open a scripture project so
- * the editor hamburger menu is available before tests run.
+ * custom `electronApp` fixture uses the launcher's quiet default, so test extensions like
+ * helloRock3 do not add web views at startup. Also provides PAPI helpers used in `test.beforeAll`
+ * to auto-discover and open a scripture project so the editor hamburger menu is available before
+ * tests run.
  *
  * The tests use a worker-scoped Electron instance (one launch per worker) rather than a test-scoped
  * one, which avoids the cost of 20+ separate Electron launches.
@@ -81,10 +80,7 @@ function setupWEBCopyProject(projectsDir: string): void {
   console.log('[find tests] Created testWEB project from WEB assets with new ID and Editable=T');
 }
 
-// Extend app.fixture but override electronApp to launch without DEV_NOISY.
-// Without this override, helloRock3 opens 3 webviews on startup with DEV_NOISY=true,
-// causing `iframe.web-view nth(0)` to point to a helloRock3 iframe instead of the
-// scripture editor.
+// Extend app.fixture, overriding electronApp to launch against a temp project root.
 export const test = appTest.extend<
   {},
   {
@@ -119,8 +115,6 @@ export const test = appTest.extend<
       // prevents pollution from a previous run's replace operations.
       const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'find-e2e-projects-'));
       setupWEBCopyProject(projectsDir);
-      // DEV_NOISY=false so test extensions (helloRock3, etc.) don't open webviews and shift the
-      // `iframe.web-view nth(0)` selectors; envOverrides is spread last so both win over the defaults.
       // Pin every setting this suite's selectors depend on. `preConfigureSettings` MERGES into the
       // shared dev-appdata settings file and preserves keys it does not set, so anything left
       // unpinned is inherited from whatever the checkout happens to hold, which makes this
@@ -133,6 +127,8 @@ export const test = appTest.extend<
       // - showRegistrationReminderOnStartup: pinned alongside firstRunComplete for the same reason
       //   as smokeAppSettingsOverrides in helpers.ts — otherwise the background registration
       //   recheck can still swap this suite's already-loaded app onto the wizard mid-run.
+      // - internetUseChoiceAsked: see smokeAppSettingsOverrides in helpers.ts — otherwise a
+      //   Power-mode launch can open the Internet & connectivity settings on its own.
       // - interfaceMode: the Find UI differs by mode — Simple mode hides the Find/Replace toggle
       //   and the whole Replace surface (`hideModeToggle`), and makes Find a permanent,
       //   non-closable tab. This suite is written against Simple mode and must declare it rather
@@ -141,6 +137,7 @@ export const test = appTest.extend<
       const restoreSettings = preConfigureSettings({
         'platform.firstRunComplete': true,
         'platform.showRegistrationReminderOnStartup': false,
+        'platform.internetUseChoiceAsked': true,
         'platform.interfaceMode': interfaceMode,
         'platform.interfaceLanguage': ['en'],
       });
@@ -151,7 +148,7 @@ export const test = appTest.extend<
       // stay in the developer's settings file and the temp project dir would leak.
       try {
         const ctx = await launchElectronApp({
-          envOverrides: { DEV_NOISY: 'false', PLATFORM_BIBLE_PROJECT_ROOT_FOLDER: projectsDir },
+          envOverrides: { PLATFORM_BIBLE_PROJECT_ROOT_FOLDER: projectsDir },
         });
         try {
           // Size the window before any test runs. app.fixture (unlike isolated.fixture) never
@@ -257,6 +254,23 @@ export async function openScriptureEditor(projectId: string): Promise<void> {
     [projectId],
     undefined,
     30_000,
+  );
+}
+
+/**
+ * The Find search history the panel shows for `projectId`, read straight from the
+ * `platformScripture.findHistory` data provider, newest first.
+ *
+ * Reading the store instead of opening the panel's history dropdown takes milliseconds rather than
+ * the seconds a click into a web view costs, which matters to a test that has to observe the
+ * history inside the panel's inactivity debounce.
+ */
+export async function getFindHistory(projectId: string): Promise<string[]> {
+  return sendPapiRequestOnce<string[]>(
+    'object:platformScripture.findHistory-data.getHistory',
+    [projectId],
+    undefined,
+    15_000,
   );
 }
 

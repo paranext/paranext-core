@@ -20,15 +20,15 @@ public class DblMigrationOperations : IMigrationOperations
     /// Adapted from `Paratext.Migration.MigrateLanguage`
     /// </summary>
     public LanguageId DetermineBestLangIdToUseForResource(
-        string ldmlLanguageId,
-        string dblLanguageId
+        string languageIdLDML,
+        string languageIdDBL
     )
     {
-        LanguageId ethnologueDblLanguageId = LanguageId.FromEthnologueCode(dblLanguageId);
-        if (string.IsNullOrEmpty(ldmlLanguageId))
+        LanguageId ethnologueDblLanguageId = LanguageId.FromEthnologueCode(languageIdDBL);
+        if (string.IsNullOrEmpty(languageIdLDML))
             return ethnologueDblLanguageId;
 
-        LanguageId ethnologueLdmlLanguageId = LanguageId.FromEthnologueCode(ldmlLanguageId);
+        LanguageId ethnologueLdmlLanguageId = LanguageId.FromEthnologueCode(languageIdLDML);
         if (ethnologueLdmlLanguageId.Code == ethnologueDblLanguageId.Code)
             return ethnologueLdmlLanguageId;
         return ethnologueDblLanguageId;

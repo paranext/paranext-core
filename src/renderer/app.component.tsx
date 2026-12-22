@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
 import { PlatformDockLayout } from '@renderer/components/docking/platform-dock-layout.component';
 import { TestContext } from '@renderer/context/papi-context/test.context';
-import { Route, MemoryRouter as Router, Routes } from 'react-router-dom';
 import './app.component.scss';
 // PT-3920: emit Tailwind `tw:` utilities from core's own source. See src/renderer/styles/tailwind.css.
 import './styles/tailwind.css';
@@ -10,6 +9,7 @@ import { NotificationDisplay } from './components/notification-display';
 import { OverlayHost } from './components/overlay-host.component';
 import { WorkspaceUpdatingOverlay } from './components/overlays/overlay-workspace-updating.component';
 import { ConnectionLostOverlay } from './components/overlays/overlay-connection-lost.component';
+import { ExtensionHostStoppedBanner } from './components/extension-host-stopped-banner/extension-host-stopped-banner.component';
 import { PlatformBibleToolbar } from './components/platform-bible-toolbar';
 import { FirstRunOverlay } from './components/first-run/first-run-overlay.component';
 import { OnboardingTour } from './components/onboarding-tour/onboarding-tour.component';
@@ -35,6 +35,8 @@ function Main() {
   return (
     <TestContext.Provider value="test">
       <PlatformBibleToolbar />
+      {/* In flow directly below the toolbar; the dock clears its measured height. */}
+      <ExtensionHostStoppedBanner />
       <PlatformDockLayout />
       <NotificationDisplay />
       <OverlayHost />
@@ -47,13 +49,7 @@ function Main() {
 }
 
 export function App() {
-  return (
-    <Router>
-      <Routes>
-        <Route path="/" element={<Main />} />
-      </Routes>
-    </Router>
-  );
+  return <Main />;
 }
 
 export default App;

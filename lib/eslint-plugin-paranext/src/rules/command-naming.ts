@@ -1,5 +1,5 @@
 import { ESLintUtils, TSESTree } from '@typescript-eslint/utils';
-import { isValidExtensionIdentifier, suggestFix } from '../utils/naming-patterns';
+import { isValidExtensionIdentifier, renameSuggestions } from '../utils/naming-patterns';
 
 const createRule = ESLintUtils.RuleCreator(() => '');
 
@@ -20,11 +20,12 @@ export default createRule({
       description: "Enforce command naming convention: 'extensionName.commandName' (camelCase)",
       recommended: 'error',
     },
-    fixable: 'code',
+    hasSuggestions: true,
     schema: [],
     messages: {
       invalidCommandName:
-        "Command name '{{actual}}' does not follow the pattern 'extensionName.commandName' (camelCase). Suggested: '{{suggested}}'",
+        "Command name '{{actual}}' does not follow the pattern 'extensionName.commandName' (camelCase)",
+      renameCommand: "Rename to '{{suggested}}' - also update everything that uses the old name",
     },
   },
   defaultOptions: [],
@@ -41,22 +42,14 @@ export default createRule({
 
         const commandName = firstArg.value;
         if (typeof commandName !== 'string') return;
+        if (isValidExtensionIdentifier(commandName)) return;
 
-        // Validate the command name
-        if (!isValidExtensionIdentifier(commandName)) {
-          context.report({
-            node: firstArg,
-            messageId: 'invalidCommandName',
-            data: {
-              actual: commandName,
-              suggested: suggestFix(commandName),
-            },
-            fix(fixer) {
-              const suggested = suggestFix(commandName);
-              return fixer.replaceText(firstArg, `'${suggested}'`);
-            },
-          });
-        }
+        context.report({
+          node: firstArg,
+          messageId: 'invalidCommandName',
+          data: { actual: commandName },
+          suggest: renameSuggestions(firstArg, commandName, 'renameCommand'),
+        });
       },
     };
   },

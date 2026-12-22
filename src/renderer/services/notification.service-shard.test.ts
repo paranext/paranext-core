@@ -86,6 +86,18 @@ describe('notification service shard', () => {
     await startNotificationServiceShard();
   });
 
+  // The e2e toast recorder (`e2e-tests/fixtures/toast-recorder.ts`) dismisses notifications by the
+  // ids it parses from this line, including the ids of notices that update a toast in place.
+  it('logs each notification it receives, with its caller-given id, in the form the e2e toast recorder parses', async () => {
+    await capturedService.send({ message: 'test', severity: 'info', notificationId: 'fixed-id' });
+
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Notification service shard received notification: \{.*"notificationId":"fixed-id".*\}/,
+      ),
+    );
+  });
+
   describe('send with duration', () => {
     it('uses the provided duration when specified', async () => {
       const notification: PlatformNotification = {
@@ -114,6 +126,43 @@ describe('notification service shard', () => {
       expect(mockToastInfo).toHaveBeenCalledWith(
         'test',
         expect.objectContaining({ duration: 10000 }),
+      );
+    });
+
+    it('gives a notification that never times out a close button, so the keyboard can close it', async () => {
+      await capturedService.send({ message: 'test', severity: 'info', duration: 0 });
+
+      expect(mockToastInfo).toHaveBeenCalledWith(
+        'test',
+        expect.objectContaining({ duration: Infinity, closeButton: true }),
+      );
+    });
+
+    it('gives a notification that times out no close button', async () => {
+      await capturedService.send({ message: 'test', severity: 'info', duration: 5000 });
+      await capturedService.send({ message: 'other', severity: 'info' });
+
+      expect(mockToastInfo).toHaveBeenCalledWith(
+        'test',
+        expect.objectContaining({ closeButton: false }),
+      );
+      expect(mockToastInfo).toHaveBeenCalledWith(
+        'other',
+        expect.objectContaining({ closeButton: false }),
+      );
+    });
+
+    it('gives a never-closing notification the caller made non-dismissible no close button', async () => {
+      await capturedService.send({
+        message: 'test',
+        severity: 'info',
+        duration: 0,
+        dismissible: false,
+      });
+
+      expect(mockToastInfo).toHaveBeenCalledWith(
+        'test',
+        expect.objectContaining({ closeButton: false, dismissible: false }),
       );
     });
   });

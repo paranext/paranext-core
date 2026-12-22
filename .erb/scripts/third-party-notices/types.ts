@@ -46,6 +46,8 @@ export type Verdict = {
   usableDisallowedId: string | undefined;
   /** The license file `usableDisallowedId` was read from, which is not always `matchedFile`. */
   usableDisallowedFile: string | undefined;
+  /** The reviewed exception's per-operand credits, where it cleared this row - see `Exception`. */
+  copyrightByOperand?: Record<string, string>;
 };
 
 /** A curated determination about a package whose own metadata establishes nothing. */
@@ -107,6 +109,34 @@ export type Exception = {
   reviewer: string;
   date: string;
   textSha256: string;
+  /**
+   * The copyright notice(s) each operand of a conjunction's grant is made under, keyed by that
+   * operand's SPDX id.
+   *
+   * The credit line beside a canonical text is otherwise the package's own notice, read from the
+   * top of its license files - which, for a file stacking several grants, belongs to one of them.
+   * `posthog-node`'s LICENSE opens with PostHog's Apache-2.0 notice and carries its MIT grants for
+   * code vendored from Sentry, Meta, Expo and AgentCat further down, so without this the MIT
+   * section credits PostHog. `applyException` requires it on every conjunction. Every key must be
+   * an operand of `spdx`, and `spdx` must name more than one identifier, since a single-identifier
+   * row prints no per-operand credit. Each value is one or more notices separated by `; `, each
+   * copied from the pinned license file (or a file `creditFiles` names) whole lines at a time and
+   * never across a blank line; the gate compares them with the files' lines and refuses one it does
+   * not find. Which lines make up a notice, and crediting every notice the file states to the
+   * operand it grants - even one for code the package does not ship today, since an exception
+   * outlives any one version's code - is the reviewer's determination. An operand with no key is
+   * printed as having no notice, and `{}` records that for every operand.
+   */
+  copyrightByOperand?: Record<string, string>;
+  /**
+   * Further files in the package, each by its path relative to the package folder, that a
+   * `copyrightByOperand` credit may be copied from - for an operand whose notice the pinned license
+   * file does not state. `pako`'s LICENSE carries only its MIT grant; the zlib notices its Zlib
+   * operand is granted under are stated in `lib/zlib/README` and the header of every file under
+   * `lib/zlib/`. Not hash-pinned: each credit is matched against the file's lines on every run, so
+   * a version that stops stating a credited notice is refused the run it arrives.
+   */
+  creditFiles?: string[];
 };
 
 /** The choice this project takes among a declared disjunction's operands. */
@@ -279,6 +309,9 @@ export type Policy = {
   externalExtensionsNote?: string;
   /** Keyed by extension name - see `external-extensions.ts`. */
   externalExtensions?: Record<string, ExternalExtension>;
+  externalExtensionCheckoutsNote?: string;
+  /** Keyed by checkout name, which `ExternalExtension.sourceCheckout` records. */
+  externalExtensionCheckouts?: Record<string, ExternalExtensionCheckout>;
   productNote?: string;
   /** Overlay only: the downstream product this run describes. */
   product?: ProductBlock;
@@ -338,16 +371,52 @@ export type ExternalExtension = {
   /**
    * Whether its bundled dependencies have rows in this document.
    *
-   * TODO(PT-4604): only `false` is accepted today.
-   * https://paratextstudio.atlassian.net/browse/PT-4604
+   * `true`: the generator reads the extension's dependencies from the checkout `sourceCheckout`
+   * names, which is then required. `false`: the document states the omission, and `sourceCheckout`
+   * must be absent.
    */
   itemized: boolean;
+  /**
+   * The name of the `Policy.externalExtensionCheckouts` entry for the checkout of the repository
+   * that builds this extension.
+   */
+  sourceCheckout?: string;
   /**
    * A Markdown paragraph, reproduced verbatim in the document - it is NOT escaped, so it may carry
    * a link or other Markdown, and a literal `<`, `*`, `_` or backtick in it renders as Markdown
    * rather than as that character. Matches the `SeparateProgram.reason` precedent.
    */
   reason: string;
+};
+
+/**
+ * Where a source checkout is, and what it must yield before an itemized extension's rows are
+ * trusted.
+ */
+export type ExternalExtensionCheckout = {
+  /**
+   * The folder holding the extensions' source and installed `node_modules`, relative to the
+   * overlay's folder when one is selected, else the base policy file's folder.
+   */
+  path: string;
+  /** Package counts below which the run is refused, so a source that finds almost nothing fails. */
+  minimumPackages: { own: number; core: number; stylesheet: number };
+};
+
+/** One npm package at one version, as `npmKey` writes it: `name@version`. */
+export type NpmRow = { name: string; version: string };
+
+/**
+ * The npm packages one itemized checkout's zips bundle, for the document to list under its
+ * extensions: the checkout's own packages and the paranext-core packages its bundles compile.
+ */
+export type ExternalExtensionListing = {
+  /** The checkout's `externalExtensionCheckouts` key. */
+  checkoutName: string;
+  /** The extensions the policy itemizes from this checkout, sorted. */
+  extensions: string[];
+  /** Sorted by name, then version; one entry per `name@version`. */
+  packages: NpmRow[];
 };
 
 /** One npm package the build establishes as shipping, and how it was reached. */
@@ -491,6 +560,8 @@ export type Report = {
   separatePrograms?: Record<string, SeparateProgram>;
   /** Extensions packed from other repositories - see `external-extensions.ts`. */
   externalExtensions?: Record<string, ExternalExtension>;
+  /** What the itemized external extensions bundle, one listing per checkout. */
+  externalExtensionListings?: ExternalExtensionListing[];
   /** Folder names of the extensions an installer packs - see `packedExtensionNames`. */
   packedExtensions?: string[];
   /**

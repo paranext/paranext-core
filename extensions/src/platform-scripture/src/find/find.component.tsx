@@ -54,6 +54,7 @@ import {
   LanguageStrings,
   LocalizedStringValue,
   makeProjectSelectorCustomData,
+  resolveLocalizedString,
   ScrollGroupId,
   Section,
 } from 'platform-bible-utils';
@@ -123,8 +124,13 @@ export const FIND_LOCALIZED_STRING_KEYS = [
   '%webView_find_replaceAll%',
   '%webView_find_replaceTab%',
   '%webView_find_replaceTerm_placeholder%',
+  '%webView_find_replace_failedMessage%',
+  '%webView_find_replace_markerDeletionError_2%',
   '%webView_find_replace_readOnlyNote%',
   '%webView_find_replace_readOnlyTooltip%',
+  '%webView_find_replace_rollbackFailedMessage%',
+  '%webView_find_replace_skippedAllNResults_2%',
+  '%webView_find_replace_skippedAllOneResult_2%',
   '%webView_find_replace_structureProtectedError%',
   '%webView_find_replace_structureProtectedMarkerTooltip%',
   '%webView_find_replace_structureProtectedNote%',
@@ -203,8 +209,11 @@ export type FindProject = {
   id: string;
   /** Short display name (e.g. an abbreviation). */
   shortName: string;
-  /** Full display name. */
-  fullName: string;
+  /**
+   * Full display name. Optional: a project with no distinct full name omits it rather than
+   * mirroring the short name in, so the picker renders a single line for it.
+   */
+  fullName?: string;
   /** Language name, used by the picker's Language grouping. Omitted when unknown. */
   language?: string;
   /**
@@ -344,6 +353,11 @@ export type FindProps = {
    * `'find'` while this is set so no replace UI is rendered.
    */
   hideModeToggle?: boolean;
+  /**
+   * Whether each result shows the markers its match includes, so the user can see what Replace
+   * would delete. Set it wherever Replace is offered.
+   */
+  shouldShowMarkers?: boolean;
   /** The replacement term entered in replace mode. */
   replaceTerm: string;
   /** Whether to preserve the case of the matched text when replacing. */
@@ -375,6 +389,11 @@ export type FindProps = {
   searchStatus: FindJobStatus | undefined;
   /** The find-job error message, if the status is `errored`. */
   searchError: string | undefined;
+  /**
+   * Why the project cannot be searched, already localized. Shown on its own, in place of
+   * {@link searchError}, when the status is `errored`.
+   */
+  openBlockedMessage?: string;
   /** Percent complete of the running search (0-100). */
   searchProgress: number;
   /** Total number of results the job reports (may exceed loaded results). */
@@ -426,8 +445,11 @@ export type FindProps = {
   onHideResult: (index: number) => void;
   /** Called when the user replaces a single result, by its original index (defaults to focused). */
   onReplace: (resultIndex?: number) => void;
-  /** Called when the user replaces all visible results. */
-  onReplaceAll: () => void;
+  /**
+   * Called when the user replaces all visible results. When omitted, the Replace All button is
+   * hidden.
+   */
+  onReplaceAll?: () => void;
   /** Called to cancel/revert the pending replace operation. */
   onCancelReplace: () => void;
   /** Called when the results container scrolls (drives progressive loading). */
@@ -499,17 +521,18 @@ export const FIND_SIMPLE_PROJECT_SELECTOR_GROUPING_IDS: readonly string[] = ['la
  * projects beyond the open ones would want it without a second round of plumbing.
  */
 export function toFindSelectorRows(projects: readonly FindProject[]): ProjectSelectorProject[] {
-  return [...projects]
-    .sort((a, b) => a.fullName.localeCompare(b.fullName, undefined, { sensitivity: 'base' }))
-    .map((project) => ({
-      id: project.id,
-      shortName: project.shortName,
-      fullName: project.fullName,
-      customData: makeProjectSelectorCustomData({
-        language: project.language,
-        lastUsedAt: project.lastUsedAt,
-      }),
-    }));
+  // Deliberately unsorted. `ProjectSelector` sorts every section it renders itself — every
+  // partition path in `project-selector.rows.ts` runs `compareRows`, which leads with
+  // `compareProjectsByName` — so a sort here would order rows nothing ever reads in that order.
+  return projects.map((project) => ({
+    id: project.id,
+    shortName: project.shortName,
+    fullName: project.fullName,
+    customData: makeProjectSelectorCustomData({
+      language: project.language,
+      lastUsedAt: project.lastUsedAt,
+    }),
+  }));
 }
 
 /**
@@ -577,6 +600,7 @@ export function Find({
   isRegexAllowed,
   activeMode,
   hideModeToggle = false,
+  shouldShowMarkers = false,
   replaceTerm,
   preserveCase,
   isReplacing,
@@ -588,6 +612,7 @@ export function Find({
   focusedResultIndex,
   searchStatus,
   searchError,
+  openBlockedMessage,
   searchProgress,
   totalNumberOfResults,
   numberOfHiddenResults,
@@ -857,6 +882,10 @@ export function Find({
 
   // Only offered when the project actually has extra material. Telling a project with none that
   // Find "can't include" it explains an absence that isn't Find's doing.
+  // TODO(PT-4103): Raw read - renders the key while strings load, and permanently if localization
+  // fails. `no-nullish-localized-fallback` cannot see it (there is no `??`), so it will not turn up
+  // in that sweep's warning list. It is one of many in this file — aria-labels and the preview
+  // options among them — and every raw `localizedStrings[…]` read here belongs to the same sweep.
   const extraMaterialNotSearchedExplanation = useMemo(
     () =>
       hasExcludedExtraMaterial
@@ -871,16 +900,18 @@ export function Find({
   // Supplied only while something is blocked: an always-present explanation would disable scopes
   // everywhere.
   //
-  // Falls back to the key itself, as the library's own `localizeString` does. `localizedStrings` is
-  // an open index signature, so a key that went unrequested reads as `undefined` with no compile
-  // error — and an `undefined` explanation here would leave both scopes ENABLED while the query
-  // gate still rejects them, which is the one outcome worse than showing a raw key.
+  // Always resolves to text: `localizedStrings` is an open index signature, so a key that went
+  // unrequested reads as `undefined` with no compile error, and an `undefined` explanation would
+  // leave both scopes ENABLED while the query gate still rejects them.
   const disabledScopeExplanations = useMemo(() => {
     const blockedScopes = FIND_AVAILABLE_SCOPES.filter((availableScope) =>
       isScopeBlockedByExtraMaterial(availableScope, verseRef.book),
     );
     if (blockedScopes.length === 0) return undefined;
-    const explanation = localizedStrings[EXTRA_MATERIAL_SCOPE_KEY] ?? EXTRA_MATERIAL_SCOPE_KEY;
+    const explanation = resolveLocalizedString(
+      localizedStrings[EXTRA_MATERIAL_SCOPE_KEY],
+      "Find doesn't search extra material.",
+    );
     return Object.fromEntries(blockedScopes.map((blockedScope) => [blockedScope, explanation]));
   }, [verseRef.book, localizedStrings]);
 
@@ -973,9 +1004,21 @@ export function Find({
   const projectSelectorLocalizedStrings = useMemo<ProjectSelectorLocalizedStrings>(
     () => ({
       ...buildProjectSelectorLocalizedStrings(localizedStrings),
-      buttonPlaceholder: localizedStrings['%webView_find_projectFilter_noOpenProjectsOrResources%'],
-      commandEmptyMessage: localizedStrings['%webView_find_projectFilter_noProjectsFound%'],
-      ariaLabel: localizedStrings['%webView_find_projectSelector_label%'],
+      // Each override falls back to Find's own English, not the picker's. The picker's generic
+      // "Select a project" would be actively wrong here: this placeholder reports that there is
+      // nothing to pick, so instructing the user to pick something contradicts it.
+      buttonPlaceholder: resolveLocalizedString(
+        localizedStrings['%webView_find_projectFilter_noOpenProjectsOrResources%'],
+        'No open projects or resources',
+      ),
+      commandEmptyMessage: resolveLocalizedString(
+        localizedStrings['%webView_find_projectFilter_noProjectsFound%'],
+        'No projects found',
+      ),
+      ariaLabel: resolveLocalizedString(
+        localizedStrings['%webView_find_projectSelector_label%'],
+        'Project',
+      ),
     }),
     [localizedStrings],
   );
@@ -1065,7 +1108,8 @@ export function Find({
           </div>
 
           {/* Find/Replace mode toggle — hidden in simple interface mode, where replace is not
-              offered and the panel is find-only. */}
+              offered and the panel is find-only. The selected item's muted-foreground edge marks
+              it, as in the Manage Books Group-by toggle (see BookGridGroupByToggle). */}
           {!hideModeToggle && (
             <ToggleGroup
               type="single"
@@ -1077,13 +1121,13 @@ export function Find({
             >
               <ToggleGroupItem
                 value="find"
-                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=on]:shadow-sm tw:data-[state=off]:text-muted-foreground"
+                className="tw:border tw:border-transparent tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
               >
                 {localizedStrings['%webView_find_findTab%']}
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="replace"
-                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=on]:shadow-sm tw:data-[state=off]:text-muted-foreground"
+                className="tw:border tw:border-transparent tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
               >
                 {localizedStrings['%webView_find_replaceTab%']}
               </ToggleGroupItem>
@@ -1247,14 +1291,16 @@ export function Find({
                 disabled={isReplaceActionBlocked}
                 tooltipText={replaceBlockedTooltipText}
               >
-                <Button
-                  variant="outline"
-                  onClick={onReplaceAll}
-                  disabled={visibleResults.length === 0 || isReplaceUnavailable}
-                >
-                  <ReplaceAll className="tw:h-4 tw:w-4" />
-                  {localizedStrings['%webView_find_replaceAll%']}
-                </Button>
+                {onReplaceAll && (
+                  <Button
+                    variant="outline"
+                    onClick={onReplaceAll}
+                    disabled={visibleResults.length === 0 || isReplaceUnavailable}
+                  >
+                    <ReplaceAll className="tw:h-4 tw:w-4" />
+                    {localizedStrings['%webView_find_replaceAll%']}
+                  </Button>
+                )}
                 <Button
                   onClick={() => onReplace()}
                   disabled={focusedResultIndex === undefined || isReplaceUnavailable}
@@ -1460,9 +1506,10 @@ export function Find({
           <ResultsPlaceholder
             domId={extraMaterialPlaceholderDomId}
             testId={EXTRA_MATERIAL_PLACEHOLDER_TEST_ID}
-            message={
-              localizedStrings[EXTRA_MATERIAL_SCOPE_RESULTS_KEY] ?? EXTRA_MATERIAL_SCOPE_RESULTS_KEY
-            }
+            message={resolveLocalizedString(
+              localizedStrings[EXTRA_MATERIAL_SCOPE_RESULTS_KEY],
+              "Find doesn't search extra material, such as glossaries and front matter. Choose books to search, or go to a Scripture book.",
+            )}
           />
         )}
         {(() => {
@@ -1516,6 +1563,7 @@ export function Find({
                 onCancelReplace={cancelReplace}
                 localizedStrings={searchResultLocalizedStrings}
                 isReplaceMode={activeMode === 'replace'}
+                shouldShowMarkers={shouldShowMarkers}
                 isReplacing={isReplacing}
                 isReplaceBlocked={isReplaceActionBlocked}
                 replaceBlockedTooltipText={replaceBlockedTooltipText}
@@ -1546,7 +1594,10 @@ export function Find({
             searchStatus === 'exceeded') && (
             <p className="tw:font-light tw:text-center">{resultsMessage}</p>
           )}
-          {searchStatus === 'errored' && searchError && (
+          {searchStatus === 'errored' && openBlockedMessage && (
+            <p className="tw:font-light tw:text-center">{openBlockedMessage}</p>
+          )}
+          {searchStatus === 'errored' && !openBlockedMessage && searchError && (
             <p className="tw:font-light tw:text-center">
               {formatReplacementString(localizedStrings['%webView_find_errorOccurred%'], {
                 error: searchError,

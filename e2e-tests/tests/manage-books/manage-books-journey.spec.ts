@@ -1,5 +1,5 @@
 /**
- * ⚠ DESTRUCTIVE — this spec writes to REAL project data, and has never run.
+ * ⚠ PARKED and DESTRUCTIVE — this spec writes to REAL project data, and has never run.
  *
  * It drives book-mutating actions against whatever projects the running app has, with no restore.
  * `playwright-cdp.config.ts` testIgnores this whole directory for that reason, and it is not a
@@ -114,8 +114,8 @@ test.describe('Manage Books Journey Tests (Cross-WP / Cross-Mode)', () => {
    * journey tests do not drift from the per-WP idiom.
    *
    * The entry point lives in the editor hamburger rather than the application main menu (reserved
-   * `platform.manageBooks` default group in the Project section). The hamburger button and its
-   * Radix menu both render INSIDE the editor's iframe.
+   * `platform.manageBooks` default group in the Project section). The hamburger button renders
+   * inside the editor's iframe; its menu opens in the main window's document.
    */
   async function openManageBooks(mainPage: Page): Promise<FrameLocator> {
     await openFromEditorHamburger(mainPage, {

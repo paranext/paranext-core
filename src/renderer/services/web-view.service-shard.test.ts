@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { ProcessType } from '@shared/global-this.model';
 import { TAB_TYPE_WEBVIEW } from '@shared/models/docking-framework.model';
@@ -8,8 +9,13 @@ import type {
   SavedTabInfo,
   WebViewTabProps,
 } from '@shared/models/docking-framework.model';
-import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import {
+  SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+  type SavedWebViewDefinition,
+  type WebViewDefinition,
+} from '@shared/models/web-view.model';
+import {
+  EVENT_NAME_ON_DID_CLOSE_WEB_VIEW,
   EVENT_NAME_ON_DID_OPEN_WEB_VIEW,
   EVENT_NAME_ON_DID_UPDATE_WEB_VIEW,
 } from '@shared/services/web-view.service-model';
@@ -27,8 +33,8 @@ const ANCHOR_WEB_VIEW_TYPE = 'platformScriptureEditor.bibleTexts';
 const SUPPLEMENT_TAB_ID = 'supplement-tab';
 /**
  * The setting the mocked supplement entry is gated on. A supplement entry without one is enabled
- * unconditionally, which would leave the flag-off branch of the load — the one a vanilla build
- * takes — unreachable from this file, and the flag read itself unobservable.
+ * unconditionally, which would leave the flag-off branch of the load unreachable from this file,
+ * and the flag read itself unobservable.
  */
 const SUPPLEMENT_FLAG_SETTING = 'test.isSupplementEnabled';
 
@@ -151,6 +157,15 @@ vi.mock('@renderer/services/web-view-content-zoom.service', () => ({
   setContentZoomActiveArea: setContentZoomActiveAreaMock,
 }));
 
+// The real guard locks this jsdom window's `Error` and `Document.prototype` and refuses a second
+// install; see "The renderer's `createElement` guard" in Security-Guide.md
+vi.mock('@renderer/services/renderer-create-element-guard.util', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@renderer/services/renderer-create-element-guard.util')
+  >()),
+  installCreateElementGuard: vi.fn(() => ({ rendererBundleFileName: '' })),
+}));
+
 // The host only needs the `TAB_TYPE_SETTINGS_TAB` string constant from this component file, but
 // the real file transitively imports the entire `papi-frontend.service` service graph (dozens of
 // unrelated services). Stub it directly rather than mocking that whole graph.
@@ -161,8 +176,6 @@ vi.mock('@renderer/services/usersnap.service', () => ({
   closeOpenUsersnapForm: vi.fn(),
   isUsersnapFormCurrentlyOpen: vi.fn(),
   openUsersnapForm: vi.fn(),
-  USERSNAP_PROJECT_REPORT_ISSUE_API_KEY: '',
-  USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY: '',
 }));
 
 const { settingsGetMock, settingsSubscribeMock } = vi.hoisted(() => ({
@@ -716,6 +729,23 @@ async function importHost() {
   return import('@renderer/services/web-view.service-shard');
 }
 
+// Every import of the shard after `vi.resetModules()` starts its own dock layout `AsyncVariable`,
+// and so does unregistering one. Each rejects after a 10-second timeout if no dock layout registers,
+// and most tests never register one (or unregister it and never register again). Nothing awaits
+// that rejection, so it would surface as an unhandled error in whichever test is running 10 seconds
+// later, failing the run whenever this file takes longer than that, as it does on slow CI runners.
+// Handling the variable of the instance the test ends with keeps it quiet. In a test that never
+// imported the shard, this import evaluates a fresh instance only so its timeout is handled as well.
+// This reaches only the instance in the module registry when the test ends: a test that calls
+// `vi.resetModules()` partway through must register a dock layout on each earlier instance, or
+// catch that instance's `getDockLayout()` itself.
+afterEach(async () => {
+  const host = await importHost();
+  host.getDockLayout().catch(() => {
+    // The rejection only reports that no dock layout registered, which is expected in a test.
+  });
+});
+
 // File-wide, not per-describe: several describes register a dock layout (which subscribes to
 // webview open/update events for the last-opened-project cache), and few of them ever call the
 // returned unregister function. Without this, a still-subscribed handler from an earlier test
@@ -767,6 +797,25 @@ describe('handleSwitchToSimpleMode', () => {
     sendCommandMock.mockImplementation(async (command: string) =>
       command === 'platform.getWindows' ? windows : undefined,
     );
+  }
+
+  /**
+   * Runs a switch whose lookup hangs, on fake timers advanced just past the cold-start bound plus
+   * the two paint waits around it, so the bound is what ends the switch rather than a real wait.
+   */
+  async function switchToSimpleModePastTheColdStartBound(
+    host: Awaited<ReturnType<typeof importHost>>,
+  ): Promise<void> {
+    vi.useFakeTimers();
+    try {
+      const switching = host.handleSwitchToSimpleMode();
+      await vi.advanceTimersByTimeAsync(
+        host.COLD_START_LOOKUP_TIMEOUT_MS + 2 * host.PAINT_WAIT_TIMEOUT_MS,
+      );
+      await switching;
+    } finally {
+      vi.useRealTimers();
+    }
   }
 
   it('a window that is not the primary does no switch work at all', async () => {
@@ -912,7 +961,8 @@ describe('handleSwitchToSimpleMode', () => {
     // (getMostRecentProjectId's getRecentProjects call) - proven by the cached id reaching
     // buildSimpleLayoutForProject directly above. dataProviderGetMock is legitimately still called
     // with this same id post-switch, for the unrelated recordProjectOpened side effect (see the
-    // dedicated tests for that behavior below).
+    // dedicated tests for that behavior below). Nor is the cached id looked up again: only a
+    // project whose lookup succeeded and showed it usable is ever cached.
     expect(getMetadataForProjectMock).not.toHaveBeenCalled();
   });
 
@@ -1037,6 +1087,29 @@ describe('handleSwitchToSimpleMode', () => {
     expect(getLastOpenedProject()).toEqual({ id: 'proj-editable-fallback' });
   });
 
+  it('slow path: tries the next recent candidate when the most-recent one carries an unsupportedReason', async () => {
+    const host = await importHost();
+    const fakeDockLayout = createFakeDockLayout();
+    host.registerDockLayout(fakeDockLayout);
+    const getRecentProjects = vi.fn(async () => ['proj-sba', 'proj-p1']);
+    dataProviderGetMock.mockImplementation(async (dataProviderId: string) =>
+      dataProviderId === 'platformScripture.recentlyOpenedProjects'
+        ? { getRecentProjects }
+        : undefined,
+    );
+    getMetadataForProjectMock.mockImplementation(async (projectId: string) =>
+      projectId === 'proj-sba'
+        ? { unsupportedReason: '%project_unsupported_studyBibleAdditions%' }
+        : {},
+    );
+
+    await host.handleSwitchToSimpleMode();
+
+    expect(buildSimpleLayoutForProjectMock).toHaveBeenCalledWith('proj-p1');
+    const { getLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
+    expect(getLastOpenedProject()).toEqual({ id: 'proj-p1' });
+  });
+
   it('slow path: falls back to the bare layout when every recent candidate is a published resource, and does not cache any of them', async () => {
     const host = await importHost();
     const fakeDockLayout = createFakeDockLayout();
@@ -1056,11 +1129,69 @@ describe('handleSwitchToSimpleMode', () => {
     expect(getLastOpenedProject()).toBeUndefined();
   });
 
-  it('slow path: falls back to the bare layout and warns if resolving whether the project is published hangs past the cold-start bound', async () => {
+  it('slow path: checks every recent candidate concurrently, so a run of published resources ahead of an editable project cannot exhaust the cold-start bound', async () => {
     const host = await importHost();
     const fakeDockLayout = createFakeDockLayout();
     host.registerDockLayout(fakeDockLayout);
-    const getRecentProjects = vi.fn(async () => ['proj-recent-slow-published-check']);
+    // Eight resources ahead of the one usable project. A build whose titlebar picker offered
+    // resources recorded each one opened in the recents list, so a head like this can still occur.
+    const resourceIds = Array.from({ length: 8 }, (_unused, index) => `proj-resource-${index}`);
+    const getRecentProjects = vi.fn(async () => [...resourceIds, 'proj-editable']);
+    dataProviderGetMock.mockImplementation(async (dataProviderId: string) =>
+      dataProviderId === 'platformScripture.recentlyOpenedProjects'
+        ? { getRecentProjects }
+        : undefined,
+    );
+    // Concurrency is asserted directly rather than inferred from wall-clock time: every lookup
+    // parks on one gate, so all nine can only be in flight at once if the walk fans them out.
+    // A sequential walk reaches exactly one and this never gets past `waitFor`.
+    const inFlight: string[] = [];
+    let releaseLookups = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseLookups = resolve;
+    });
+    getMetadataForProjectMock.mockImplementation(async (projectId: string) => {
+      inFlight.push(projectId);
+      await gate;
+      return projectId === 'proj-editable' ? {} : { isPublished: true };
+    });
+
+    const switching = host.handleSwitchToSimpleMode();
+    await vi.waitFor(() => expect(inFlight).toHaveLength(resourceIds.length + 1));
+    releaseLookups();
+    await switching;
+
+    expect(buildSimpleLayoutForProjectMock).toHaveBeenCalledWith('proj-editable');
+    const { logger } = await import('@shared/services/logger.service');
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('Timed out'));
+  });
+
+  it('slow path: opens a recent candidate whose usability lookup failed, but does not cache it', async () => {
+    const host = await importHost();
+    const fakeDockLayout = createFakeDockLayout();
+    host.registerDockLayout(fakeDockLayout);
+    const getRecentProjects = vi.fn(async () => ['proj-lookup-failed']);
+    dataProviderGetMock.mockImplementation(async (dataProviderId: string) =>
+      dataProviderId === 'platformScripture.recentlyOpenedProjects'
+        ? { getRecentProjects }
+        : undefined,
+    );
+    getMetadataForProjectMock.mockRejectedValue(new Error('PDP unreachable'));
+
+    await host.handleSwitchToSimpleMode();
+
+    // A failed lookup must never lock the user out of a real project, so the switch still opens
+    // it. Caching it would make every later switch take it unchecked.
+    expect(buildSimpleLayoutForProjectMock).toHaveBeenCalledWith('proj-lookup-failed');
+    const { getLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
+    expect(getLastOpenedProject()).toBeUndefined();
+  });
+
+  it('slow path: falls back to the bare layout, warns, and caches nothing if resolving whether the project is usable hangs past the cold-start bound', async () => {
+    const host = await importHost();
+    const fakeDockLayout = createFakeDockLayout();
+    host.registerDockLayout(fakeDockLayout);
+    const getRecentProjects = vi.fn(async () => ['proj-recent-slow-usable-check']);
     dataProviderGetMock.mockImplementation(async (dataProviderId: string) =>
       dataProviderId === 'platformScripture.recentlyOpenedProjects'
         ? { getRecentProjects }
@@ -1069,12 +1200,14 @@ describe('handleSwitchToSimpleMode', () => {
     // Never resolves within this test's lifetime - simulates a hung PDP-factory wait.
     getMetadataForProjectMock.mockImplementation(() => new Promise(() => {}));
 
-    await host.handleSwitchToSimpleMode();
+    await switchToSimpleModePastTheColdStartBound(host);
 
     expect(buildSimpleLayoutForProjectMock).not.toHaveBeenCalled();
     const { logger } = await import('@shared/services/logger.service');
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Timed out'));
-  }, 5000);
+    const { getLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
+    expect(getLastOpenedProject()).toBeUndefined();
+  });
 
   it('fallback: with no cache and no resolvable recent project, skips the project-bound layout entirely and loads the bare layout instead', async () => {
     const host = await importHost();
@@ -1131,10 +1264,7 @@ describe('handleSwitchToSimpleMode', () => {
     const fakeDockLayout = createFakeDockLayout();
     host.registerDockLayout(fakeDockLayout);
     // Never resolves within this test's lifetime - simulates a hung recents-provider round trip
-    // (e.g. the early-startup PDP-factory wait). Real timers here (not faked):
-    // handleSwitchToSimpleMode starts with a waitForNextPaint() in order to show the overlay
-    // earlier, and faking timers made that hang unpredictably depending on whether jsdom's
-    // requestAnimationFrame polyfill happens to be setTimeout-based.
+    // (e.g. the early-startup PDP-factory wait).
     const getRecentProjects = vi.fn(() => new Promise<string[]>(() => {}));
     dataProviderGetMock.mockImplementation(async (dataProviderId: string) =>
       dataProviderId === 'platformScripture.recentlyOpenedProjects'
@@ -1142,12 +1272,12 @@ describe('handleSwitchToSimpleMode', () => {
         : undefined,
     );
 
-    await host.handleSwitchToSimpleMode();
+    await switchToSimpleModePastTheColdStartBound(host);
 
     expect(buildSimpleLayoutForProjectMock).not.toHaveBeenCalled();
     const { logger } = await import('@shared/services/logger.service');
-    expect(logger.warn).toHaveBeenCalled();
-  }, 5000);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Timed out'));
+  });
 
   it('fast path: merges an enabled default-layout supplement entry into the project-bound layout', async () => {
     const host = await importHost();
@@ -1461,52 +1591,278 @@ describe('handleSwitchToSimpleMode', () => {
   });
 });
 
-describe('Scripture Editor tab events keep last-opened-project-cache current', () => {
-  // Matches the mocked `simple-layout.builder` module's `SIMPLE_LAYOUT_EDITOR_TAB_ID` (see the
-  // hoisted mock above) - the baked slot id `loadLayout`'s no-arg branch mints a fresh id from.
-  const BAKED_EDITOR_TAB_ID = simpleLayoutEditorTabIdMock;
+// Matches the mocked `simple-layout.builder` module's `SIMPLE_LAYOUT_EDITOR_TAB_ID` (see the
+// hoisted mock above) - the baked slot id `loadLayout`'s no-arg branch mints a fresh id from.
+const BAKED_EDITOR_TAB_ID = simpleLayoutEditorTabIdMock;
 
-  /** A layout whose one tab is the Simple editor slot `loadLayout`'s no-arg branch mints from */
-  function editorSlotLayout(): LayoutInfo {
-    return {
-      dockbox: {
-        mode: 'horizontal',
-        children: [
-          {
-            tabs: [
-              {
+/** A layout whose one tab is the Simple editor slot `loadLayout`'s no-arg branch mints from */
+function editorSlotLayout(): LayoutInfo {
+  return {
+    dockbox: {
+      mode: 'horizontal',
+      children: [
+        {
+          tabs: [
+            {
+              id: BAKED_EDITOR_TAB_ID,
+              tabType: TAB_TYPE_WEBVIEW,
+              data: {
                 id: BAKED_EDITOR_TAB_ID,
-                tabType: TAB_TYPE_WEBVIEW,
-                data: {
-                  id: BAKED_EDITOR_TAB_ID,
-                  webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
-                  state: {},
-                },
+                webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+                state: {},
               },
-            ],
-          },
-        ],
-      },
-      // This fixture only carries the fields the code under test reads.
-      // eslint-disable-next-line no-type-assertion/no-type-assertion
-    } as unknown as LayoutInfo;
-  }
+            },
+          ],
+        },
+      ],
+    },
+    // This fixture only carries the fields the code under test reads.
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+  } as unknown as LayoutInfo;
+}
+
+/**
+ * Waits for a just-registered dock layout carrying the Simple editor slot to have its
+ * fire-and-forget no-arg `loadLayout` mint that slot a fresh id, via the real `mintFreshWebViewIds`
+ * rather than a seeded fixture. `simpleEditorTabIds` (the set `cacheLastOpenedSimpleProject`,
+ * `trackSimpleEditorReplaceTab` and `getSimpleEditorProjectId` filter against) only ever grows from
+ * a real materialization's minted ids, so that is the only way a test can produce an id these tests
+ * need to be tracked.
+ */
+async function mintEditorTabId(fakeDockLayout: PapiDockLayout): Promise<string> {
+  await vi.waitFor(() => expect(fakeDockLayout.loadLayout).toHaveBeenCalled());
+  const [loadedLayout] = vi.mocked(fakeDockLayout.loadLayout).mock.calls[0];
+  const mintedId = tabIdsIn(loadedLayout).find((id) => id !== BAKED_EDITOR_TAB_ID);
+  if (!mintedId) throw new Error('expected the Simple editor tab to receive a freshly minted id');
+  return mintedId;
+}
+
+describe('a switch from Simple to Power mode syncs what was typed in Simple', () => {
+  const SYNC_ON_SWITCH_TO_POWER = 'platformScriptureEditor.syncOnSwitchToPower';
+  // The id the mocked `buildSimpleLayoutForProject` mints for the Simple editor slot, so the switch
+  // to Simple tracks it as the Simple-mode Scripture Editor tab
+  const SIMPLE_EDITOR_TAB_ID = 'bible-texts-tab';
+
+  let interfaceMode: 'simple' | 'power';
+  let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+  /** What happened, in order: each dock layout load, and each switch-to-Power sync request */
+  let events: string[];
+
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.clear();
+    interfaceMode = 'power';
+    interfaceModeCallback = undefined;
+    events = [];
+    settingsGetMock.mockReset();
+    settingsGetMock.mockImplementation(async (key: string) =>
+      key === 'platform.interfaceMode' ? interfaceMode : false,
+    );
+    settingsSubscribeMock.mockReset();
+    settingsSubscribeMock.mockImplementation(async (_key, callback) => {
+      interfaceModeCallback = callback;
+      return async () => true;
+    });
+    getMetadataForProjectMock.mockReset();
+    getMetadataForProjectMock.mockResolvedValue({});
+    dataProviderGetMock.mockReset();
+    dataProviderGetMock.mockResolvedValue(undefined);
+    sendCommandMock.mockReset();
+    sendCommandMock.mockImplementation(async (command: string, ...args: unknown[]) => {
+      if (command === SYNC_ON_SWITCH_TO_POWER) events.push(`sync ${String(args[0])}`);
+      return command === 'platform.getWindows'
+        ? [{ windowId: '1', label: '', isMain: true }]
+        : undefined;
+    });
+    globalThis.windowId = '1';
+    buildSimpleLayoutForProjectMock.mockClear();
+    visibleSimpleLayoutTabIdsMock.length = 0;
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
 
   /**
-   * Registers a dock layout carrying the Simple editor slot and waits for the fire-and-forget
-   * no-arg `loadLayout` to mint it a fresh id, via the real `mintFreshWebViewIds` - not a seeded
-   * fixture. `simpleEditorTabIds` (the set `cacheLastOpenedSimpleProject`/
-   * `trackSimpleEditorReplaceTab` filter against) only ever grows from a real materialization's
-   * minted ids, so that is the only way a test can produce an id these tests need to be tracked.
+   * A window whose dock holds a Scripture Editor tab with the given id, showing `projectId`, and
+   * which records each layout load into `events`.
    */
-  async function mintEditorTabId(fakeDockLayout: PapiDockLayout): Promise<string> {
-    await vi.waitFor(() => expect(fakeDockLayout.loadLayout).toHaveBeenCalled());
-    const [loadedLayout] = vi.mocked(fakeDockLayout.loadLayout).mock.calls[0];
-    const mintedId = tabIdsIn(loadedLayout).find((id) => id !== BAKED_EDITOR_TAB_ID);
-    if (!mintedId) throw new Error('expected the Simple editor tab to receive a freshly minted id');
-    return mintedId;
+  async function registerWindowShowingEditor(editorTabId: string, projectId: string) {
+    const host = await importHost();
+    const fakeDockLayout = createFakeDockLayout();
+    vi.mocked(fakeDockLayout.getAllWebViewDefinitions).mockImplementation(() => [
+      // Partial: the switch reads only these fields
+      {
+        id: editorTabId,
+        webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+        projectId,
+      } as WebViewDefinition,
+    ]);
+    vi.mocked(fakeDockLayout.loadLayout).mockImplementation(() => {
+      events.push('load');
+    });
+    host.registerDockLayout(fakeDockLayout);
+    await vi.waitFor(() => expect(interfaceModeCallback).toBeDefined());
+    return host;
   }
 
+  async function changeModeTo(mode: 'simple' | 'power') {
+    if (!interfaceModeCallback) throw new Error('interface mode subscription never registered');
+    interfaceMode = mode;
+    await interfaceModeCallback(mode);
+  }
+
+  /** Switch to Simple mode on the project-bound path, so the Simple editor tab is tracked */
+  async function switchToSimpleShowing(projectId: string) {
+    const { setLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
+    setLastOpenedProject({ id: projectId });
+    await changeModeTo('simple');
+  }
+
+  it('asks for the Simple editor’s project to be synced once the Power layout has loaded', async () => {
+    await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+    await switchToSimpleShowing('proj-1');
+    events = [];
+
+    await changeModeTo('power');
+
+    expect(events).toEqual(['load', 'sync proj-1']);
+  });
+
+  it('asks for the project of the Simple editor the app started with', async () => {
+    interfaceMode = 'simple';
+    const host = await importHost();
+    const fakeDockLayout = createFakeDockLayout(editorSlotLayout());
+    host.registerDockLayout(fakeDockLayout);
+    const editorTabId = await mintEditorTabId(fakeDockLayout);
+    vi.mocked(fakeDockLayout.getAllWebViewDefinitions).mockReturnValue([
+      // Partial: the switch reads only these fields
+      {
+        id: editorTabId,
+        webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+        projectId: 'proj-startup',
+      } as WebViewDefinition,
+    ]);
+    vi.mocked(fakeDockLayout.loadLayout).mockImplementation(() => {
+      events.push('load');
+    });
+    await vi.waitFor(() => expect(interfaceModeCallback).toBeDefined());
+
+    await changeModeTo('power');
+
+    expect(events).toEqual(['load', 'sync proj-startup']);
+  });
+
+  it('asks for the project an in-Simple project switch moved the Simple editor to', async () => {
+    const host = await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+    await switchToSimpleShowing('proj-1');
+    // The in-Simple switch replaces the Simple editor tab with one that has a fresh id
+    const NEW_EDITOR_TAB_ID = 'replacement-editor-tab';
+    getWebViewProviderMock.mockResolvedValue({
+      getWebView: vi.fn(async () => ({
+        id: NEW_EDITOR_TAB_ID,
+        webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+        content: '',
+      })),
+    });
+    await host.openOrReloadWebView(
+      { id: NEW_EDITOR_TAB_ID, webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE },
+      { type: 'replace-tab', targetTabId: SIMPLE_EDITOR_TAB_ID },
+      {},
+    );
+    vi.mocked(host.getDockLayoutSync().getAllWebViewDefinitions).mockReturnValue([
+      // Partial: the switch reads only these fields
+      {
+        id: NEW_EDITOR_TAB_ID,
+        webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+        projectId: 'proj-2',
+      } as WebViewDefinition,
+    ]);
+    events = [];
+
+    await changeModeTo('power');
+
+    expect(events).toEqual(['load', 'sync proj-2']);
+  });
+
+  it('asks for no such sync on a switch to Simple', async () => {
+    await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+
+    await switchToSimpleShowing('proj-1');
+
+    expect(events.filter((event) => event.startsWith('sync'))).toEqual([]);
+  });
+
+  it('asks for no sync when no tracked Simple editor is open, even with a cached project', async () => {
+    // A window left in Simple mode by a failed close never loaded the Simple layout, and the cache
+    // is one key for the whole application: syncing its project would duplicate the primary's sync
+    await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+    // No cached project and no recents, so the switch loads the bare layout and tracks no editor
+    await changeModeTo('simple');
+    const { setLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
+    setLastOpenedProject({ id: 'proj-cached' });
+    events = [];
+
+    await changeModeTo('power');
+
+    expect(events).toContain('load');
+    expect(events.filter((event) => event.startsWith('sync'))).toEqual([]);
+  });
+
+  it('asks for no sync when the user switches back to Simple before the Power layout loads', async () => {
+    await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+    await switchToSimpleShowing('proj-1');
+    events = [];
+
+    if (!interfaceModeCallback) throw new Error('interface mode subscription never registered');
+    interfaceMode = 'power';
+    const toPower = interfaceModeCallback('power');
+    interfaceMode = 'simple';
+    const backToSimple = interfaceModeCallback('simple');
+    await Promise.all([toPower, backToSimple]);
+
+    expect(events.filter((event) => event.startsWith('sync'))).toEqual([]);
+  });
+
+  it('still switches, and asks for no sync, when the dock cannot say what was open', async () => {
+    await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+    await switchToSimpleShowing('proj-1');
+    const { getDockLayoutSync } = await importHost();
+    // Only the first read fails: the Power layout load reads the dock too, and must still work
+    vi.mocked(getDockLayoutSync().getAllWebViewDefinitions).mockImplementationOnce(() => {
+      throw new Error('dock unavailable');
+    });
+    const { logger } = await import('@shared/services/logger.service');
+    vi.mocked(logger.warn).mockClear();
+    events = [];
+
+    await changeModeTo('power');
+
+    expect(events).toEqual(['load']);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Could not read which project'),
+    );
+  });
+
+  it('does not let a failed sync request escape the switch', async () => {
+    await registerWindowShowingEditor(SIMPLE_EDITOR_TAB_ID, 'proj-1');
+    await switchToSimpleShowing('proj-1');
+    sendCommandMock.mockImplementation(async (command: string) => {
+      if (command === SYNC_ON_SWITCH_TO_POWER) throw new Error('extension not loaded');
+      return undefined;
+    });
+    const { logger } = await import('@shared/services/logger.service');
+    vi.mocked(logger.warn).mockClear();
+
+    await changeModeTo('power');
+
+    await vi.waitFor(() =>
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('proj-1')),
+    );
+  });
+});
+
+describe('Scripture Editor tab events keep last-opened-project-cache current', () => {
   beforeEach(() => {
     vi.resetModules();
     clearNetworkEventHandlers();
@@ -1621,6 +1977,28 @@ describe('Scripture Editor tab events keep last-opened-project-cache current', (
     expect(getLastOpenedProject()).toBeUndefined();
   });
 
+  it('never caches a project with an unsupportedReason as the last-opened Simple-mode project', async () => {
+    const host = await importHost();
+    const fakeDockLayout = createFakeDockLayout(editorSlotLayout());
+    host.registerDockLayout(fakeDockLayout);
+    const editorTabId = await mintEditorTabId(fakeDockLayout);
+    getMetadataForProjectMock.mockResolvedValue({
+      unsupportedReason: '%project_unsupported_studyBibleAdditions%',
+    });
+    const { getLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
+
+    emitNetworkEvent(EVENT_NAME_ON_DID_OPEN_WEB_VIEW, {
+      webView: {
+        id: editorTabId,
+        webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+        projectId: 'proj-sba',
+      },
+    });
+
+    await vi.waitFor(() => expect(getMetadataForProjectMock).toHaveBeenCalledWith('proj-sba'));
+    expect(getLastOpenedProject()).toBeUndefined();
+  });
+
   it('logs a warning and does not cache when the metadata lookup rejects', async () => {
     const host = await importHost();
     const fakeDockLayout = createFakeDockLayout(editorSlotLayout());
@@ -1708,7 +2086,7 @@ describe('Scripture Editor tab events keep last-opened-project-cache current', (
       { type: 'replace-tab', targetTabId: editorTabId },
       {},
     );
-    expect(getWebViewProviderMock).toHaveBeenCalledWith(SCRIPTURE_EDITOR_WEBVIEW_TYPE);
+    expect(getWebViewProviderMock).toHaveBeenCalledWith(SCRIPTURE_EDITOR_WEBVIEW_TYPE, false);
 
     // The fresh id must now be recognized - not just the original minted one.
     emitNetworkEvent(EVENT_NAME_ON_DID_UPDATE_WEB_VIEW, {
@@ -1750,6 +2128,55 @@ describe('loadLayout restores this window’s layout from the main process', () 
 
     expect(tabIdsIn(loaded)).toEqual(['legacy-tab']);
   });
+
+  test('a legacy window heals a legacy layout that holds tab groups rc-dock would not draw', async () => {
+    // Saved by a build that docked a panel beside a floating tab group: rc-dock wrapped both groups
+    // in a box inside the floating layer, which draws only the tab groups directly inside it
+    const webViewTab = (tabId: string) => ({
+      id: tabId,
+      tabType: TAB_TYPE_WEBVIEW,
+      data: { id: tabId, webViewType: 'test.type', state: {} },
+    });
+    localStorage.setItem(
+      'dock-saved-layout',
+      serialize({
+        dockbox: { mode: 'horizontal', children: [{ tabs: [webViewTab('legacy-docked')] }] },
+        floatbox: {
+          mode: 'float',
+          children: [
+            {
+              mode: 'horizontal',
+              children: [
+                { tabs: [webViewTab('legacy-floating')], x: 10, y: 20, w: 400, h: 300 },
+                { tabs: [webViewTab('legacy-find')] },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    respondToGetLayout({ kind: 'legacy' });
+
+    const loaded = await loadLayoutInWindow(layoutWithAnchor());
+
+    expect(tabIdsIn(loaded)).toEqual(['legacy-docked', 'legacy-floating', 'legacy-find']);
+    const floatbox = loaded.floatbox as { children?: unknown[] } | undefined;
+    expect(floatbox?.children ?? []).toEqual([]);
+  });
+
+  test.each(['null', 'false', '0', '""', 'true', '1', '"abc"', '[]'])(
+    'a legacy window falls back to the default layout when the stored legacy layout is %s',
+    async (storedValue) => {
+      localStorage.setItem('dock-saved-layout', storedValue);
+      respondToGetLayout({ kind: 'legacy' });
+
+      const loaded = await loadLayoutInWindow(layoutWithAnchor());
+
+      expect(tabIdsIn(loaded)).not.toContain('anchor-tab');
+      expect(tabIdsIn(loaded).length).toBeGreaterThan(0);
+      expect(loaded.dockbox).toBeTruthy();
+    },
+  );
 
   test('a legacy window prefers a window-prefixed legacy key over the stale unprefixed one', async () => {
     // Builds that scoped localStorage per window (before layouts moved into the main process's
@@ -2058,7 +2485,7 @@ describe('loadLayout reports a dock that landed empty', () => {
     test('a tab floated out of the dock keeps the window: Home fills the dock, nothing is reported', async () => {
       const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
 
-      await module.handleDockEmptiedByRemoval(layoutWithOnlyAFloatingTab());
+      await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
 
       // Reporting here would have the main process close a window whose floating tab (or open
       // dialog, which is also a float) is very much still there
@@ -2075,7 +2502,7 @@ describe('loadLayout reports a dock that landed empty', () => {
     test('the last tab in the window leaving reports the dock emptied', async () => {
       const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
 
-      await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+      await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
       expect(mocks.networkRequest).toHaveBeenCalledWith(
         'windowLayout:emptied',
@@ -2084,6 +2511,201 @@ describe('loadLayout reports a dock that landed empty', () => {
       );
       // Main answered `closing`, so nothing is docked into a window on its way out
       expect(addWebViewToDockCalls).toEqual([]);
+    });
+
+    describe('Home is docked once however many requests ask for it', () => {
+      const homeWebViewDefinition = (saved: { id: string; webViewType: string }) => ({
+        id: saved.id,
+        webViewType: saved.webViewType,
+        contentType: 'html',
+        content: '<p>Home</p>',
+        state: {},
+      });
+
+      /**
+       * Hold every web view provider lookup until the test lets it go, so a Home open stays pending
+       * for as long as the test needs. `lookups` counts the opens that reached the provider.
+       */
+      function holdHomeOpens() {
+        const waiting: (() => void)[] = [];
+        let isOpen = false;
+        getWebViewProviderMock.mockImplementation(async () => {
+          if (!isOpen)
+            await new Promise<void>((resolve) => {
+              waiting.push(resolve);
+            });
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+        return {
+          lookups: () => getWebViewProviderMock.mock.calls.length,
+          /** Let the opens waiting now continue, and any later one pass straight through */
+          releaseAndStayOpen: () => {
+            isOpen = true;
+            waiting.splice(0).forEach((resolve) => resolve());
+          },
+          /** Let the opens waiting now continue; a later one waits again */
+          releaseWaiting: () => {
+            waiting.splice(0).forEach((resolve) => resolve());
+          },
+        };
+      }
+
+      async function letPendingWorkRun() {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+
+      test('two emptyings while the first Home is on its way open one Home', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        const second = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        expect(home.lookups()).toBe(1);
+
+        home.releaseAndStayOpen();
+        await Promise.all([first, second]);
+
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
+      test('an emptying after the first Home landed opens a fresh Home', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        const home = holdHomeOpens();
+        home.releaseAndStayOpen();
+
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+
+        expect(addWebViewToDockCalls).toHaveLength(2);
+      });
+
+      test('a Home open that failed does not block the next request', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        let attempts = 0;
+        getWebViewProviderMock.mockImplementation(async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('provider is not ready');
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        expect(addWebViewToDockCalls).toEqual([]);
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
+      test('a request waiting on a Home open that fails opens Home itself', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        getWebViewProviderMock.mockClear();
+        let failFirst: ((error: Error) => void) | undefined;
+        getWebViewProviderMock.mockImplementation(async () => {
+          if (!failFirst)
+            await new Promise<void>((_resolve, reject) => {
+              failFirst = reject;
+            });
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(failFirst).toBeDefined());
+        const joiner = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        failFirst?.(new Error('provider is not ready'));
+        await Promise.all([first, joiner]);
+
+        // The dock the joiner asked about is still empty, so it does not inherit the failure
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+        // ...which is reported once, by the request whose open failed
+        const { logger } = await import('@shared/services/logger.service');
+        const failureWarnings = vi
+          .mocked(logger.warn)
+          .mock.calls.filter(
+            ([message]) =>
+              String(message).includes('Could not dock Home') &&
+              String(message).includes('provider is not ready'),
+          );
+        expect(failureWarnings).toHaveLength(1);
+      });
+
+      test('Home docked locally before main answers open-home is not docked a second time', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        let answerReport: ((response: unknown) => void) | undefined;
+        mocks.networkRequest.mockImplementation(async (requestType: string) => {
+          if (requestType !== 'windowLayout:emptied') return undefined;
+          return new Promise((resolve) => {
+            answerReport = resolve;
+          });
+        });
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        // A float closes over an empty docked area: Home is on its way
+        const localRefill = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        // The last float closes and the window reports itself empty while Home is still on its way
+        const report = module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
+        await vi.waitFor(() => expect(answerReport).toBeDefined());
+        // Home lands, then main's answer to the now out-of-date report arrives
+        home.releaseAndStayOpen();
+        await localRefill;
+        answerReport?.({ action: 'open-home' });
+        await report;
+
+        expect(addWebViewToDockCalls).toHaveLength(1);
+      });
+
+      test('a Home open that docked nothing is opened again by the request that was waiting on it', async () => {
+        respondToGetLayoutAndEmptied(
+          { kind: 'entry', layout: layoutWithTab('t1') },
+          { action: 'closing' },
+        );
+        const module = await primeWebViewOpenPath();
+        const original = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+        const unregisterOriginal = module.registerDockLayout(original.dockLayout);
+        await vi.waitFor(() => expect(original.loadedLayouts.length).toBeGreaterThan(0));
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        const joiner = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        // A layout load replaces the dock while the first Home is being created, so that open
+        // drops its web view instead of docking it
+        unregisterOriginal();
+        const replacement = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+        module.registerDockLayout(replacement.dockLayout);
+        await vi.waitFor(() => expect(replacement.loadedLayouts.length).toBeGreaterThan(0));
+        home.releaseAndStayOpen();
+        await Promise.all([first, joiner]);
+
+        // The request that waited on the dropped open opened Home itself, in the dock that is there
+        expect(original.addWebViewToDockCalls).toEqual([]);
+        expect(replacement.addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
     });
   });
 
@@ -2180,7 +2802,7 @@ describe('loadLayout reports a dock that landed empty', () => {
       // That content goes away again and the window reports the dock emptied. Deliberately not
       // awaited: the report is what this test reads the flag underneath, so it has to still be in
       // flight — the same fire-and-forget shape the dock layout's change handler uses.
-      module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+      module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
       await vi.waitFor(() => expect(releaseEmptiedReport).toBeDefined());
 
       // Nothing has arrived since THAT report went out, whatever this window held before it
@@ -2447,7 +3069,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     vi.useRealTimers();
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
-    await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+    await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
     // Same guard as born-empty: reporting would have main close this window and rewrite the
     // persisted structure without it — deleting the saved entry the held pushes exist to protect
@@ -2475,7 +3097,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     vi.useRealTimers();
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
-    await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+    await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
     expect(addWebViewToDockCalls).toEqual([
       expect.objectContaining({ webViewType: 'platformGetResources.home' }),
@@ -2501,7 +3123,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
     await expect(
-      module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere()),
+      module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere()),
     ).resolves.toBeUndefined();
   });
 });
@@ -3253,6 +3875,22 @@ describe('content zoom wiring', () => {
     );
   });
 
+  test('tells the bootstrap the declared default area of a declared type, and none for an undeclared one', async () => {
+    respondToLayoutRequestsWithoutOpeningHome();
+    const module = await primeWebViewOpenPath();
+    const { dockLayout, addWebViewToDockCalls } = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+    module.registerDockLayout(dockLayout);
+
+    await module.openWebView('test.type', { type: 'tab' });
+    await module.openWebView('platformScriptureEditor.modelText', { type: 'tab' });
+
+    expect(addWebViewToDockCalls).toHaveLength(2);
+    expect(String(addWebViewToDockCalls[0].content)).toContain('const DECLARED_AREA = undefined;');
+    expect(String(addWebViewToDockCalls[1].content)).toContain(
+      'const DECLARED_AREA = "model-text";',
+    );
+  });
+
   test('gives a URL web view no injected content-zoom script or style', async () => {
     respondToLayoutRequestsWithoutOpeningHome();
     const module = await primeWebViewOpenPath();
@@ -3298,9 +3936,9 @@ describe('content zoom wiring', () => {
 
     expect(addWebViewToDockCalls).toHaveLength(1);
     const content = String(addWebViewToDockCalls[0].content);
-    // Such a view cannot run the bootstrap, so it can never report the area it marks; the platform
-    // scales its whole iframe instead, and an area rule would scale the marked element again. The
-    // two strings below belong to the baked `<style>` element alone — the bootstrap's own source is
+    // Such a view cannot run the bootstrap, so it never reports the area it marks and is not
+    // zoomable; an area rule would still scale the marked element, to a level nothing in the pane
+    // can change. The two strings below belong to the baked `<style>` element alone — the bootstrap's own source is
     // still spliced in (inert, since nothing runs it) and names the same id in single quotes.
     expect(content).not.toContain('id="platform-content-zoom-styles"');
     expect(content).not.toContain(':root{--platform-content-zoom-default:');
@@ -3367,5 +4005,594 @@ describe('content zoom wiring', () => {
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('Content zoom active area report failed for wv-1'),
     );
+  });
+});
+
+describe('a layout load that drops a web view', () => {
+  test('still emits its close event', async () => {
+    const TARGET_WEB_VIEW_ID = 'target-web-view';
+    let interfaceMode = 'simple';
+    settingsGetMock.mockImplementation(async (key: string) =>
+      key === 'platform.interfaceMode' ? interfaceMode : false,
+    );
+    let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+    settingsSubscribeMock.mockImplementation(
+      async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
+        interfaceModeCallback = callback;
+        return async () => true;
+      },
+    );
+
+    const module = await primeWebViewOpenPath();
+    const { dockLayout, loadedLayouts, getCurrentWebViewId } = makeDockLayoutTrackingOneWebView(
+      layoutWithTab(TARGET_WEB_VIEW_ID),
+    );
+    module.registerDockLayout(dockLayout);
+    // Simple mode's initial load is a baked default, so the target tab lands under a freshly
+    // minted id rather than the `TARGET_WEB_VIEW_ID` literal - wait for that mint to land, then
+    // read back the live id the rest of this test operates on.
+    await vi.waitFor(() => expect(loadedLayouts.length).toBeGreaterThan(0));
+    const mintedTargetWebViewId = getCurrentWebViewId();
+    if (!mintedTargetWebViewId) throw new Error('expected the target tab to receive a minted id');
+    if (!interfaceModeCallback) throw new Error('interface mode subscription never registered');
+
+    // The mode switch loads a persisted layout that never mentions the target's minted id, so the
+    // load drops it — the same shape a real Simple/Power switch takes.
+    interfaceMode = 'power';
+    respondToGetLayout({ kind: 'entry', layout: layoutWithTab('other-tab') });
+    await interfaceModeCallback('power');
+
+    const closeEmitter = mocks.bufferedEmitters.get(EVENT_NAME_ON_DID_CLOSE_WEB_VIEW);
+    if (!closeEmitter) throw new Error('close emitter was never created');
+    expect(closeEmitter.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webView: expect.objectContaining({ id: mintedTargetWebViewId }),
+      }),
+    );
+  });
+});
+
+describe('React web view bootstrap teardown', () => {
+  /**
+   * Runs the generated React bootstrap script of `content` in a fresh context standing in for the
+   * iframe's window, with a fake `createRoot`, and returns the root it created plus a way to fire
+   * events on that window.
+   */
+  function runReactBootstrap(
+    content: string,
+    registerWebViewRootById: unknown = vi.fn(),
+    { canRender = true }: { canRender?: boolean } = {},
+  ) {
+    const bootstrapScript = [...content.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)]
+      .map((match) => match[1])
+      .find((script) => script.includes('function initializeReact'));
+    if (!bootstrapScript) throw new Error('no React bootstrap script in the web view content');
+
+    const root = { render: vi.fn(), unmount: vi.fn() };
+    const unsubscribeUpdateWebView = vi.fn(() => true);
+    let updateWebViewListener: ((event: { webView: SavedWebViewDefinition }) => void) | undefined;
+    const onDidUpdateWebView = vi.fn(
+      (listener: (event: { webView: SavedWebViewDefinition }) => void) => {
+        updateWebViewListener = listener;
+        return unsubscribeUpdateWebView;
+      },
+    );
+    const windowEvents = new EventTarget();
+    const container = {};
+    const iframeDocument = { readyState: 'complete', getElementById: () => container };
+    const iframeWindow: Record<string, unknown> = {
+      addEventListener: windowEvents.addEventListener.bind(windowEvents),
+      removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
+      document: iframeDocument,
+      // The `imports` block of the web view captures these from the parent before it deletes the
+      // parent
+      registerWebViewRootById,
+      isWebViewDocumentSupersededById: window.isWebViewDocumentSupersededById,
+      createRoot: vi.fn(() => root),
+      React: { createElement: vi.fn(() => ({})) },
+      WebViewErrorBoundary: () => undefined,
+      ShortcutKeysLocalizationRoot: () => undefined,
+      papi: { webViews: { onDidUpdateWebView } },
+      getSavedWebViewDefinition: () =>
+        canRender ? { id: 'wv-react', webViewType: 'test.type' } : undefined,
+      console,
+      queueMicrotask,
+    };
+    // The bootstrap reads `window` and `globalThis` interchangeably, as it can inside an iframe
+    iframeWindow.window = iframeWindow;
+    try {
+      vm.runInNewContext(bootstrapScript, vm.createContext(iframeWindow));
+    } catch (error) {
+      // A web view that cannot render throws out of the bootstrap; the document stays in place
+      if (canRender) throw error;
+    }
+
+    return {
+      root,
+      iframeWindow,
+      iframeDocument,
+      unsubscribeUpdateWebView,
+      dispatch: (eventName: string) => windowEvents.dispatchEvent(new Event(eventName)),
+      /** Delivers `webView` to the bootstrap's `onDidUpdateWebView` listener, as the renderer does */
+      deliverUpdate: (webView: SavedWebViewDefinition) => {
+        if (!updateWebViewListener) throw new Error('the bootstrap never subscribed to updates');
+        updateWebViewListener({ webView });
+      },
+    };
+  }
+
+  async function openReactWebViewContent(): Promise<string> {
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:get') return { kind: 'empty' };
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      return undefined;
+    });
+    const module = await primeWebViewOpenPath();
+    getWebViewProviderMock.mockImplementation(async () => ({
+      getWebView: async (saved: { id: string; webViewType: string }) => ({
+        id: saved.id,
+        webViewType: saved.webViewType,
+        contentType: 'react',
+        content: 'globalThis.webViewComponent = function StubWebView() { return null; };',
+        state: {},
+      }),
+    }));
+    const { dockLayout, addWebViewToDockCalls } = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+    module.registerDockLayout(dockLayout);
+
+    await module.openWebView('test.type', { type: 'tab' });
+
+    expect(addWebViewToDockCalls).toHaveLength(1);
+    return String(addWebViewToDockCalls[0].content);
+  }
+
+  test('unmounts the React root when its document unloads, after its pagehide listeners', async () => {
+    const { root, unsubscribeUpdateWebView, dispatch } = runReactBootstrap(
+      await openReactWebViewContent(),
+    );
+    // Control: the bootstrap really mounted, so the assertions below are about its teardown
+    expect(root.render).toHaveBeenCalledTimes(1);
+    expect(root.unmount).not.toHaveBeenCalled();
+
+    dispatch('pagehide');
+    await Promise.resolve();
+    // The web view's own pagehide listeners come after the bootstrap's, and unmounting runs every
+    // effect cleanup, which may remove them; so the root must still be mounted after pagehide
+    expect(root.unmount).not.toHaveBeenCalled();
+    expect(unsubscribeUpdateWebView).toHaveBeenCalledTimes(1);
+
+    dispatch('unload');
+    await Promise.resolve();
+
+    // A replaced document's root would otherwise keep rendering inside the parent's React, with
+    // `window` now resolving to the replacement document's half-initialized globals
+    expect(root.unmount).toHaveBeenCalledTimes(1);
+  });
+
+  test("gives the frame the main window's shared platform-bible-react contexts", async () => {
+    const content = await openReactWebViewContent();
+    // The bridge as generated, with the key names the service interpolated
+    const bridgeStart = content.indexOf("// The web view's own copy of platform-bible-react");
+    const bridgeEnd = content.indexOf(
+      'window.SillsdevScripture = window.parent.SillsdevScripture;',
+    );
+    expect(bridgeStart).toBeGreaterThanOrEqual(0);
+    expect(bridgeEnd).toBeGreaterThan(bridgeStart);
+    const bridge = content.slice(bridgeStart, bridgeEnd);
+
+    const inTooltipKey = Symbol.for('platform-bible-react.context.inTooltip');
+    const localizationKey = Symbol.for('platform-bible-react.context.shortcutKeysLocalization');
+    const inTooltipSentinel = { name: 'main window inTooltip context' };
+    const localizationSentinel = { name: 'main window shortcutKeysLocalization context' };
+    const frame: Record<string | symbol, unknown> = {
+      parent: {
+        [inTooltipKey]: inTooltipSentinel,
+        [localizationKey]: localizationSentinel,
+        // A slot under a non-registry symbol of the same description is not what copies look up
+        [Symbol('platform-bible-react.context.inTooltip')]: 'wrong slot',
+      },
+    };
+
+    // `window` is passed in rather than made the context's global: a contextified global does not
+    // pass symbol-keyed writes through to the object behind it. `Symbol.for` keys are shared across
+    // realms, so the slots the frame ends up with are the ones every copy inside it reads
+    vm.runInNewContext(bridge, vm.createContext({ window: frame }));
+
+    expect(frame[inTooltipKey]).toBe(inTooltipSentinel);
+    expect(frame[localizationKey]).toBe(localizationSentinel);
+  });
+
+  test('captures the root registration function before it deletes the parent window', async () => {
+    const content = await openReactWebViewContent();
+
+    const captureIndex = content.indexOf(
+      'var registerWebViewRootById = window.parent.registerWebViewRootById;',
+    );
+    expect(captureIndex).toBeGreaterThanOrEqual(0);
+    expect(captureIndex).toBeLessThan(content.indexOf('delete window.parent;'));
+  });
+
+  test('registers its root with the renderer, marking the document as unloaded before the unmount is queued', async () => {
+    const registerWebViewRootById = vi.fn();
+    const content = await openReactWebViewContent();
+    const webViewId = /window\.webViewId = '([^']+)'/.exec(content)?.[1];
+    expect(webViewId).toBeTruthy();
+    const { root, iframeDocument, dispatch } = runReactBootstrap(content, registerWebViewRootById);
+
+    expect(registerWebViewRootById).toHaveBeenCalledTimes(1);
+    const [registeredId, record] = registerWebViewRootById.mock.calls[0];
+    expect(registeredId).toBe(webViewId);
+    expect(record.document).toBe(iframeDocument);
+    expect(record.hasUnloaded).toBe(false);
+
+    dispatch('pagehide');
+    expect(record.hasUnloaded).toBe(false);
+
+    // The flag is set synchronously inside the `unload` listener, ahead of the queued unmount
+    dispatch('unload');
+    expect(record.hasUnloaded).toBe(true);
+    expect(root.unmount).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(root.unmount).toHaveBeenCalledTimes(1);
+
+    // The registered unmount is the root's own
+    record.unmountRoot();
+    expect(root.unmount).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['is missing', undefined],
+    [
+      'throws',
+      () => {
+        throw new Error('registry is gone');
+      },
+    ],
+  ])(
+    'still mounts and tears down when the root registration function %s',
+    async (_label, registrar) => {
+      const { root, iframeWindow, dispatch } = runReactBootstrap(
+        await openReactWebViewContent(),
+        registrar,
+      );
+
+      expect(root.render).toHaveBeenCalledTimes(1);
+      expect(iframeWindow.webViewCleanup).toBeDefined();
+
+      dispatch('pagehide');
+      dispatch('unload');
+      await Promise.resolve();
+      expect(root.unmount).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('marks its document as unloaded even when the first render throws before pagehide is handled', async () => {
+    const registerWebViewRootById = vi.fn();
+    const { root, dispatch } = runReactBootstrap(
+      await openReactWebViewContent(),
+      registerWebViewRootById,
+      { canRender: false },
+    );
+    // Control: the bootstrap got as far as registering its root, and the render did throw
+    expect(registerWebViewRootById).toHaveBeenCalledTimes(1);
+    expect(root.render).not.toHaveBeenCalled();
+    const [, record] = registerWebViewRootById.mock.calls[0];
+
+    dispatch('unload');
+
+    expect(record.hasUnloaded).toBe(true);
+  });
+
+  test('logs a root that fails to unmount instead of throwing out of the unload', async () => {
+    const { root, dispatch } = runReactBootstrap(await openReactWebViewContent());
+    const unmountError = new Error('root failed to unmount');
+    root.unmount.mockImplementation(() => {
+      throw unmountError;
+    });
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      dispatch('pagehide');
+      dispatch('unload');
+      // An error escaping the queued unmount would surface as an unhandled error and fail the run
+      await Promise.resolve();
+
+      expect(root.unmount).toHaveBeenCalledTimes(1);
+      expect(consoleLog).toHaveBeenCalledWith('Error unmounting WebView React root', unmountError);
+    } finally {
+      consoleLog.mockRestore();
+    }
+  });
+
+  test('tears down only once if the document is hidden and unloaded again', async () => {
+    const { root, unsubscribeUpdateWebView, dispatch } = runReactBootstrap(
+      await openReactWebViewContent(),
+    );
+
+    dispatch('pagehide');
+    dispatch('unload');
+    await Promise.resolve();
+    dispatch('pagehide');
+    dispatch('unload');
+    await Promise.resolve();
+
+    expect(root.unmount).toHaveBeenCalledTimes(1);
+    expect(unsubscribeUpdateWebView).toHaveBeenCalledTimes(1);
+  });
+
+  describe('after a reload', () => {
+    const WEB_VIEW_TYPE = 'test.type';
+    // `openWebView` and `reloadWebView` hand their options straight to the provider, so a wider
+    // object carries `projectId` to it, the way an extension's open and reload options do. Declared
+    // as constants because an inline literal would trip TypeScript's excess-property check
+    // (`ReloadWebViewOptions` has only `bringToFront`)
+    const openOnProjectA = { bringToFront: true, projectId: 'project-a' };
+    const reloadOnProjectB = { bringToFront: false, projectId: 'project-b' };
+
+    /**
+     * A dock that keeps what was added to it, so a reload finds its web view: a second add under an
+     * id it already holds is an update (no layout comes back), as in the real dock. `refuseNextAdd`
+     * makes the next add throw with the web view's existing tab left in place.
+     */
+    function makeReloadableDockLayout() {
+      const { dockLayout, addWebViewToDockCalls } =
+        makeDockLayoutThatTracksAdds(layoutWithAnchor());
+      let shouldRefuseNextAdd = false;
+      const findLatest = (id: string) =>
+        [...addWebViewToDockCalls].reverse().find((webView) => webView.id === id);
+      Object.assign(dockLayout, {
+        getWebViewDefinition: findLatest,
+        addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
+          if (shouldRefuseNextAdd) {
+            shouldRefuseNextAdd = false;
+            throw new Error('dock refused the web view');
+          }
+          const isUpdate = findLatest(webView.id) !== undefined;
+          addWebViewToDockCalls.push(webView);
+          return isUpdate ? undefined : layout;
+        },
+      });
+      return {
+        dockLayout,
+        addWebViewToDockCalls,
+        refuseNextAdd: () => {
+          shouldRefuseNextAdd = true;
+        },
+      };
+    }
+
+    /** Opens a React web view on `project-a` and returns what a reload test needs */
+    async function openReloadableReactWebView() {
+      mocks.networkRequest.mockImplementation(async (requestType: string) => {
+        if (requestType === 'windowLayout:get') return { kind: 'empty' };
+        if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+        return undefined;
+      });
+      const module = await primeWebViewOpenPath();
+      getWebViewProviderMock.mockImplementation(async () => ({
+        getWebView: async (
+          saved: { id: string; webViewType: string; projectId?: string },
+          options: { projectId?: string },
+        ) => ({
+          id: saved.id,
+          webViewType: saved.webViewType,
+          contentType: 'react',
+          content: 'globalThis.webViewComponent = function StubWebView() { return null; };',
+          projectId: options.projectId ?? saved.projectId,
+          state: {},
+        }),
+      }));
+      const dock = makeReloadableDockLayout();
+      module.registerDockLayout(dock.dockLayout);
+
+      const webViewId = await module.openWebView(WEB_VIEW_TYPE, { type: 'tab' }, openOnProjectA);
+      if (!webViewId) throw new Error('the web view did not open');
+      return {
+        module,
+        dock,
+        webViewId,
+        firstContent: String(dock.addWebViewToDockCalls[0].content),
+      };
+    }
+
+    const updateEmitter = () => {
+      const emitter = mocks.bufferedEmitters.get(EVENT_NAME_ON_DID_UPDATE_WEB_VIEW);
+      if (!emitter) throw new Error('update emitter was never created');
+      return emitter;
+    };
+
+    test('does not render the outgoing document with a definition delivered after the reload docked its replacement', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const outgoing = runReactBootstrap(firstContent);
+      expect(outgoing.root.render).toHaveBeenCalledTimes(1);
+
+      // Control: before any reload, an update reaches the document showing
+      outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+
+      // The renderer hands a reload's update to local subscribers synchronously, while the iframe
+      // still shows the outgoing document
+      updateEmitter().emit.mockImplementation(({ webView }: { webView: SavedWebViewDefinition }) =>
+        outgoing.deliverUpdate(webView),
+      );
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+
+      expect(updateEmitter().emit).toHaveBeenCalledWith({
+        webView: expect.objectContaining({ id: webViewId, projectId: 'project-b' }),
+      });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('renders the replacement document with updates', async () => {
+      const { module, dock, webViewId } = await openReloadableReactWebView();
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      const replacement = runReactBootstrap(String(dock.addWebViewToDockCalls[1].content));
+      expect(replacement.root.render).toHaveBeenCalledTimes(1);
+
+      replacement.deliverUpdate({
+        id: webViewId,
+        webViewType: WEB_VIEW_TYPE,
+        projectId: 'project-b',
+      });
+
+      expect(replacement.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('keeps the outgoing document live when the dock refuses the reload', async () => {
+      const { module, dock, webViewId, firstContent } = await openReloadableReactWebView();
+      const outgoing = runReactBootstrap(firstContent);
+      dock.refuseNextAdd();
+
+      await expect(
+        module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB),
+      ).rejects.toThrow('dock refused the web view');
+
+      outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('forgets which documents were superseded once the web view closes', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const firstNonce = firstContent.match(
+        /isWebViewDocumentSupersededById\?\.\('[^']*', '([^']*)'\)/,
+      )?.[1];
+      if (!firstNonce) throw new Error('the bootstrap does not ask whether it was superseded');
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(true);
+
+      emitNetworkEvent(EVENT_NAME_ON_DID_CLOSE_WEB_VIEW, {
+        webView: { id: webViewId, webViewType: WEB_VIEW_TYPE },
+      });
+
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(false);
+    });
+  });
+});
+
+describe('createElement guard wiring', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  test('installs the guard once on this window for every forbidden and restricted tag, and rejects by throwing', async () => {
+    const { installCreateElementGuard } = await import(
+      '@renderer/services/renderer-create-element-guard.util'
+    );
+    const installMock = vi.mocked(installCreateElementGuard);
+    installMock.mockClear();
+    await primeWebViewOpenPath();
+
+    expect(installMock).toHaveBeenCalledTimes(1);
+    const options = installMock.mock.calls[0][0];
+    expect(options.realm).toBe(window);
+    expect([...options.restrictedTagNames].sort()).toEqual(
+      [
+        'a',
+        'area',
+        'base',
+        'body',
+        'dialog',
+        'embed',
+        'form',
+        'frame',
+        'frameset',
+        'head',
+        'iframe',
+        'link',
+        'meta',
+        'object',
+        'portal',
+        'script',
+        'title',
+      ].sort(),
+    );
+    expect(() => options.onRejected('script', 'Error\n    at somewhere')).toThrow(
+      'Rejected creating new script tag on renderer document! Not allowed.',
+    );
+  });
+
+  // `LogError` logs through `logger.error` as it is constructed; a plain `Error` does not
+  test.each([
+    { isPackaged: false, caller: 'somewhere', logsError: true },
+    { isPackaged: false, caller: 'evil.web-view.html', logsError: false },
+    { isPackaged: true, caller: 'evil.web-view.html', logsError: true },
+  ])(
+    'a rejection with isPackaged $isPackaged from $caller logs an error: $logsError',
+    async ({ isPackaged, caller, logsError }) => {
+      const { installCreateElementGuard } = await import(
+        '@renderer/services/renderer-create-element-guard.util'
+      );
+      const { logger } = await import('@shared/services/logger.service');
+      const installMock = vi.mocked(installCreateElementGuard);
+      installMock.mockClear();
+      const previousIsPackaged = globalThis.isPackaged;
+      globalThis.isPackaged = isPackaged;
+      try {
+        await primeWebViewOpenPath();
+      } finally {
+        globalThis.isPackaged = previousIsPackaged;
+      }
+      const { onRejected } = installMock.mock.calls[0][0];
+      vi.mocked(logger.error).mockClear();
+
+      expect(() => onRejected('script', `Error\n    at ${caller}:1:1`)).toThrow(
+        'Rejected creating new script tag on renderer document! Not allowed.',
+      );
+      expect(logger.error).toHaveBeenCalledTimes(logsError ? 1 : 0);
+    },
+  );
+
+  test('logs an allowed tag with its calling trail at debug level', async () => {
+    const { installCreateElementGuard } = await import(
+      '@renderer/services/renderer-create-element-guard.util'
+    );
+    const { logger } = await import('@shared/services/logger.service');
+    const installMock = vi.mocked(installCreateElementGuard);
+    installMock.mockClear();
+    await primeWebViewOpenPath();
+    vi.mocked(logger.debug).mockClear();
+
+    installMock.mock.calls[0][0].onAllowed('iframe', 'Error\n    at trusted:1:1');
+
+    expect(logger.debug).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Allowed iframe on renderer document\..*\nStack: Error\n {4}at trusted:1:1$/s,
+      ),
+    );
+  });
+});
+
+describe('web view tab icon names', () => {
+  const BASE_DEFINITION = {
+    id: 'icon-web-view',
+    webViewType: 'test.iconView',
+    contentType: 'react',
+    content: '',
+  } as const;
+
+  test('updating a definition with iconName merges it in', async () => {
+    const { mergeUpdatablePropertiesIntoWebViewDefinitionIfChangesArePresent } = await importHost();
+
+    const merged = mergeUpdatablePropertiesIntoWebViewDefinitionIfChangesArePresent(
+      { ...BASE_DEFINITION, iconUrl: 'icon.svg' },
+      { iconName: 'refresh-cw' },
+    );
+
+    expect(merged).toEqual({ ...BASE_DEFINITION, iconUrl: 'icon.svg', iconName: 'refresh-cw' });
+  });
+
+  test('saveTabInfoBase strips tabIconName like tabIconUrl', async () => {
+    const { saveTabInfoBase } = await importHost();
+
+    const saved = saveTabInfoBase({
+      id: 'icon-web-view',
+      tabType: TAB_TYPE_WEBVIEW,
+      tabTitle: 'Title',
+      tabIconUrl: 'icon.svg',
+      tabIconName: 'refresh-cw',
+      content: undefined,
+    });
+
+    expect(saved).not.toHaveProperty('tabIconUrl');
+    expect(saved).not.toHaveProperty('tabIconName');
   });
 });

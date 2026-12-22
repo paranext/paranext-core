@@ -117,6 +117,10 @@ internal static class ChecklistService
             .ComparativeTextIds.Select(LocalParatextProjects.GetParatextProject)
             .ToList();
         List<ScrText> allScrTexts = [mainScrText, .. comparativeScrTexts];
+        // The checklist reads every column's text, so refuse if any project can't be opened. The
+        // network object reports this as ChecklistErrorCodes.ProjectOpenBlocked.
+        foreach (ScrText scrText in allScrTexts)
+            scrText.ThrowIfOpenBlocked();
 
         // Step 1: compute effective [startRef, endRef] (BHV-118) + VAL-003 adjustment.
         (VerseRef startRef, VerseRef endRef) = ResolveVerseRange(mainScrText, request.VerseRange);
@@ -427,11 +431,10 @@ internal static class ChecklistService
     // intersected with `[startRef.BookNum..endRef.BookNum]`. PT9's range filter
     // is inclusive on both sides.
     //
-    // Note: data-contracts.md §2.1 intentionally omits a request-level
-    // BookNumbers override (removed as speculative/unused — see revise round 1
-    // T-R-1 action 4). The iteration book list is derived entirely from the
-    // active project's BooksPresentSet filtered by the verse range.
-    private static IReadOnlyList<int> ResolveBookNumbers(
+    // There is no request-level BookNumbers override: the iteration book list
+    // is derived entirely from the active project's BooksPresentSet filtered by
+    // the verse range.
+    private static List<int> ResolveBookNumbers(
         ScrText mainScrText,
         VerseRef startRef,
         VerseRef endRef
@@ -724,6 +727,7 @@ internal static class ChecklistService
         HashSet<string> nonHeadingParagraphMarkers
     )
     {
+        // open-block: exempt — reached only via BuildChecklistData, which refuses every column's project
         List<UsfmToken> tokens = scrText.Parser.GetUsfmTokens(bookNum);
 
         var results = new List<ChecklistParagraphTokens>();

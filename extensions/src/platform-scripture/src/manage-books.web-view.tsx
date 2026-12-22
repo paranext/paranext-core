@@ -18,7 +18,11 @@
  * platform commands ship.
  */
 import papi, { logger } from '@papi/frontend';
-import { useLocalizedStrings, useProjectSetting } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useLocalizedStrings,
+  useProjectSetting,
+} from '@papi/frontend/react';
 import { WebViewProps } from '@papi/core';
 import { Canon } from '@sillsdev/scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,10 +37,12 @@ import {
   type ProjectSelectorProject,
 } from 'platform-bible-react/experimental';
 import {
-  formatReplacementString,
   getErrorMessage,
   makeProjectSelectorCustomData,
+  normalizeFullName,
   normalizeProjectId,
+  notifyProjectOpenBlocked,
+  NotifyProjectOpenBlockedDependencies,
 } from 'platform-bible-utils';
 import { getBookIdsFromBooksPresent } from 'platform-bible-utils/experimental';
 import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
@@ -55,17 +61,25 @@ import {
   MutationResult,
   MANAGE_BOOKS_DIALOG_STRING_KEYS,
 } from './manage-books-dialog/manage-books-dialog.component';
+import { MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY } from './manage-books-dialog/manage-books-dialog.types';
 import {
   GREEK_ESTHER_TEMPLATE_PICKER_STRING_KEYS,
   GreekEstherTemplate,
   GreekEstherTemplatePicker,
   GreekEstherTemplatePickerLocalizedStrings,
 } from './greek-esther-template-picker.component';
+import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from './scripture-editor-web-view-type.const';
 
 const NETWORK_OBJECT_ID = 'platformScripture.manageBooks';
 const BOOKS_PRESENT_DEFAULT = '0'.repeat(123);
+
+const PROJECT_OPEN_BLOCKED_NOTIFY_DEPENDENCIES: NotifyProjectOpenBlockedDependencies = {
+  getLocalizedStrings: (localizeKeys) => papi.localization.getLocalizedStrings({ localizeKeys }),
+  sendNotification: (notification) => papi.notifications.send(notification),
+  logWarning: (message) => logger.warn(message),
+};
 
 // Only Scripture Editor tabs should mark a project as "open" in the ProjectSelector.
 // Other project-bound tabs (Manage Books itself, Checks side panel, etc.) carry a `projectId`
@@ -108,8 +122,11 @@ type ProjectListResult = {
     isResource: boolean;
     /**
      * Long human-readable name (e.g. "English Standard Version 2016"). Returned on the list so the
-     * frontend does not have to fetch `platform.fullName` per project. Empty when unset — fall back
-     * to the short `name`.
+     * frontend does not have to fetch `platform.fullName` per project.
+     *
+     * Empty when unset. Readers narrow it with `normalizeFullName` and leave the full name absent
+     * rather than falling back to the short `name` — mirroring claims a full name the project does
+     * not have.
      */
     fullName: string;
     /**
@@ -117,6 +134,11 @@ type ProjectListResult = {
      * list so the frontend does not have to fetch `platformScripture.versification` per project.
      */
     versification: string;
+    /**
+     * Whether licensing terms prohibit using the project as the base of new text. Mirrors the C#
+     * `ProjectSummary.IsRestrictedAsBase` wire field.
+     */
+    isRestrictedAsBase: boolean;
   }[];
 };
 
@@ -350,7 +372,8 @@ const PROJECT_TYPE_LOCALIZE_KEYS: Readonly<
   Standard: '%manageBooks_projectType_Standard%',
   StudyBible: '%manageBooks_projectType_StudyBible%',
   StudyBibleAdditions: '%manageBooks_projectType_StudyBibleAdditions%',
-  TransliterationManual: '%manageBooks_projectType_TransliterationManual%',
+  // The manual transliteration type's internal value is `Transliteration`, not its enum name
+  Transliteration: '%manageBooks_projectType_TransliterationManual%',
   TransliterationWithEncoder: '%manageBooks_projectType_TransliterationWithEncoder%',
 });
 
@@ -372,9 +395,11 @@ export function toManageBooksSelectorRows(
 ): SidebarProject[] {
   return projects.map((p) => ({
     id: p.projectId,
-    // `fullName` arrives on the wire row, so no per-project `getSetting` is needed here.
+    // `fullName` arrives on the wire row, so no per-project `getSetting` is needed here. It is
+    // left absent rather than mirrored from the short name when unset — the selector renders one
+    // line for a project with no distinct full name, and a mirror would claim it has one.
     shortName: p.name,
-    fullName: p.fullName.length > 0 ? p.fullName : p.name,
+    fullName: normalizeFullName(p.fullName),
     isEditable: p.isEditable,
     customData: makeProjectSelectorCustomData({
       type: p.projectType,
@@ -434,8 +459,6 @@ global.webViewComponent = function ManageBooksWebView({
   // Pull all the localization strings the dialog + picker need in one batch. Including the
   // picker keys here ensures the inline-rendered picker reads from the same string map and
   // localization fetches happen as a single round-trip.
-  // (Hoisted above the project-change effect so the effect can read the localized title
-  // template when computing the new tab title.)
   const stringKeys = useMemo(
     () => [
       ...MANAGE_BOOKS_DIALOG_STRING_KEYS,
@@ -452,81 +475,36 @@ global.webViewComponent = function ManageBooksWebView({
   // invocation), seed the projectId from the first available scripture project
   // once the manage-books NetworkObject resolves. The setter is a no-op when
   // projectId is already set so this only fires for the cold-open case.
-  //
-  // Also recompute the dock-tab title from the new project's `platform.name`
-  // setting and pass it to `updateWebViewDefinition` so the tab label tracks
-  // project switches in real time. Mirrors `manage-books.web-view-provider.ts`
-  // getWebView's title shape:
-  //   `${titleTemplate}` when no project, otherwise
-  //   `${titleTemplate} — {projectName}` (formatted via formatReplacementString).
-  // Keeping these two title-construction sites in sync is intentional — the
-  // initial title (provider) and update title (here) MUST match so the user
-  // does not see the title shape change between cold-open and project switch.
-  // Persist projectId to the web view's saved state on change. Kept as its own
-  // effect so the title-update effect below can be triggered by `projectId`-only
-  // and not get cancelled when `setPersistedProjectId` triggers a re-render.
   useEffect(() => {
     if (projectId && projectId !== persistedProjectId) {
       setPersistedProjectId(projectId);
     }
   }, [projectId, persistedProjectId, setPersistedProjectId]);
 
-  // Update the dock-tab title (and projectId) on project change so the tab
-  // label tracks the active project in real time. Mirrors
-  // `manage-books.web-view-provider.ts:getWebView` so the
-  // initial title (cold open) and update title (project switch) both produce
-  // `${titleTemplate}` (no project) or `${titleTemplate} — {projectName}`.
-  //
-  // `lastAppliedProjectIdRef` dedupes when this effect re-runs for non-projectId
-  // dep changes (e.g. `localizedStrings` arriving from the localization service).
-  // It must be a ref (not state) so the dedupe survives React's render → cleanup →
-  // re-run cycle without cancelling the in-flight async PDP fetch.
-  const lastAppliedProjectIdRef = useRef<string | undefined>(undefined);
+  // Keep the dock-tab title (and projectId) in step with the selected project.
+  // Built from the same localize key `manage-books.web-view-provider.ts` uses for
+  // the initial title, so the title does not change shape on a project switch.
+  // The effect sets the title, rather than the hook, so that `projectId` changes in the same
+  // update and a failed update is logged.
+  const tabTitle = useLocalizedProjectTitle({
+    localizeKey: MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY,
+    projectId,
+  });
   useEffect(() => {
-    if (!projectId) return undefined;
-    if (lastAppliedProjectIdRef.current === projectId) return undefined;
-    lastAppliedProjectIdRef.current = projectId;
-
-    let cancelled = false;
-    (async () => {
-      // Resolve the projectName (display name) the same way the provider does:
-      // `platform.name` setting, falling back to projectId when unavailable.
-      let projectName: string | undefined;
-      try {
-        const pdp = await papi.projectDataProviders.get('platform.base', projectId);
-        const nameSetting = await pdp.getSetting('platform.name');
-        projectName = typeof nameSetting === 'string' ? nameSetting : projectId;
-      } catch {
-        projectName = projectId;
-      }
-      if (cancelled) return;
-
-      // Compose the title using the localized template; if the localized string
-      // hasn't loaded yet (string-fetch race), fall back to the English default
-      // so the title still updates.
-      const titleTemplate = localizedStrings['%manageBooks_dialog_title%'] ?? 'Manage books';
-      const title = projectName
-        ? formatReplacementString(`${titleTemplate} — {projectName}`, { projectName })
-        : titleTemplate;
-
-      try {
-        const ok = updateWebViewDefinition({ projectId, title });
-        if (!ok) {
-          logger.debug(
-            `manage-books: updateWebViewDefinition returned false (likely racing the saved-definition lifecycle)`,
-          );
-        }
-      } catch (e) {
-        logger.warn(
-          `manage-books: updateWebViewDefinition threw: ${e instanceof Error ? e.message : String(e)}`,
+    if (!projectId || tabTitle === undefined) return;
+    try {
+      const ok = updateWebViewDefinition({ projectId, title: tabTitle });
+      if (!ok) {
+        logger.debug(
+          `manage-books: updateWebViewDefinition returned false (likely racing the saved-definition lifecycle)`,
         );
       }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, updateWebViewDefinition, localizedStrings]);
+    } catch (e) {
+      logger.warn(
+        `manage-books: updateWebViewDefinition threw: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }, [projectId, tabTitle, updateWebViewDefinition]);
 
   // Build a typed subset for the picker by copying the picker's keys out of the shared map.
   // This avoids a `as`-assertion (banned by no-type-assertion lint rule) at the wire boundary.
@@ -848,8 +826,9 @@ global.webViewComponent = function ManageBooksWebView({
         id: p.projectId,
         shortName: p.name,
         name: p.name,
-        // fullName is empty when unset server-side; fall back to the short name.
-        fullName: p.fullName.length > 0 ? p.fullName : p.name,
+        // Empty when unset server-side, and left absent rather than mirrored from the short name:
+        // the pickers render one line for a project with no distinct full name.
+        fullName: normalizeFullName(p.fullName),
         isEditable: p.isEditable,
         // Forward the isResource flag so the dialog can filter resources out of the Copy "From"
         // picker (licensing). The Create "Based on" picker includes resources (structure-only
@@ -859,6 +838,8 @@ global.webViewComponent = function ManageBooksWebView({
         // versification grouping. The localized name is resolved on the dialog side (it owns the
         // localizedStrings → versificationLabelKey map); here we forward the raw id.
         versificationId: p.versification,
+        // Licensing-restricted texts stay listed in the Create "Based on" picker but cannot be chosen
+        isRestrictedAsBase: p.isRestrictedAsBase,
         // Project type for the Copy "From" picker's type grouping. Already on this same wire
         // response, so it adds no round-trip. There is no localized display name on the wire, so
         // the raw key doubles as the section heading.
@@ -976,6 +957,11 @@ global.webViewComponent = function ManageBooksWebView({
         notifySyncEditBlocked();
         return;
       }
+      const openBlockedReasonKey = getProjectOpenBlockedReasonKeyFromResult(entry.text);
+      if (openBlockedReasonKey) {
+        notifyProjectOpenBlocked(openBlockedReasonKey, PROJECT_OPEN_BLOCKED_NOTIFY_DEPENDENCIES);
+        return;
+      }
       // notificationService is exposed on @papi/frontend; per ui-spec-manage-books.md:118 toasts
       // are the canonical surface. `.catch` rather than try/catch: the send is fire-and-forget
       // (this callback cannot await inside forEach), so a try/catch would only ever see
@@ -1082,14 +1068,12 @@ global.webViewComponent = function ManageBooksWebView({
   }, []);
 
   // ===== Cross-launch stubs (DEF-UI-007/008) =================================
-  // Project canons and Registry have no PT10 cross-launch target yet. Per Phase 3 UI
-  // Decision 13 (2026-05-04), the wiring layer simply omits the `onOpenProjectCanons` /
-  // `onOpenRegistry` props from <ManageBooksDialog>. The dialog renders each button as
-  // disabled with a "Not yet available — coming soon" tooltip on hover (the convention
-  // used elsewhere in the dialog for not-yet-implemented affordances). When real
-  // platform commands ship, replace the omission with `useCallback` handlers that route
-  // to those commands — the buttons will auto-enable and the disabled+tooltip stub
-  // disappears.
+  // Project canons and Registry have no PT10 cross-launch target yet, so the wiring layer
+  // simply omits the `onOpenProjectCanons` / `onOpenRegistry` props from <ManageBooksDialog>.
+  // The dialog renders each button as disabled with a not-yet-available tooltip on hover (the
+  // convention used elsewhere in the dialog for not-yet-implemented affordances). When real
+  // platform commands ship, replace the omission with `useCallback` handlers that route to those
+  // commands — the buttons will auto-enable and the disabled+tooltip stub disappears.
 
   // ===== File picker stub (DEF-UI-009 / FN-010 spike) ========================
   // No platform multi-file picker exists in PT10. The component falls back to

@@ -26,6 +26,11 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { alwaysListedPackages, inCi, withPlatformOnlyPackages } from './main';
+import {
+  failingPointerCheck,
+  itemizedCheckoutSetup,
+  writeItemizedCheckout,
+} from './__fixtures__/itemized-checkout';
 
 /**
  * Registers tsx in the child, so it can `require` this pipeline's `.ts` modules.
@@ -95,6 +100,9 @@ stub('./nuget-set', {
 stub('./identify', {
   identify: throwing('identify'),
 });
+// The license-pointer check reads the real build output, and none of these cases is about it
+// except the ones that re-stub it below.
+stub('./license-pointers', { assertNoDanglingLicensePointers: async () => {} });
 
 ${setup}
 
@@ -368,13 +376,104 @@ describe('--verify-shipping-set', () => {
   });
 });
 
+describe('--verify-shipping-set with an itemized external extension checkout', () => {
+  const lockWith = (fixture: ReturnType<typeof writeItemizedCheckout>, ...extra: string[]) =>
+    stubLock([
+      { name: fixture.corePackage.name, version: fixture.corePackage.version },
+      ...extra.map((id) => {
+        const [name, version] = id.split('@');
+        return { name, version };
+      }),
+    ]);
+
+  it("passes against a lock that records the checkout's own packages, collecting it once", () => {
+    // The fixture's two entries name the one checkout, and both zips are packed.
+    const fixture = writeItemizedCheckout(tmp, REPO);
+    const run = runVerifyShippingSet(
+      itemizedCheckoutSetup(fixture) + lockWith(fixture, 'css-only@2.0.0', 'own-a@1.0.0'),
+    );
+
+    expect(run.stderr).toBe('');
+    expect(run.stdout).toMatch(/3 npm packages/);
+    expect(run.stdout.match(/COLLECTED-CHECKOUT /g)).toHaveLength(1);
+    expect(run.status).toBe(0);
+  });
+
+  it("reports the checkout's own packages as added against a lock without them", () => {
+    const fixture = writeItemizedCheckout(tmp, REPO);
+    const run = runVerifyShippingSet(itemizedCheckoutSetup(fixture) + lockWith(fixture));
+
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toMatch(/added: css-only@2\.0\.0/);
+    expect(run.stderr).toMatch(/added: own-a@1\.0\.0/);
+  });
+
+  it("checks this platform's zips for dangling license pointers after the shipping set", () => {
+    const fixture = writeItemizedCheckout(tmp, REPO, { otherPlatformFolder: true });
+    const run = runVerifyShippingSet(
+      itemizedCheckoutSetup(fixture) +
+        failingPointerCheck +
+        lockWith(fixture, 'css-only@2.0.0', 'own-a@1.0.0'),
+    );
+
+    expect(run.stdout).toContain(
+      'POINTERS ["zips-here/ext-one_1.0.0.zip","zips-here/ext-two_1.0.0.zip"]',
+    );
+    // The shipping-set verdict came first and still stands.
+    expect(run.stdout).toMatch(/3 npm packages against the committed lock/);
+    expect(run.stderr).toContain(
+      'ERROR: main.js points at main.js.LICENSE.txt, which does not ship',
+    );
+    expect(run.status).not.toBe(0);
+  });
+
+  it('reports both a document-hash failure and a pointer failure', () => {
+    const fixture = writeItemizedCheckout(tmp, REPO);
+    const run = runVerifyShippingSet(
+      itemizedCheckoutSetup(fixture) +
+        failingPointerCheck +
+        stubLock(
+          [
+            { name: fixture.corePackage.name, version: fixture.corePackage.version },
+            { name: 'css-only', version: '2.0.0' },
+            { name: 'own-a', version: '1.0.0' },
+          ],
+          'f'.repeat(64),
+        ),
+    );
+
+    expect(run.stderr).toContain('edited by hand');
+    expect(run.stderr).toContain(
+      'ERROR: main.js points at main.js.LICENSE.txt, which does not ship',
+    );
+    expect(run.status).not.toBe(0);
+  });
+
+  it("names a checkout's warm bundles and skips the npm half", () => {
+    const fixture = writeItemizedCheckout(tmp, REPO);
+    const manifest = path.join(fixture.checkout, '.notices', 'modules', 'extension-main.json');
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), cacheWarm: true }),
+    );
+    const run = runVerifyShippingSet(itemizedCheckoutSetup(fixture) + lockWith(fixture), {
+      CI: '',
+    });
+
+    expect(run.stdout).toContain(
+      `Skipped the npm shipping set: ${fixture.checkoutName}:extension-main`,
+    );
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+  });
+});
+
 describe('the platform-only union both sides of the check apply', () => {
-  // The failure this closes, seen on the macOS CI leg: `fsevents` is a macOS-only optional
-  // dependency of `chokidar`, which the `main` and `extension-host` bundles reach. npm installs it
-  // only on macOS, so the Linux-generated lock did not record it, and macOS derived a set that had
-  // it - `added: fsevents@2.3.3`, on every macOS run, with no way for a Linux regeneration to
-  // resolve it. The document now lists it from `package-lock.json`, which means BOTH sides of the
-  // comparison have to union the same way.
+  // For example, `fsevents` is a macOS-only optional dependency. If the `main` or `extension-host`
+  // bundle reaches it, npm installs it only on macOS, so the Linux-generated lock has no record of
+  // it and macOS derives a set that does - `added: fsevents@2.3.3` on every macOS run, with no way
+  // for a Linux regeneration to resolve it. The document lists it from `package-lock.json`, so BOTH
+  // sides of the comparison have to union the same way.
   const policy = { platformOnlyPackages: ['fsevents'] };
   const npm = (name: string, version: string, extra: object = {}) => ({
     ecosystem: 'npm',

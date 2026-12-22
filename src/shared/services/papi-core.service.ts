@@ -5,6 +5,7 @@ export default core;
 export type { ExecutionActivationContext } from '@extension-host/extension-types/extension-activation-context.model';
 export type { ExecutionToken } from '@node/models/execution-token.model';
 export type { DialogTypes } from '@renderer/components/dialogs/dialog-definition.model';
+export type { NetworkObjectState } from '@renderer/hooks/hook-generators/create-use-network-object-hook.util';
 export type { UseDialogCallbackOptions } from '@renderer/hooks/papi-hooks/use-dialog-callback.hook';
 export type {
   CommandPaletteItem,
@@ -13,6 +14,8 @@ export type {
   PopoverAction,
   PopoverContent,
   PopoverRequest,
+  TabMenuOverlayOptions,
+  TabMenuTriggerRect,
 } from '@renderer/services/overlays/overlay.service-model';
 export type { IBaseProjectDataProviderEngine } from '@shared/models/base-project-data-provider-engine.model';
 export type {
@@ -36,6 +39,11 @@ export type {
 } from '@shared/models/docking-framework.model';
 export type { ElevatedPrivileges } from '@shared/models/elevated-privileges.model';
 export type {
+  ExtensionHostStoppedEvent,
+  ExtensionHostStopReason,
+} from '@shared/models/extension-host-lifecycle.model';
+export type { FeedbackLogs, FeedbackSystemDetails } from '@shared/models/feedback-report.model';
+export type {
   HandleUri,
   RegisterUriHandler,
   UriHandler,
@@ -46,6 +54,10 @@ export type {
   InstalledExtensions,
   ManageExtensions,
 } from '@shared/models/manage-extensions-privilege.model';
+export type {
+  NetworkMethodHandlerOptions,
+  RequestCallerProcess,
+} from '@shared/models/network.model';
 export type {
   NetworkableObject,
   NetworkObject,
@@ -63,8 +75,17 @@ export type {
   SingleNotificationDocumentation,
 } from '@shared/models/openrpc.model';
 export type {
+  RequestRegistryTokens,
+  RegistryAccessToken,
+  RegistryAccessTokenRequest,
+  RegistryReadScope,
+} from '@shared/models/request-registry-tokens-privilege.model';
+export type {
+  ExtensionDataEnumerationProjectDataTypes,
+  ExtensionDataListScope,
   ExtensionDataScope,
   MandatoryProjectDataTypes,
+  WithProjectDataProviderEngineExtensionDataEnumerationMethods,
 } from '@shared/models/project-data-provider.model';
 export type { IProjectDataProviderEngine } from '@shared/models/project-data-provider-engine.model';
 export type {
@@ -85,6 +106,7 @@ export type {
   GetWebViewOptions,
   OpenWebViewOptions,
   SavedWebViewDefinition,
+  UpdateWebViewDefinition,
   UseWebViewStateHook,
   UseWebViewScrollGroupScrRefHook,
   WebViewContentType,
@@ -101,6 +123,7 @@ export type {
   UpdateWebViewEvent,
 } from '@shared/services/web-view.service-model';
 export type { AppInfo } from '@shared/services/app.service-model';
+export type { IContextKeysService } from '@shared/services/context-keys.service-model';
 export type {
   NamedSqlParameters,
   SqlOutputRow,
@@ -110,6 +133,7 @@ export type {
   LocalizationData,
   LocalizationSelector,
   LocalizationSelectors,
+  LocalizedProjectTitleOptions,
 } from '@shared/services/localization.service-model';
 export type {
   SimultaneousProjectSettingsChanges,

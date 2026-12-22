@@ -1,6 +1,8 @@
 import { useData, useLocalizedStrings } from '@renderer/hooks/papi-hooks';
+import { useEvaluatedMenu } from '@renderer/hooks/papi-hooks/use-evaluated-menu.hook';
 import { useIsFocusedWindow } from '@renderer/hooks/use-is-focused-window.hook';
-import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
+import { useInterfaceMode } from '@renderer/hooks/use-interface-mode.hook';
+import { useIsContentZoomable } from '@renderer/hooks/use-is-content-zoomable.hook';
 import { useLastFocusedTabId } from '@renderer/hooks/use-last-focused-tab-id.hook';
 import { useLastSelectedScriptureNavigableWebViewId } from '@renderer/hooks/use-last-selected-scripture-navigable-web-view-id.hook';
 import {
@@ -10,6 +12,8 @@ import {
 } from '@renderer/services/web-view.service-shard';
 import {
   buildTabMenuItems,
+  CONTENT_ZOOM_TAB_MENU_GROUP,
+  filterTabMenuToGroup,
   FLOAT_TAB_COMMAND,
   getMoveTargetWindowId,
   MOVE_TO_NEW_WINDOW_COMMAND,
@@ -49,8 +53,24 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { getErrorMessage, isLocalizeKey, isPlatformError, LocalizeKey } from 'platform-bible-utils';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LUCIDE_ICON_NAMES, LucideIcon, ShortcutKeys } from 'platform-bible-react/experimental';
+import {
+  getErrorMessage,
+  isLocalizeKey,
+  isPlatformError,
+  LocalizeKey,
+  type Localized,
+  type SingleColumnMenu,
+} from 'platform-bible-utils';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { createPortal } from 'react-dom';
 import './platform-tab-title.component.scss';
 
@@ -70,6 +90,12 @@ const TAB_BAR_CHROME_OVERHEAD_PX = 40;
 type PlatformTabTitleProps = {
   /** Url to image to show on the tab. Defaults to the software's standard logo. */
   iconUrl?: string;
+  /**
+   * Name of a lucide icon to show on the tab instead of `iconUrl`. An unknown name is ignored.
+   *
+   * @experimental This field is unstable and may change or disappear without notice
+   */
+  iconName?: string;
   /** Text to show on the tab */
   text: string | LocalizeKey;
   /** Text to show when hovering over the tab. Defaults to empty string */
@@ -118,7 +144,21 @@ const cssClassTabContentLastSelected = 'platform-dock-tabpane-last-selected';
 const cssHighlightDurationMilliseconds = 3000;
 
 /** A tab menu with nothing in it, for a tab whose menu has not loaded or failed to */
-const EMPTY_TAB_MENU = Object.freeze({ groups: {}, items: [] });
+const EMPTY_TAB_MENU: Localized<SingleColumnMenu> = Object.freeze({ groups: {}, items: [] });
+
+/**
+ * The tab menu as a mode offers it: all of it in Power mode, the zoom group alone in Simple mode,
+ * and nothing while the mode is not yet known
+ */
+function narrowTabMenuToMode(
+  menu: Localized<SingleColumnMenu>,
+  isPowerMode: boolean,
+  isSimpleMode: boolean,
+): Localized<SingleColumnMenu> {
+  if (isPowerMode) return menu;
+  if (isSimpleMode) return filterTabMenuToGroup(menu, CONTENT_ZOOM_TAB_MENU_GROUP);
+  return EMPTY_TAB_MENU;
+}
 
 /**
  * Web view type asked for on behalf of a tab that hosts none — a dialog, or an error tab.
@@ -131,6 +171,72 @@ const EMPTY_TAB_MENU = Object.freeze({ groups: {}, items: [] });
  * name — so nothing can register a menu here and change what these tabs are offered.
  */
 const TAB_WITHOUT_WEB_VIEW_TYPE = 'platform.tab';
+
+/** The interface mode as the hook that reads it reports it, so the two cannot drift apart. */
+type InterfaceMode = ReturnType<typeof useInterfaceMode>[0];
+
+/**
+ * Process-lifetime cache of each web view type's contributed tab menu, keyed by the interface mode
+ * and the effective type (see {@link TAB_WITHOUT_WEB_VIEW_TYPE}). Every tab of a given type in a
+ * given mode shares the SAME read rather than each firing its own cross-process request at mount —
+ * Simple mode alone opens several web views on the startup path, and most tabs in a layout share a
+ * handful of types.
+ *
+ * The interface mode is part of the key because the menu data provider filters tab items by
+ * `currentMode` and fires an update on every mode change, so the two modes are genuinely different
+ * menus: a cache keyed on the type alone would pin whichever mode a tab first mounted under for the
+ * life of the process.
+ *
+ * The key says which mode the read was made FOR, not which mode the answer was filtered by:
+ * `getWebViewMenu` carries no mode, and the provider answers from its own `currentMode`, which it
+ * reads from the same setting on its own schedule. A read that overtakes the provider's own view of
+ * a mode change is therefore filed under the mode it asked for while holding the other mode's
+ * items, and nothing invalidates it. No shipped tab item is mode-specific, so there is nothing to
+ * differ today; the first one that is wants `getWebViewMenu` to take the mode, or this cache to be
+ * dropped on a menu-data update.
+ *
+ * A rejected read is deliberately NOT kept here (see {@link getContributedTabMenu}), so this only
+ * ever holds a promise that is pending or has resolved.
+ */
+const contributedTabMenuCache = new Map<string, Promise<Localized<SingleColumnMenu>>>();
+
+/**
+ * Reads a web view type's contributed tab menu for one interface mode, sharing one read across
+ * every tab of that type in that mode for the life of the process rather than one per tab mount.
+ *
+ * A failed read is not cached: it is removed the moment it rejects, so the next tab of this type
+ * gets a fresh attempt instead of inheriting a promise that can only ever reject.
+ */
+function getContributedTabMenu(
+  webViewType: string | undefined,
+  interfaceMode: InterfaceMode,
+): Promise<Localized<SingleColumnMenu>> {
+  const webViewTypeKey = webViewType ?? TAB_WITHOUT_WEB_VIEW_TYPE;
+  const key = `${interfaceMode}:${webViewTypeKey}`;
+  const cached = contributedTabMenuCache.get(key);
+  if (cached) return cached;
+
+  const read = menuDataService
+    .getWebViewMenu(
+      // Assume the web view type is correctly formatted; it has already been checked where it is set
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      webViewTypeKey as `${string}.${string}`,
+    )
+    .then((webViewMenu) => webViewMenu.tabMenu ?? EMPTY_TAB_MENU);
+  read.catch(() => contributedTabMenuCache.delete(key));
+
+  contributedTabMenuCache.set(key, read);
+  return read;
+}
+
+/**
+ * Test-only: clears the cache above so each test starts with none of a previous test's reads still
+ * cached. The cache is otherwise never cleared — see {@link getContributedTabMenu}.
+ */
+// eslint-disable-next-line no-underscore-dangle, @typescript-eslint/naming-convention
+export function __resetTabMenuCacheForTesting(): void {
+  contributedTabMenuCache.clear();
+}
 
 /** Render converted menu items into the context-menu primitives, submenus and all */
 function renderTabMenuItems(
@@ -179,9 +285,25 @@ function renderTabMenuItems(
         </ContextMenuSub>
       );
     return (
-      <ContextMenuItem key={key} onClick={() => onSelect(item.id)}>
+      <ContextMenuItem
+        key={key}
+        disabled={item.disabled}
+        // Guarded here rather than left to the primitive: this item wires a raw `onClick`, not
+        // Radix's own `onSelect`, and Radix's disabled gating only intercepts `onSelect` —
+        // `disabled` on its own leaves the item merely styled as disabled
+        // (`data-disabled:pointer-events-none`, which stops a pointer but not a keyboard activation
+        // or a synthetic click). This guard is what actually makes `disabled` inert.
+        onClick={() => {
+          if (item.disabled) return;
+          onSelect(item.id);
+        }}
+      >
         {item.label}
-        {item.shortcut && <ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>}
+        {item.shortcut && (
+          <ContextMenuShortcut>
+            <ShortcutKeys hint={item.shortcut} />
+          </ContextMenuShortcut>
+        )}
       </ContextMenuItem>
     );
   });
@@ -284,6 +406,8 @@ const handleMoveTabToNewWindow = async (webViewIdToMove: WebViewId) => {
  * Custom tab title for all tabs in Platform
  *
  * @param iconUrl Url to image to show on the tab. Defaults to the software's standard logo.
+ * @param iconName Name of a lucide icon to show on the tab instead of `iconUrl`. An unknown name is
+ *   ignored.
  * @param text The text to show on the tab title
  * @param tooltip Text to show when hovering over the tab. Defaults to empty string
  * @param flashTriggerTime Trigger to make the tab flash. Each time this value changes to a truthy
@@ -293,6 +417,7 @@ const handleMoveTabToNewWindow = async (webViewIdToMove: WebViewId) => {
  */
 export function PlatformTabTitle({
   iconUrl,
+  iconName,
   text,
   tooltip,
   flashTriggerTime,
@@ -300,7 +425,12 @@ export function PlatformTabTitle({
   webViewId,
   webViewType,
 }: PlatformTabTitleProps) {
-  const isPowerMode = useIsPowerMode();
+  // Simple-mode-only UI has to know the mode is settled, not merely that it is not power: while the
+  // setting is still loading `interfaceMode` reports the `'simple'` fallback, so a power user would
+  // otherwise be shown the simple menu until it resolves (see `useInterfaceMode`'s own warning).
+  const [interfaceMode, , isModeKnown] = useInterfaceMode();
+  const isPowerMode = interfaceMode === 'power';
+  const isSimpleMode = isModeKnown && interfaceMode === 'simple';
 
   const lastFlashTriggerTimeRef = useRef<number | undefined>(undefined);
 
@@ -309,19 +439,63 @@ export function PlatformTabTitle({
   const containerRef = useRef<HTMLDivElement>(undefined!);
 
   /**
+   * The tab menu as the menu data provider contributed it, unconverted. Empty until the read below
+   * lands, and for a tab whose read failed.
+   */
+  const [contributedTabMenu, setContributedTabMenu] =
+    useState<Localized<SingleColumnMenu>>(EMPTY_TAB_MENU);
+
+  const tabMenuTemplateVars = useMemo(() => ({ webViewId, webViewType }), [webViewId, webViewType]);
+
+  /**
+   * The contributed menu with its when-expressions applied (`when` hides an item, `enabledWhen`
+   * disables a command item; tab menus reject `checkedWhen` at load). Re-evaluated whenever a
+   * context key it read changes, including while the menu is open: an item appears, disappears or
+   * changes state under the open menu, and a menu left with no items closes.
+   */
+  const evaluatedTabMenu =
+    useEvaluatedMenu(contributedTabMenu, tabMenuTemplateVars) ?? EMPTY_TAB_MENU;
+
+  /**
+   * The evaluated menu as this mode offers it. Simple mode shows the zoom group alone: every other
+   * tab item is a no-op there — floating is off for its groups, and moving reaches a second window
+   * Simple mode does not have — while zooming this tab's content behaves identically in both
+   * modes.
+   *
+   * Narrowed before conversion because the converter flattens groups into one list with separators
+   * and a converted item no longer says which group it came from.
+   */
+  const tabMenuForMode = useMemo(
+    () => narrowTabMenuToMode(evaluatedTabMenu, isPowerMode, isSimpleMode),
+    [isPowerMode, isSimpleMode, evaluatedTabMenu],
+  );
+
+  /**
    * The contributed tab menu, converted for rendering. Empty until the read below lands, and for a
    * tab whose read failed.
    */
-  const [contributedItems, setContributedItems] = useState<OverlayContextMenuItem[]>([]);
+  const contributedItems = useMemo(
+    () => convertContributionToContextMenuItems(tabMenuForMode),
+    [tabMenuForMode],
+  );
 
   const tabAria: LocalizeKey = '%tab_aria_tab%';
   // The contributed items' own keys are resolved here rather than in a second hook, so a tab asks
   // for everything it needs to render in one round trip. They arrive unresolved whenever the menu
   // data provider is serving its combiner's raw output — before the extension host's first
-  // contribution resync — and the tab menu is read once, so a label left raw would stay raw
+  // contribution resync — and the contributed menu is read once, so a label left raw would stay
+  // raw.
+  //
+  // Collected from the menu before its when-expressions apply, so the label of an item hidden now
+  // is already resolved when a context key reveals it.
   const contributedKeys = useMemo(
-    () => collectContextMenuKeys(contributedItems),
-    [contributedItems],
+    () =>
+      collectContextMenuKeys(
+        convertContributionToContextMenuItems(
+          narrowTabMenuToMode(contributedTabMenu, isPowerMode, isSimpleMode),
+        ),
+      ),
+    [contributedTabMenu, isPowerMode, isSimpleMode],
   );
   const [localizedStrings] = useLocalizedStrings(
     useMemo(
@@ -342,34 +516,30 @@ export function PlatformTabTitle({
     [contributedItems, localizedStrings],
   );
 
-  // Read once when the tab mounts, rather than subscribed to. The platform's own items are a fixed
-  // contribution, and the two things that do change while a tab lives — which windows are open, and
-  // which actions apply to this tab — are read when the menu opens instead. A live subscription
-  // would re-read on every contribution resync for a list that had not changed.
+  // A process-lifetime cache keyed by interface mode and web view type. The platform's own items
+  // are a fixed contribution; the two things that do change while a tab lives — which windows are
+  // open, and which actions apply to this tab — are read when the menu opens instead, so the cache
+  // never has to track them.
   //
-  // Only where the menu can open: Simple mode renders no tab menu at all, so its fixed layout would
-  // otherwise pay one cross-process read per tab for something never shown.
+  // The two modes are different menus: the menu data provider filters tab items by `currentMode`,
+  // so a Simple-mode read and a Power-mode read of the same web view type cannot share one cache
+  // entry. That is what the mode in the key is for.
   //
-  // The trade this accepts: an extension installed or removed mid-session has its tab items appear
-  // when the tab next mounts, not immediately.
+  // An extension installed or removed mid-session shows its tab items only at the next window
+  // reload — the cache for its web view type survives until then.
   useEffect(() => {
-    if (!isPowerMode) return undefined;
+    // The read waits for the mode: `useInterfaceMode` reports the 'simple' fallback while the
+    // setting loads, so reading under the loading fallback would cache that mode's menu for a tab
+    // that turns out to be in the other one. The menu itself is withheld until the mode is known.
+    if (!isModeKnown) return undefined;
 
     let isStillMounted = true;
     (async () => {
       try {
         // Every tab has a tab menu. One hosting no web view has no type to look a contributed menu
-        // up by, and the data provider answers an unrecognized name with the platform's own items
-        const webViewMenu = await menuDataService.getWebViewMenu(
-          // Assume the web view type is correctly formatted; it has already been checked where it
-          // is set
-          // eslint-disable-next-line no-type-assertion/no-type-assertion
-          (webViewType as `${string}.${string}`) ?? TAB_WITHOUT_WEB_VIEW_TYPE,
-        );
-        if (isStillMounted)
-          setContributedItems(
-            convertContributionToContextMenuItems(webViewMenu.tabMenu ?? EMPTY_TAB_MENU),
-          );
+        // up by, and the cache answers an unrecognized name with the platform's own items
+        const tabMenu = await getContributedTabMenu(webViewType, interfaceMode);
+        if (isStillMounted) setContributedTabMenu(tabMenu);
       } catch (error) {
         // Said out loud rather than swallowed into an empty menu: the extension host logs the cause
         // at debug and without knowing which tab asked, so nothing here would otherwise explain a
@@ -383,7 +553,7 @@ export function PlatformTabTitle({
     return () => {
       isStillMounted = false;
     };
-  }, [isPowerMode, webViewType, id]);
+  }, [webViewType, id, interfaceMode, isModeKnown]);
 
   /**
    * What this tab can currently do, read when the menu opens rather than subscribed to. The menu
@@ -411,6 +581,32 @@ export function PlatformTabTitle({
   }>({ otherWindows: [], isOnlyTabInWindowThatWouldClose: false });
 
   /**
+   * Whether this tab's pane takes content zoom, kept current by the content-zoom service's change
+   * event. The zoom items exist only while it is `true`; in Simple mode, whose menu holds nothing
+   * else, a tab whose pane is not zoomable therefore has no menu at all.
+   *
+   * Hidden case: nothing to catch up, for the reason given at `onDidChangeContentZoomable` in the
+   * content-zoom service.
+   */
+  const liveIsContentZoomable = useIsContentZoomable(webViewId);
+
+  /**
+   * The zoomability captured when the menu opened, held until it closes. An area that appears or
+   * disappears while the menu is up therefore never adds or removes items under the pointer, and a
+   * Simple-mode menu, whose only items are the zoom group, never unmounts itself while open.
+   * `undefined` while the menu is closed. Only zoomability is held: the window targets below still
+   * arrive after the menu opens.
+   *
+   * Held on purpose as the one exception to the menu following live changes while open: zoomability
+   * is layout state, not a context key, and items that come and go with the layout would move under
+   * the pointer.
+   */
+  const [zoomabilityForOpenMenu, setZoomabilityForOpenMenu] = useState<boolean | undefined>(
+    undefined,
+  );
+  const isContentZoomable = zoomabilityForOpenMenu ?? liveIsContentZoomable;
+
+  /**
    * Identifies the most recent call to {@link handleMenuOpenChange}, so a round trip that resolves
    * after a newer call was already made does not overwrite what the newer call found. The same
    * newest-wins shape `window-label.util.ts` keeps for its own async label resolution, adapted to a
@@ -419,10 +615,12 @@ export function PlatformTabTitle({
   const latestMenuOpenRequestRef = useRef<symbol | undefined>(undefined);
 
   const handleMenuOpenChange = async (isOpen: boolean) => {
-    // Both readers of what this fetches — the move-to-new-window item and the move-to-window
-    // submenu — are removed from the menu of a tab hosting no web view, so for a dialog or an error
-    // tab the round trip and the re-render it causes are discarded in full
+    setZoomabilityForOpenMenu(isOpen ? liveIsContentZoomable : undefined);
     if (!isOpen || !webViewId) return;
+
+    // Simple mode's menu holds only the zoom items, and neither reader of the window-target lists
+    // below is in it
+    if (!isPowerMode) return;
 
     // Every call here passes the same `true`, so there is no resolved value of its own to compare
     // against later the way `window-label.util.ts` compares its resolved label — a token stands in
@@ -664,52 +862,6 @@ export function PlatformTabTitle({
     };
   }, [focusSubject, id, lastSelectedScriptureNavigableWebViewId, lastFocusedTabId, isPowerMode]);
 
-  // Give this menu a keyboard path. rc-tabs renders the focusable tab as `.dock-tab-btn`, and the
-  // context-menu trigger inside it sets no tabIndex — so pressing Shift+F10 or the Menu key on a
-  // focused tab fires `contextmenu` at `.dock-tab-btn` and it bubbles UP, past the trigger, opening
-  // nothing. Forwarding that event to an element INSIDE the trigger sends it back through the
-  // trigger on its way up, which is what opens the menu.
-  //
-  // Matched by class rather than by `role="tab"`, which appears TWICE in the real tab: rc-tabs sets
-  // it on the focusable `.dock-tab-btn`, and rc-dock sets it again on the DragDropDiv holding the
-  // label inside it. Walking to the nearest `[role="tab"]` therefore lands on that inner element —
-  // a descendant of the one the keypress reaches — where the event never arrives.
-  //
-  // This is the whole keyboard story for the tab menu: every item in it becomes reachable at once,
-  // including ones an extension contributes, rather than only the ones given their own shortcut.
-  useEffect(() => {
-    if (!isPowerMode) return undefined;
-    const containerElement = containerRef.current;
-    const tabElement = containerElement?.closest('.dock-tab-btn');
-    if (!containerElement || !tabElement) return undefined;
-
-    const forwardToTrigger = (event: Event) => {
-      // Read the trigger's element now rather than closing over the one that was here at mount.
-      // This component swaps its root between the plain title and the menu-wrapped title as the
-      // contributed menu arrives, and React rebuilds the whole subtree when it does — so the
-      // element captured above is detached by the time any key reaches this, and dispatching to it
-      // would go nowhere. The tab element the listener hangs off is rc-tabs' own and survives.
-      const triggerElement = containerRef.current;
-      if (!triggerElement) return;
-
-      // Anything raised inside the trigger already reaches it by bubbling, so leave it alone: every
-      // ordinary right-click on the tab's title, and the forwarded event below on its way back up,
-      // whose target is the element it was dispatched on
-      if (event.target instanceof Node && triggerElement.contains(event.target)) return;
-
-      event.preventDefault();
-      // Carry the position across so the menu opens where the event said, which for a keyboard
-      // press is the focused tab rather than wherever the pointer happens to rest
-      const { clientX, clientY } = event instanceof MouseEvent ? event : { clientX: 0, clientY: 0 };
-      triggerElement.dispatchEvent(
-        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }),
-      );
-    };
-
-    tabElement.addEventListener('contextmenu', forwardToTrigger);
-    return () => tabElement.removeEventListener('contextmenu', forwardToTrigger);
-  }, [isPowerMode]);
-
   // rc-dock's DragDropDiv skips drag-start entirely when the pointerdown's native target carries
   // this class (see `onPointerDown` in `node_modules/rc-dock/es/dragdrop/DragDropDiv.js`) — the
   // library's own supported way to make part of a draggable tab non-draggable. Simple mode's
@@ -835,18 +987,63 @@ export function PlatformTabTitle({
 
   const iconOnlyClass = isIconOnly ? ' icon-only' : '';
 
-  const icon = (
-    <div
-      className={`tab-menu-icon${dragIgnoreClass}`}
-      style={
-        iconUrl
-          ? {
-              backgroundImage: `url(${iconUrl})`,
-            }
-          : undefined
-      }
-    />
+  // Power mode headers shrink and cut their title short with an ellipsis (see the TAB HEADER region
+  // of dock-layout-wrapper.component.scss), so the tooltip then carries the full title. The text's
+  // own box is observed: it is what narrows as the header shrinks. A title that changes while the
+  // box stays the same width re-runs the check through `title`. The element is held in state, not a
+  // ref, because the title's root swaps between the plain and the menu-wrapped title as the
+  // contributed menu arrives, which mounts a new text element that must be observed instead.
+  const [titleText, setTitleText] = useState<HTMLSpanElement>();
+  const titleTextRef: RefCallback<HTMLSpanElement> = useCallback(
+    (element) => setTitleText(element ?? undefined),
+    [],
   );
+  const [isTitleShortened, setIsTitleShortened] = useState(false);
+  useEffect(() => {
+    if (!isPowerMode || !titleText) {
+      setIsTitleShortened(false);
+      return undefined;
+    }
+    const recomputeIsTitleShortened = () =>
+      setIsTitleShortened(titleText.scrollWidth > titleText.clientWidth);
+    const resizeObserver = new ResizeObserver(recomputeIsTitleShortened);
+    resizeObserver.observe(titleText);
+    recomputeIsTitleShortened();
+    return () => resizeObserver.disconnect();
+  }, [isPowerMode, title, titleText]);
+
+  // A shortened title leads the tooltip, followed by the given tooltip when that says more. Otherwise
+  // a tooltip that only repeats the visible title is suppressed — several callers (e.g. Column 3
+  // resource tabs) pass a tooltip that mirrors `text` unconditionally, which is only non-redundant
+  // once the tab is collapsed to icon-only and the title text is hidden. A tooltip that differs from
+  // the title (conveying something extra) still shows regardless of collapse state.
+  let tooltipText: string | undefined;
+  if (isTitleShortened) tooltipText = tooltip && tooltip !== title ? `${title}\n${tooltip}` : title;
+  else if (tooltip && (isIconOnly || tooltip !== title)) tooltipText = tooltip;
+
+  // A lucide icon name wins over an icon url. An unknown name falls through to the url and then to
+  // the default logo, since `LucideIcon` renders nothing for a name it does not know
+  const icon =
+    iconName && LUCIDE_ICON_NAMES.includes(iconName) ? (
+      // The wrapper keeps the icon box that `.tab-menu-icon` gets from
+      // `platform-tab-title.component.scss`, without its default-logo background.
+      // The svg ignores the pointer so the wrapper, which carries the drag-ignore marker, is the
+      // element under the pointer.
+      <span className={`tab-lucide-icon${dragIgnoreClass}`}>
+        <LucideIcon name={iconName} className="tw:pointer-events-none" />
+      </span>
+    ) : (
+      <div
+        className={`tab-menu-icon${dragIgnoreClass}`}
+        style={
+          iconUrl
+            ? {
+                backgroundImage: `url(${iconUrl})`,
+              }
+            : undefined
+        }
+      />
+    );
 
   const titleWithTooltip = (
     <TooltipProvider>
@@ -861,13 +1058,23 @@ export function PlatformTabTitle({
             aria-label={isIconOnly ? title : tabLabel}
             data-web-view-id={webViewId}
             // Resolves a middle click on this header to its tab; see
-            // `platform-dock-layout-middle-click-handlers.util.ts`
+            // `platform-dock-layout-tab-bar-press-handlers.util.ts`
             data-tab-header-id={id}
           >
             <span className={dragIgnoreClass.trim()}>{icon}</span>
-            <span className={`platform-tab-title-text ${dragIgnoreClass.trim()}`.trim()}>
+            <span
+              ref={titleTextRef}
+              className={`platform-tab-title-text ${dragIgnoreClass.trim()}`.trim()}
+            >
               {title}
             </span>
+            {/* Power mode's floor for a shrinking header: the title again, hidden and capped at the
+                floor width, in the text's grid cell. See `.platform-tab-title-floor`. It is drawn
+                by a pseudo-element from `data-title`, so the header holds its title as text only
+                once, for anything that reads its text or finds it by its title. */}
+            {isPowerMode && (
+              <span className="platform-tab-title-floor" aria-hidden="true" data-title={title} />
+            )}
             {/* Always-rendered, invisible full-size measurement clone — see the icon-only-density
                 effect above for why this is measured instead of the visible (possibly collapsed)
                 content. Not shown or reachable: aria-hidden and outside all interactive classes.
@@ -885,16 +1092,10 @@ export function PlatformTabTitle({
             )}
           </div>
         </TooltipTrigger>
-        {/* Suppress a tooltip that would only repeat the already-visible title — several callers
-            (e.g. Column 3 resource tabs) pass a tooltip that mirrors `text` unconditionally, which
-            is only non-redundant once the tab is collapsed to icon-only and the title text is
-            hidden. A tooltip that differs from the title (conveying something extra) still shows
-            regardless of collapse state. */}
-        {tooltip &&
-          (isIconOnly || tooltip !== title) &&
+        {tooltipText &&
           createPortal(
             <TooltipContent className="platform-tab-tooltip" side="bottom">
-              <p>{tooltip}</p>
+              <p>{tooltipText}</p>
             </TooltipContent>,
             document.body,
           )}
@@ -903,29 +1104,81 @@ export function PlatformTabTitle({
   );
 
   const menuContext: TabMenuContext = useMemo(
-    () => ({ webViewId, ...menuTargets }),
-    [webViewId, menuTargets],
+    () => ({ webViewId, isContentZoomable, ...menuTargets }),
+    [webViewId, isContentZoomable, menuTargets],
   );
 
-  // Memoized, and above the Simple-mode return so it stays a hook: a single focus change re-renders
-  // every mounted tab title, because the focus subscription, useLastFocusedTabId and
+  // Memoized, and above every return so it stays a hook: a single focus change re-renders every
+  // mounted tab title, because the focus subscription, useLastFocusedTabId and
   // useLastSelectedScriptureNavigableWebViewId all fan out to all of them. Without this, each one
   // re-filters and re-maps its item list on every one of those.
-  //
-  // The Simple-mode short-circuit lives inside rather than around it, so that mode still pays
-  // nothing for a menu it never shows.
   const tabMenuItems = useMemo(
-    () =>
-      isPowerMode
-        ? buildTabMenuItems(localizedContributedItems, menuContext, emptyWindowLabel)
-        : [],
-    [isPowerMode, localizedContributedItems, menuContext, emptyWindowLabel],
+    () => buildTabMenuItems(localizedContributedItems, menuContext, emptyWindowLabel),
+    [localizedContributedItems, menuContext, emptyWindowLabel],
   );
 
-  // Simple mode: skip the tab menu entirely. Every item it offers is either a no-op here (floating
-  // is off, since the group config has floatable: false) or reaches a second window, which Simple
-  // mode does not have. Removing the menu prevents dead options from being shown.
-  if (!isPowerMode) return titleWithTooltip;
+  // A menu emptied while open unmounts without a close event, so the zoomability held for the open
+  // menu is released here.
+  const hasTabMenuItems = tabMenuItems.length > 0;
+  useEffect(() => {
+    if (!hasTabMenuItems) setZoomabilityForOpenMenu(undefined);
+  }, [hasTabMenuItems]);
+
+  // Give this menu a keyboard path. rc-tabs renders the focusable tab as `.dock-tab-btn`, and the
+  // context-menu trigger inside it sets no tabIndex — so pressing Shift+F10 or the Menu key on a
+  // focused tab fires `contextmenu` at `.dock-tab-btn` and it bubbles UP, past the trigger, opening
+  // nothing. Forwarding that event to an element INSIDE the trigger sends it back through the
+  // trigger on its way up, which is what opens the menu.
+  //
+  // Matched by class rather than by `role="tab"`, which appears TWICE in the real tab: rc-tabs sets
+  // it on the focusable `.dock-tab-btn`, and rc-dock sets it again on the DragDropDiv holding the
+  // label inside it. Walking to the nearest `[role="tab"]` therefore lands on that inner element —
+  // a descendant of the one the keypress reaches — where the event never arrives.
+  //
+  // The forward exists wherever a menu exists, in both modes: a tab with no menu (no items to show)
+  // forwards nothing, since there is nothing for the forwarded event to open.
+  //
+  // This is the whole keyboard story for the tab menu: every item in it becomes reachable at once,
+  // including ones an extension contributes, rather than only the ones given their own shortcut.
+  useEffect(() => {
+    if (tabMenuItems.length === 0) return undefined;
+    const containerElement = containerRef.current;
+    const tabElement = containerElement?.closest('.dock-tab-btn');
+    if (!containerElement || !tabElement) return undefined;
+
+    const forwardToTrigger = (event: Event) => {
+      // Read the trigger's element now rather than closing over the one that was here at mount.
+      // This component swaps its root between the plain title and the menu-wrapped title as the
+      // contributed menu arrives, and React rebuilds the whole subtree when it does — so the
+      // element captured above is detached by the time any key reaches this, and dispatching to it
+      // would go nowhere. The tab element the listener hangs off is rc-tabs' own and survives.
+      const triggerElement = containerRef.current;
+      if (!triggerElement) return;
+
+      // Anything raised inside the trigger already reaches it by bubbling, so leave it alone: every
+      // ordinary right-click on the tab's title, and the forwarded event below on its way back up,
+      // whose target is the element it was dispatched on
+      if (event.target instanceof Node && triggerElement.contains(event.target)) return;
+
+      event.preventDefault();
+      // Carry the position across so the menu opens where the event said, which for a keyboard
+      // press is the focused tab rather than wherever the pointer happens to rest
+      const { clientX, clientY } = event instanceof MouseEvent ? event : { clientX: 0, clientY: 0 };
+      triggerElement.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }),
+      );
+    };
+
+    tabElement.addEventListener('contextmenu', forwardToTrigger);
+    return () => tabElement.removeEventListener('contextmenu', forwardToTrigger);
+  }, [tabMenuItems.length]);
+
+  // Rendering the menu with nothing in it puts an empty styled popup on screen, since the content
+  // opens whatever its children are. A tab with nothing to offer — its read has not landed, failed,
+  // is in a mode that offers no menu for this tab, or holds a contributed menu with no items this
+  // mode shows — has no menu at all instead, which is what the overlay path does with the same
+  // problem.
+  if (tabMenuItems.length === 0) return titleWithTooltip;
 
   const handleSelect = (itemId: string) => {
     if (itemId === FLOAT_TAB_COMMAND) {
@@ -949,14 +1202,15 @@ export function PlatformTabTitle({
     handleMenuCommand({ command: itemId } as Parameters<typeof handleMenuCommand>[0], id);
   };
 
-  // Rendering the menu with nothing in it puts an empty styled popup on screen, since the content
-  // opens whatever its children are. A tab with nothing to offer — its read has not landed, or
-  // failed — has no menu at all instead, which is what the overlay path does with the same problem.
-  if (tabMenuItems.length === 0) return titleWithTooltip;
-
   return (
     <ContextMenu onOpenChange={handleMenuOpenChange}>
-      <ContextMenuTrigger>{titleWithTooltip}</ContextMenuTrigger>
+      {/* rc-dock's DragDropDiv checks the exact pointerdown target rather than its ancestors (see
+          `dragIgnoreClass` above), and the trigger is itself an element the pointer can land on —
+          so Simple mode's drag-ignore marker has to be passed onto it too. In Power mode
+          `dragIgnoreClass` is `''`, so this is `undefined` and dragging is untouched. */}
+      <ContextMenuTrigger className={dragIgnoreClass.trim() || undefined}>
+        {titleWithTooltip}
+      </ContextMenuTrigger>
       <ContextMenuContent>{renderTabMenuItems(tabMenuItems, handleSelect)}</ContextMenuContent>
     </ContextMenu>
   );

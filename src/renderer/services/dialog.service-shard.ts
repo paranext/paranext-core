@@ -56,6 +56,13 @@ type DialogRequest<DialogTabType extends DialogTabTypes> = {
       | PromiseLike<DialogTypes[DialogTabType]['responseType'] | undefined>,
   ) => void;
   reject: (reason?: unknown) => void;
+  /**
+   * Whether this request's tab has actually been placed in the dock. False from registration until
+   * `addTab` places it — marked from `addTab`'s own synchronous callback rather than after its
+   * returned promise resolves, since a layout load can land in that window before the tab exists
+   * for it to drop, or in the gap between placement and this request's continuation resuming.
+   */
+  isTabDocked: boolean;
 };
 
 /** Map of all live dialog requests */
@@ -84,6 +91,16 @@ async function initialize(): Promise<void> {
  */
 export function hasDialogRequest(id: string) {
   return dialogRequests.has(id);
+}
+
+/**
+ * Determine whether any dialog request is currently unresolved, regardless of id
+ *
+ * @returns True if at least one dialog request is unresolved; false otherwise
+ * @internal function; not exposed on papi
+ */
+export function hasAnyDialogRequest() {
+  return dialogRequests.size > 0;
 }
 
 /**
@@ -207,8 +224,27 @@ async function localizeDialogOptions<T extends DialogTypes[keyof DialogTypes]['o
   return { ...options, ...localizedProps };
 }
 
-// on the dialogService - see `dialog.service-model.ts` for JSDoc
-async function showDialog<DialogTabType extends DialogTabTypes>(
+/**
+ * Shows a dialog in THIS window, calling the shard's own implementation directly with no request
+ * through the main process. For renderer code that must keep a dialog in the same window as UI it
+ * owns (for example, a modal over a widget living in this window); the PAPI `dialogService` may
+ * route a request to a different window.
+ *
+ * Also the `showDialog` the shard answers the main process router with. Never swallows a rejection:
+ *
+ * - Resolves with the dialog's response when the user submits.
+ * - Resolves `undefined` when the user cancels (Cancel, Escape, close button, backdrop click).
+ * - Rejects with a `PlatformError` (`RESOURCE_EXHAUSTED`) when the overlay drops a duplicate request
+ *   inside its debounce cooldown, and with `ABORTED` when a newer modal from the dialog service
+ *   replaces this one, or the window is shutting down.
+ * - Rejects when the dialog rejects itself or the window is closing.
+ *
+ * @param dialogType The dialog type to show
+ * @param options Options for the dialog; set `isModal` to show it as an overlay in this window
+ * @returns The user's response, or `undefined` if canceled
+ * @internal function; not exposed on papi
+ */
+export async function showDialogInThisWindow<DialogTabType extends DialogTabTypes>(
   dialogType: DialogTabType,
   options?: DialogTypes[DialogTabType]['options'],
 ): Promise<DialogTypes[DialogTabType]['responseType'] | undefined> {
@@ -216,13 +252,14 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
 
   const localizedOptions = await localizeDialogOptions(options);
 
-  // Routed to this window by the main process, the same as an open or a settings tab, so it needs
-  // the same refusal: a dialog put in a window whose close is decided is destroyed with it moments
-  // later, leaving the requestor awaiting an answer from a dialog the user never saw. A statement
-  // about the window rather than about the dock, so it is asked before the routing below and holds
-  // for both answers — and a modal has the least to fall back on of the two. Its promise lives in
-  // the overlay and never in `dialogRequests`, so the unload rejection below does not reach it, and
-  // the router lifts the request timeout for `showDialog`, so nothing else settles it either.
+  // Whether routed here by the main process, the same as an open or a settings tab, or called
+  // directly in this window, it needs the same refusal: a dialog put in a window whose close is
+  // decided is destroyed with it moments later, leaving the requestor awaiting an answer from a
+  // dialog the user never saw. A statement about the window rather than about the dock, so it is
+  // asked before the routing below and holds for both answers — and a modal has the least to fall
+  // back on of the two. Its promise lives in the overlay and never in `dialogRequests`, so the
+  // unload rejection below does not reach it, and the router lifts the request timeout for
+  // `showDialog`, so nothing else settles it either.
   webViewService.throwIfWindowIsClosing(`show dialog ${dialogType}`);
 
   // Route based on modal flag
@@ -241,6 +278,8 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
       ...localizedOptions,
       isDialog: true as const,
       role: dialogDef.dialogRole ?? 'dialog',
+      providesOwnTitle: dialogDef.providesOwnTitle ?? false,
+      providesOwnDescription: dialogDef.providesOwnDescription ?? false,
       initialSize: dialogDef.initialSize,
       submitDialog: (data: DialogTypes[DialogTabType]['responseType']) => {
         if (!modalOverlayId) {
@@ -309,6 +348,7 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
         id: dialogId,
         resolve,
         reject,
+        isTabDocked: false,
       };
       dialogRequests.set(dialogId, dialogRequest);
     },
@@ -325,6 +365,19 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
       {
         type: 'float',
         position: 'center',
+      },
+      true,
+      () => {
+        // Marked from `addTab`'s own synchronous callback, in the same tick the tab is actually
+        // placed in the dock, rather than after `addTab`'s promise resolves: the sweep below runs
+        // synchronously inside a whole-layout load, so a load landing in the one-tick gap between
+        // placement and this request's continuation resuming would otherwise find the tab already
+        // gone but this request still reading as undocked, and never settle it. Fresh map lookup
+        // rather than the `dialogRequest` closure variable: the id may already have been removed by
+        // the time this runs (e.g. the window closed while addTab was in flight), and a fresh lookup
+        // naturally skips marking a request that is no longer there.
+        const dockedRequest = dialogRequests.get(dialogId);
+        if (dockedRequest) dockedRequest.isTabDocked = true;
       },
     );
 
@@ -346,7 +399,7 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
 async function showAboutDialog(): Promise<void> {
   (async () => {
     try {
-      return await showDialog(ABOUT_DIALOG.tabType);
+      return await showDialogInThisWindow(ABOUT_DIALOG.tabType);
     } catch (error) {
       logger.error(`Failed to show about dialog: ${error}`);
     }
@@ -357,7 +410,7 @@ async function showAboutDialog(): Promise<void> {
 async function selectProject(
   options?: DialogTypes[typeof SELECT_PROJECT_DIALOG.tabType]['options'],
 ): Promise<DialogTypes[typeof SELECT_PROJECT_DIALOG.tabType]['responseType'] | undefined> {
-  return showDialog(SELECT_PROJECT_DIALOG.tabType, options);
+  return showDialogInThisWindow(SELECT_PROJECT_DIALOG.tabType, options);
 }
 
 /**
@@ -365,7 +418,7 @@ async function selectProject(
  * added to the dialog service cannot silently become a name this window does not answer for.
  */
 const dialogServiceShard: IDialogServiceShard = {
-  showDialog,
+  showDialog: showDialogInThisWindow,
   selectProject,
   showAboutDialog,
 };
@@ -375,6 +428,21 @@ export async function startDialogServiceShard(): Promise<void> {
   await initialize();
   if (globalThis.windowId === undefined)
     throw new Error('Cannot start DialogService: windowId is not set');
+
+  // A whole-layout load (e.g. a Simple/Power mode switch) replaces the dock without running
+  // rc-dock's per-tab remove callback, so a docked dialog's tab can vanish with nothing telling this
+  // shard its request is now unanswerable — the requestor would then await a promise that never
+  // settles. Settle it as though the user canceled; `false` because the tab this would try to close
+  // is already gone. Only a request whose tab actually reached the dock qualifies: a request can be
+  // registered here before `addTab` places its tab, and a load landing in that window has no tab of
+  // this request's to have dropped, so settling it would be indistinguishable from a user
+  // cancellation the user never made.
+  webViewService.onLayoutLoadTabIds((survivingTabIds) => {
+    dialogRequests.forEach((dialogRequest, id) => {
+      if (dialogRequest.isTabDocked && !survivingTabIds.has(id))
+        resolveDialogRequest(id, undefined, false);
+    });
+  });
 
   // Registered under this window's scoped name (e.g.
   // `DialogService-f81d4fae-7dec-11d0-a765-00a0c91e6bf6`) so every window can own its own dialogs.

@@ -5,7 +5,8 @@ import {
   SavedWebViewDefinition,
   WebViewDefinition,
 } from '@papi/core';
-import { formatReplacementString, LocalizeKey } from 'platform-bible-utils';
+import { formatReplacementString } from 'platform-bible-utils';
+import { INVENTORY_TITLE_KEYS, InventoryWebViewType } from './inventory.model';
 import inventoryWebView from './inventory.web-view?inline';
 import inventoryWebViewStyles from './inventory.web-view.scss?inline';
 
@@ -14,10 +15,7 @@ export interface InventoryWebViewOptions extends GetWebViewOptions {
 }
 
 export class InventoryWebViewProvider implements IWebViewProvider {
-  constructor(
-    public titleKey: LocalizeKey,
-    public webViewType: string,
-  ) {}
+  constructor(public webViewType: InventoryWebViewType) {}
 
   async getWebView(
     savedWebView: SavedWebViewDefinition,
@@ -31,21 +29,16 @@ export class InventoryWebViewProvider implements IWebViewProvider {
     // We know that the projectId (if present in the state) will be a string.
     const projectId = getWebViewOptions.projectId || savedWebView.projectId || undefined;
 
-    let projectName: string | undefined;
-
-    if (projectId) {
-      const pdp = await papi.projectDataProviders.get('platform.base', projectId);
-      projectName = (await pdp.getSetting('platform.name')) ?? projectId;
-    }
-
-    const title = formatReplacementString(
-      await papi.localization.getLocalizedString({
-        localizeKey: this.titleKey,
-      }),
-      {
-        projectName,
-      },
-    );
+    const localizeKey = INVENTORY_TITLE_KEYS[this.webViewType];
+    const title = projectId
+      ? await papi.localization.getLocalizedProjectTitle({
+          localizeKey,
+          projectId,
+          savedWebView,
+        })
+      : formatReplacementString(await papi.localization.getLocalizedString({ localizeKey }), {
+          projectName: '',
+        });
 
     return {
       ...savedWebView,

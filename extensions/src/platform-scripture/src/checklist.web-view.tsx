@@ -1,6 +1,12 @@
 import { WebViewProps } from '@papi/core';
 import papi, { logger, network } from '@papi/frontend';
-import { useData, useLocalizedStrings, useProjectDataProvider } from '@papi/frontend/react';
+import {
+  useData,
+  useEvaluatedMenu,
+  useLocalizedProjectTitle,
+  useLocalizedStrings,
+  useProjectDataProvider,
+} from '@papi/frontend/react';
 import {
   useEvent,
   ScopeSelector,
@@ -15,13 +21,15 @@ import {
   buildSelectionGroupingStrings,
   makeBuiltInGroupings,
   makeSelectionGrouping,
+  type OpenTabMenuInOverlay,
   type ProjectSelectorGrouping,
   type ProjectSelectorOpenTab,
-  type ProjectSelectorProjectPair,
   type ProjectSelectorProject,
+  type ProjectSelectorProjectPair,
   type ScopeWithRange,
 } from 'platform-bible-react/experimental';
 import {
+  createMenuTemplateVars,
   defaultScrRef,
   formatReplacementString,
   formatScrRef,
@@ -29,6 +37,7 @@ import {
   isPlatformError,
   makeProjectSelectorCustomData,
   normalizeProjectId,
+  resolveLocalizedString,
 } from 'platform-bible-utils';
 import { BOOKS_PRESENT_DEFAULT } from 'platform-bible-utils/experimental';
 import { Canon, type SerializedVerseRef } from '@sillsdev/scripture';
@@ -39,6 +48,9 @@ import type {
   ScriptureRange,
 } from 'platform-scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { projectNamesFromMetadata } from './project-names.util';
+import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
+import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-message';
 import { ChecklistTool, CHECKLIST_STRING_KEYS } from './components/checklist.component';
 import type {
   ChecklistCell,
@@ -71,6 +83,15 @@ const DEFAULT_WEBVIEW_MENU = {
 };
 
 const MARKERS_CHECKLIST_WEB_VIEW_TYPE = 'platformScripture.markersChecklist';
+
+/**
+ * Defaults for the array-valued `useWebViewState` slots, kept at one identity across renders
+ * because the values sit in effect dependency lists, as `useWebViewState`'s documentation in
+ * `web-view.model.ts` advises: a fresh `[]` reaching one of those lists would read as a changed
+ * comparative-texts selection and reload the checklist.
+ */
+const NO_COMPARATIVE_TEXTS: ChecklistComparativeTextRef[] = [];
+const NO_SELECTED_BOOK_IDS: string[] = [];
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
@@ -143,9 +164,9 @@ function cellToText(cell: ChecklistCell): string {
  * The comparative-texts picker appends `makeSelectionGrouping` on top of these — `'selection'` is
  * not a built-in, so it is not a member of this list.
  *
- * `type` is left out because the checklist has no project-type source: the project fetch reads
- * `platform.name`, `platform.fullName`, and `platform.language` only, so the grouping would put
- * every row under a single "Unknown type" bucket.
+ * `type` is left out because the checklist has no project-type source: the project fetch reads the
+ * name, full name and language off project metadata, which carries no type, so the grouping would
+ * put every row under a single "Unknown type" bucket.
  *
  * This is an allow-list, so a built-in added to `makeBuiltInGroupings` later has to be opted into
  * here before it appears in these pickers. That is deliberate: a new grouping reaches users only
@@ -208,11 +229,20 @@ export function toChecklistSelectorRows(
  *   component, backing per-web-view persistence for the checklist settings.
  */
 global.webViewComponent = function ChecklistWebView({
+  id: webViewId,
   projectId,
   useWebViewState,
   useWebViewScrollGroupScrRef,
   updateWebViewDefinition,
 }: WebViewProps) {
+  // The provider titles the tab only when it opens; the project picker retargets the tab without
+  // reopening it. Same localize key as `checklist.web-view-provider.ts`, so the title keeps its shape.
+  useLocalizedProjectTitle({
+    localizeKey: '%markersChecklist_windowTitle%',
+    projectId,
+    updateWebViewDefinition,
+  });
+
   // ─── UI-PKG-004: persisted state slots ────────────────────────────────────
 
   // ─── Scroll group binding (drives currentScrRef + goto setter) ────────
@@ -234,7 +264,7 @@ global.webViewComponent = function ChecklistWebView({
   // vendored from draft PR #2223).
   const [comparativeTexts, setComparativeTexts] = useWebViewState<ChecklistComparativeTextRef[]>(
     'checklistComparativeTexts',
-    [],
+    NO_COMPARATIVE_TEXTS,
   );
   // R1 — mode-aware snapshot persistence (matches PT9's frozen-range model).
   // - `scope` drives the ScopeSelector display label; `verseRange` auto-follows `liveScrRef`
@@ -258,7 +288,7 @@ global.webViewComponent = function ChecklistWebView({
   );
   const [selectedBookIds, setSelectedBookIds] = useWebViewState<string[]>(
     'checklistSelectedBookIds',
-    [],
+    NO_SELECTED_BOOK_IDS,
   );
 
   // Note: `scope`, `setScope`, `rangeStart`, `setRangeStart`, `rangeEnd`,
@@ -291,39 +321,15 @@ global.webViewComponent = function ChecklistWebView({
   const [data, setData] = useState<ChecklistData | undefined>(undefined);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
+  const openBlockedReasonKey = getProjectOpenBlockedReasonKeyFromResult(error, errorCode);
+  const openBlockedMessage = useProjectOpenBlockedMessage(openBlockedReasonKey);
+  const displayedError = openBlockedReasonKey ? openBlockedMessage : error;
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [columnProjectFullNames, setColumnProjectFullNames] = useState<Record<string, string>>({});
   const [columnDirections, setColumnDirections] = useState<
     Record<string, 'ltr' | 'rtl' | undefined>
   >({});
-
-  // ─── Primary project short name (for the toolbar trigger label) ──────────
-
-  const [primaryProjectName, setPrimaryProjectName] = useState<string>('');
-  useEffect(() => {
-    if (!projectId) {
-      setPrimaryProjectName('');
-      return () => {};
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const pdp = await papi.projectDataProviders.get('platform.base', projectId);
-        const name = (await pdp.getSetting('platform.name')) ?? projectId;
-        if (!cancelled) setPrimaryProjectName(name);
-      } catch (err) {
-        if (!cancelled) {
-          logger.warn(
-            `ChecklistWebView: failed to read platform.name for ${projectId}: ${getErrorMessage(err)}`,
-          );
-          setPrimaryProjectName(projectId);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId]);
 
   // ─── Books-present for ScopeSelector ──────────────────────────────────────
   const [booksPresent, setBooksPresent] = useState<string>(BOOKS_PRESENT_DEFAULT);
@@ -393,15 +399,18 @@ global.webViewComponent = function ChecklistWebView({
           // so we can pass it through without further casting.
           setData(toChecklistData(response));
           setError(undefined);
+          setErrorCode(undefined);
         } else {
           setData(undefined);
           setError(response.message);
+          setErrorCode(response.code);
         }
       } catch (err) {
         if (cancelled || !isMountedRef.current) return;
         logger.warn(`ChecklistWebView: buildChecklistData failed: ${getErrorMessage(err)}`);
         setData(undefined);
         setError(getErrorMessage(err));
+        setErrorCode(undefined);
       } finally {
         if (!cancelled && isMountedRef.current) setIsLoading(false);
       }
@@ -431,24 +440,27 @@ global.webViewComponent = function ChecklistWebView({
     }
     let cancelled = false;
     (async () => {
+      // Metadata rather than `pdp.getSetting('platform.fullName')` — see
+      // `projectNamesFromMetadata` for why that setting cannot answer "has no full name".
       const entries = await Promise.all(
-        ids.map(async (id): Promise<[string, string]> => {
+        ids.map(async (id): Promise<[string, string | undefined]> => {
           try {
-            const pdp = await papi.projectDataProviders.get('platform.base', id);
-            const fullName = await pdp.getSetting('platform.fullName');
-            if (typeof fullName === 'string' && fullName.length > 0) return [id, fullName];
-            const name = await pdp.getSetting('platform.name');
-            return [id, typeof name === 'string' && name.length > 0 ? name : id];
+            const metadata = await papi.projectLookup.getMetadataForProject(id);
+            return [id, projectNamesFromMetadata(metadata).fullName];
           } catch (err) {
             logger.warn(
               `ChecklistWebView: failed to resolve full name for ${id}: ${getErrorMessage(err)}`,
             );
-            return [id, id];
+            return [id, undefined];
           }
         }),
       );
       if (cancelled) return;
-      setColumnProjectFullNames(Object.fromEntries(entries));
+      // A column with no distinct full name is simply absent from the map; the header falls back to
+      // its short name on its own.
+      setColumnProjectFullNames(
+        Object.fromEntries(entries.filter((entry): entry is [string, string] => !!entry[1])),
+      );
     })();
     return () => {
       cancelled = true;
@@ -556,8 +568,10 @@ global.webViewComponent = function ChecklistWebView({
     if (!hideMatches) return undefined;
     const excluded = data?.excludedCount ?? 0;
     if (excluded <= 0) return undefined;
-    const template =
-      localizedStrings['%markersChecklist_matches_omitted%'] ?? '{count} Matches Omitted';
+    const template = resolveLocalizedString(
+      localizedStrings['%markersChecklist_matches_omitted%'],
+      '{count} Matches Omitted',
+    );
     return formatReplacementString(template, { count: String(excluded) });
   }, [hideMatches, data?.excludedCount, localizedStrings]);
 
@@ -579,6 +593,18 @@ global.webViewComponent = function ChecklistWebView({
     return webViewMenuPossiblyError;
   }, [webViewMenuPossiblyError]);
 
+  const menuTemplateVars = useMemo(
+    () =>
+      createMenuTemplateVars({
+        webViewId,
+        webViewType: MARKERS_CHECKLIST_WEB_VIEW_TYPE,
+        projectId,
+      }),
+    [webViewId, projectId],
+  );
+
+  const projectMenuData = useEvaluatedMenu(webViewMenu.topMenu, menuTemplateVars);
+
   // ─── Subscribe to the "open settings" network event (UI-PKG-003) ─────────
 
   const handleOpenSettingsEvent = useCallback(() => {
@@ -594,6 +620,11 @@ global.webViewComponent = function ChecklistWebView({
   // automatically), but we intercept `platformScripture.copyMarkersChecklist` locally because
   // the copy action operates on the live web-view's visible data — there's no point in routing
   // it through PAPI just to send the result back.
+
+  const openProjectMenuInOverlay = useCallback<OpenTabMenuInOverlay>(
+    (menu, options) => papi.overlays.showTabMenu(menu, globalThis.webViewId, options),
+    [],
+  );
 
   const handleSelectProjectMenuItem = useCallback(
     (selectedMenuItem: { [key: string]: unknown; command: string }) => {
@@ -635,48 +666,44 @@ global.webViewComponent = function ChecklistWebView({
   // tabs for the "Open tabs" section in the popover. On selection change, map the returned
   // `ProjectSelectorProjectPair[]` back to our `ChecklistComparativeTextRef[]` persistence shape.
 
-  const [allProjectsRaw] = usePromise(
+  const [{ rows: allProjectsRaw, unsupportedProjectIds }] = usePromise(
     useCallback(async () => {
       const allMetadata = await papi.projectLookup.getMetadataForAllProjects({
         // Scripture + Paratext project interfaces — mirrors checks-side-panel's filter so we pick
         // up the same project set that the scripture editor shows.
         includeProjectInterfaces: ['platformScripture.USJ_Chapter', 'platformScripture.USFM_Book'],
       });
-      // Load id/name/fullName/language for every project in parallel. `platform.language` is a
-      // core project setting; fetching it here lets the built-in `language` grouping partition
-      // rows into real per-language buckets rather than everything under "Unknown language".
-      const results: ChecklistRawProject[] = [];
-      await Promise.all(
-        allMetadata.map(async (metadata) => {
-          try {
-            const pdp = await papi.projectDataProviders.get('platform.base', metadata.id);
-            const [shortName, fullName, language] = await Promise.all([
-              pdp.getSetting('platform.name'),
-              pdp.getSetting('platform.fullName'),
-              pdp.getSetting('platform.language').catch(() => undefined),
-            ]);
-            // pdp.getSetting can return `null` for missing settings — must compare against null
-            // explicitly here, so we disable the no-null rule for this guard only.
-            // eslint-disable-next-line no-null/no-null
-            if (shortName !== null && shortName !== undefined) {
-              results.push({
-                id: metadata.id,
-                shortName,
-                fullName: fullName ?? shortName,
-                rawLanguage: typeof language === 'string' ? language : undefined,
-              });
-            }
-          } catch (err) {
-            logger.warn(
-              `ChecklistWebView: failed to load project names for ${metadata.id}: ${getErrorMessage(err)}`,
-            );
-          }
+      // Filtered once here for both the primary and comparative-texts pickers.
+      const openableMetadata = allMetadata.filter((metadata) => !metadata.unsupportedReason);
+      // Names and language come off the metadata above rather than a `pdp.getSetting` fan-out —
+      // see `projectNamesFromMetadata` for why. `language` lets the built-in `language` grouping
+      // partition rows into real per-language buckets rather than everything under "Unknown
+      // language".
+      return {
+        rows: openableMetadata.map((metadata): ChecklistRawProject => {
+          const { language, ...names } = projectNamesFromMetadata(metadata);
+          return { id: metadata.id, ...names, rawLanguage: language };
         }),
-      );
-      return results;
+        unsupportedProjectIds: new Set(
+          allMetadata
+            .filter((metadata) => metadata.unsupportedReason)
+            .map((metadata) => normalizeProjectId(metadata.id)),
+        ),
+      };
     }, []),
-    useMemo<ChecklistRawProject[]>(() => [], []),
+    useMemo(() => ({ rows: [], unsupportedProjectIds: new Set<string>() }), []),
   );
+
+  // A comparative text saved before its project was known to be unsupported would make the backend
+  // refuse the whole checklist, and the picker has no row to deselect it from. Only projects whose
+  // metadata names a reason are dropped: one no factory has answered for yet is kept.
+  useEffect(() => {
+    const openableComparativeTexts = comparativeTexts.filter(
+      (ref) => !unsupportedProjectIds.has(normalizeProjectId(ref.id)),
+    );
+    if (openableComparativeTexts.length !== comparativeTexts.length)
+      setComparativeTexts(openableComparativeTexts);
+  }, [comparativeTexts, unsupportedProjectIds, setComparativeTexts]);
 
   // Recency input the built-in `lastUsed` grouping reads as its "recently used" presence flag.
   const recencyMap = useProjectRecencyMap('ChecklistWebView');
@@ -795,6 +822,20 @@ global.webViewComponent = function ChecklistWebView({
     [primaryProjectGroupings, projectSelectorResolvedStrings],
   );
 
+  // One label per picker, used as both the trigger's visible placeholder and its accessible name so
+  // the two can never disagree on the unresolved path. The last candidate is a literal this file
+  // owns, because the picker's own English default ("Select a project") is too generic to identify
+  // which of the two toolbar pickers a screen reader has landed on. Mirrors
+  // `%markersChecklist_toolbar_*%` in contributions/localizedStrings.json.
+  const comparativeProjectsLabel = resolveLocalizedString(
+    localizedStrings['%markersChecklist_toolbar_comparativeProjects%'],
+    'Select comparative projects',
+  );
+  const primaryProjectPickerLabel = resolveLocalizedString(
+    localizedStrings['%markersChecklist_toolbar_primaryProject%'],
+    'Select primary Scripture text',
+  );
+
   const comparativeTextsSelectorNode = useMemo(
     () => (
       <div data-testid="checklist-comparative-texts-trigger" className="tw:min-w-32">
@@ -806,10 +847,8 @@ global.webViewComponent = function ChecklistWebView({
           onChangeSelection={handleComparativeTextsChange}
           localizedStrings={{
             ...projectSelectorLocalizedStrings,
-            buttonPlaceholder:
-              localizedStrings['%markersChecklist_toolbar_comparativeProjects%'] ??
-              'Select comparative projects',
-            ariaLabel: localizedStrings['%markersChecklist_toolbar_comparativeProjects%'],
+            buttonPlaceholder: comparativeProjectsLabel,
+            ariaLabel: comparativeProjectsLabel,
           }}
           availableGroupings={comparativeTextsGroupings}
         />
@@ -822,7 +861,7 @@ global.webViewComponent = function ChecklistWebView({
       handleComparativeTextsChange,
       projectSelectorLocalizedStrings,
       comparativeTextsGroupings,
-      localizedStrings,
+      comparativeProjectsLabel,
     ],
   );
 
@@ -916,10 +955,6 @@ global.webViewComponent = function ChecklistWebView({
     setIsSettingsOpen(false);
   }, []);
 
-  // ─── Derived label for the primary-project selector buttonPlaceholder ────
-
-  const primaryProjectLabel = primaryProjectName;
-
   // ─── Primary-project picker via real ProjectSelector (Theme 5 #2) ─────────
   //
   // Single-select picker. On change, retargets the checklist to a new project via
@@ -940,9 +975,8 @@ global.webViewComponent = function ChecklistWebView({
           availableGroupings={primaryProjectGroupings}
           localizedStrings={{
             ...projectSelectorLocalizedStrings,
-            buttonPlaceholder:
-              localizedStrings['%markersChecklist_toolbar_primaryProject%'] ?? primaryProjectLabel,
-            ariaLabel: localizedStrings['%markersChecklist_toolbar_primaryProject%'],
+            buttonPlaceholder: primaryProjectPickerLabel,
+            ariaLabel: primaryProjectPickerLabel,
           }}
         />
       </div>
@@ -952,8 +986,7 @@ global.webViewComponent = function ChecklistWebView({
       comparativeOpenTabs,
       projectId,
       updateWebViewDefinition,
-      localizedStrings,
-      primaryProjectLabel,
+      primaryProjectPickerLabel,
       projectSelectorLocalizedStrings,
       primaryProjectGroupings,
     ],
@@ -1058,7 +1091,7 @@ global.webViewComponent = function ChecklistWebView({
         columnProjectFullNames={columnProjectFullNames}
         columnDirections={columnDirections}
         isLoading={isLoading}
-        error={error}
+        error={displayedError}
         helpText={undefined}
         primaryProjectSelector={primaryProjectSelectorNode}
         comparativeTextsSelector={comparativeTextsSelectorNode}
@@ -1069,7 +1102,8 @@ global.webViewComponent = function ChecklistWebView({
         onShowVerseTextChange={handleShowVerseTextChange}
         matchCountLabel={matchCountLabel}
         onRetry={handleRetry}
-        projectMenuData={webViewMenu.topMenu}
+        projectMenuData={projectMenuData}
+        openProjectMenuInOverlay={openProjectMenuInOverlay}
         onSelectProjectMenuItem={handleSelectProjectMenuItem}
         onGotoLinkClick={handleGotoLinkClick}
         // onEditLinkClick: scripture-editor edit-link integration is deferred (DEF-UI-003).

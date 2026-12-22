@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Dialog } from 'platform-bible-react';
@@ -53,19 +53,28 @@ function mockCommands(
   );
 }
 
-function renderWrapper() {
+function renderWrapper(
+  options: {
+    selectedResourceIds?: string[];
+    teamResourceIds?: string[];
+    allowRemove?: boolean;
+  } = {},
+) {
+  const submitDialog = vi.fn();
   render(
     <Dialog open>
       <ResourcePickerDialogWrapper
         isDialog
         resourceType="ScriptureResource"
         selectedResourceIds={[]}
-        submitDialog={vi.fn()}
+        submitDialog={submitDialog}
         cancelDialog={vi.fn()}
         rejectDialog={vi.fn()}
+        {...options}
       />
     </Dialog>,
   );
+  return { submitDialog };
 }
 
 describe('ResourcePickerDialogWrapper', () => {
@@ -179,5 +188,48 @@ describe('ResourcePickerDialogWrapper', () => {
       expect(screen.getByText('%resourcePicker_no_results%')).toBeInTheDocument(),
     );
     expect(screen.queryByText('%resourcePicker_load_error%')).not.toBeInTheDocument();
+  });
+
+  it("passes the caller's locked resources through, and returns a removal as one", async () => {
+    const resource = (dblEntryUid: string, displayName: string) => ({
+      dblEntryUid,
+      displayName,
+      fullName: displayName,
+      bestLanguageName: 'English',
+      type: 'ScriptureResource',
+      size: 1,
+      installed: true,
+      updateAvailable: false,
+      projectId: `prj-${dblEntryUid}`,
+    });
+    mockCommands(async () => ({
+      status: 'available',
+      resources: [resource('team-1', 'TEAM'), resource('user-1', 'MINE')],
+    }));
+
+    const { submitDialog } = renderWrapper({
+      selectedResourceIds: ['team-1', 'user-1'],
+      teamResourceIds: ['team-1'],
+      allowRemove: true,
+    });
+
+    expect(await screen.findByText('%resourcePicker_section_team%')).toBeInTheDocument();
+    // The only remove button is the user's own row's; the team's row is locked.
+    fireEvent.click(screen.getByRole('button', { name: '%resourcePicker_removeFromList%' }));
+    expect(submitDialog).toHaveBeenCalledWith({
+      resource: expect.objectContaining({ dblEntryUid: 'user-1' }),
+      action: 'remove',
+    });
+  });
+});
+
+describe('RESOURCE_PICKER_DIALOG registration', () => {
+  // `ResourcePickerDialog` renders both halves inside the shell's single `Dialog.Root`, so the
+  // shell must render neither. The shell's own tests pin the mechanism; this pins the wiring —
+  // drop either flag here, or the forwarding in `dialog.service-shard.ts`, and the duplicate-id
+  // defect returns with every other test still green.
+  it('declares that it provides its own title and description', () => {
+    expect(RESOURCE_PICKER_DIALOG.providesOwnTitle).toBe(true);
+    expect(RESOURCE_PICKER_DIALOG.providesOwnDescription).toBe(true);
   });
 });

@@ -1,13 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { addDragStateListener, removeDragStateListener } from 'rc-dock';
+import { isTabOrTabGroupDragRunning, resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
 import {
   createDockContext,
   createDragState,
   createPanel,
   createTab,
   DOCK_ID,
+  endRealDrag,
   OTHER_GROUP,
   resetDragStateStore,
+  startRealDrag,
 } from './__tests__/rc-dock.test-utils';
 
 describe('resolveTabBarDropZoneSource', () => {
@@ -116,7 +119,7 @@ describe('resolveTabBarDropZoneSource', () => {
     ).toBeUndefined();
   });
 
-  // Accepting this would duplicate the panel — rc-dock issue ticlo/rc-dock#226.
+  // See `resolveTabBarDropZoneSource`'s TSDoc for why a panel dropped onto itself is rejected.
   it('rejects a whole-panel drag over its own bar', () => {
     const panel = createPanel();
     createDragState({ panel }, DOCK_ID);
@@ -139,5 +142,60 @@ describe('resolveTabBarDropZoneSource', () => {
     createDragState({ tab: createTab() }, 'a-different-dock-id');
 
     expect(resolveTabBarDropZoneSource(createDockContext(), createPanel())).toBeUndefined();
+  });
+});
+
+describe('isTabOrTabGroupDragRunning', () => {
+  afterEach(() => {
+    endRealDrag();
+  });
+
+  it('is false when no drag is running', () => {
+    expect(isTabOrTabGroupDragRunning(createDockContext())).toBe(false);
+  });
+
+  it('is true during a tab drag', () => {
+    startRealDrag({ tab: createTab() });
+
+    expect(isTabOrTabGroupDragRunning(createDockContext())).toBe(true);
+  });
+
+  it('is true during a tab group drag', () => {
+    startRealDrag({ panel: createPanel() });
+
+    expect(isTabOrTabGroupDragRunning(createDockContext())).toBe(true);
+  });
+
+  it('is false during a drag that carries no data, such as a float resize', () => {
+    startRealDrag(undefined);
+
+    expect(isTabOrTabGroupDragRunning(createDockContext())).toBe(false);
+  });
+
+  it('is false during a drag that carries neither a tab nor a panel', () => {
+    startRealDrag({ divider: true });
+
+    expect(isTabOrTabGroupDragRunning(createDockContext())).toBe(false);
+  });
+
+  it('is false for a drag scoped to another dock', () => {
+    startRealDrag({ tab: createTab() }, 'a-different-dock-id');
+
+    expect(isTabOrTabGroupDragRunning(createDockContext())).toBe(false);
+  });
+
+  it('is true inside a drag-state listener at drag start and false at drag end', () => {
+    const context = createDockContext();
+    const answers: boolean[] = [];
+    const listener = () => answers.push(isTabOrTabGroupDragRunning(context));
+    addDragStateListener(listener);
+    try {
+      const state = startRealDrag({ tab: createTab() });
+      endRealDrag(state);
+    } finally {
+      removeDragStateListener(listener);
+    }
+
+    expect(answers).toEqual([true, false]);
   });
 });

@@ -242,14 +242,18 @@ function InventoryHarness({ config }: { config: HarnessConfig }) {
     inventoryItems,
     setVerseRef,
     localizedStrings: sharedStrings,
-    approvedItems,
-    onApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange,
     scope,
     onScopeChange: setScope,
     areInventoryItemsLoading: config.loading ?? false,
     onItemSelected,
+  };
+
+  // Every inventory but the marker inventory has statuses
+  const statusProps = {
+    approvedItems,
+    onApprovedItemsChange,
+    unapprovedItems,
+    onUnapprovedItemsChange,
   };
 
   switch (config.kind) {
@@ -257,6 +261,7 @@ function InventoryHarness({ config }: { config: HarnessConfig }) {
       return (
         <RepeatedWordsInventory
           {...sharedProps}
+          {...statusProps}
           repeatedWordsInventoryStrings={repeatedWordsStrings}
         />
       );
@@ -270,7 +275,13 @@ function InventoryHarness({ config }: { config: HarnessConfig }) {
       );
     case 'character':
     default:
-      return <CharacterInventory {...sharedProps} characterInventoryStrings={characterStrings} />;
+      return (
+        <CharacterInventory
+          {...sharedProps}
+          {...statusProps}
+          characterInventoryStrings={characterStrings}
+        />
+      );
   }
 }
 
@@ -318,16 +329,39 @@ export const RepeatedWords: Story = {
 
 /**
  * The marker inventory, populated. Marker names (the style-name column + the "show preceding
- * marker" option) come from the seed the webview would load from the project.
+ * marker" option) come from the seed the webview would load from the project. Markers have no
+ * statuses, as in Paratext 9, so there is nothing to approve.
  */
 export const Markers: Story = {
+  decorators: [createDecorator({ kind: 'marker', items: markerSeed })],
+};
+
+const zoomedStyle: Record<string, string> = { '--platform-content-zoom-main': '2' };
+
+/**
+ * The character inventory with its project text at 200 % content zoom: the items and the occurrence
+ * snippets grow, while the toolbar, the column headers, the count and status columns and the
+ * reference cells keep their size. The stylesheet stands in for the rule the platform injects into
+ * every web view.
+ */
+export const ZoomedText: Story = {
+  // Storybook applies the first decorator innermost; the harness decorator ignores the story it
+  // wraps, so the zoom wrapper must come after it to surround the rendered inventory.
   decorators: [
     createDecorator({
-      kind: 'marker',
-      items: markerSeed,
-      initialApproved: ['xt'],
-      initialUnapproved: ['f'],
+      kind: 'character',
+      items: characterSeed,
+      initialApproved: ['a'],
+      initialUnapproved: ['”'],
     }),
+    (StoryComponent) => (
+      <div style={zoomedStyle}>
+        <style>
+          {'[data-platform-content-zoom-root] { zoom: var(--platform-content-zoom-main, 1); }'}
+        </style>
+        <StoryComponent />
+      </div>
+    ),
   ],
 };
 
