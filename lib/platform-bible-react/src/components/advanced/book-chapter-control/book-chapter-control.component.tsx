@@ -255,7 +255,6 @@ export function BookChapterControl({
   const isSeparatorReserved =
     chapterVerseSeparator !== undefined && !!submitKeys?.includes(chapterVerseSeparator);
 
-  // Get the current top match
   const topMatch = useMemo(
     () =>
       isSeparatorReserved
@@ -1726,7 +1725,7 @@ export function BookChapterControl({
                         />
                       )}
 
-                    {/* Chapter Selector - Show when we have a top match and the input stops at the chapter */}
+                    {/* Chapter Selector - Show when we have a top match but no verse grid to show */}
                     {topMatch &&
                       !shouldShowVerseGridForTopMatch &&
                       fetchEndChapter(topMatch.book) > 1 && (

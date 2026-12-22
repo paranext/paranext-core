@@ -11,12 +11,12 @@ import { BookWithOptionalChapterAndVerse } from './book-chapter-control.types';
 
 // Smart parsing regex patterns
 export const SCRIPTURE_REGEX_PATTERNS = {
-  // Matches one or more words that contain no colon (`(?<book>...)`)
+  // One or more words that contain no colon
   BOOK_ONLY: /^(?<book>[^:\s]+(?:\s+[^:\s]+)*)$/i,
   // Same as above, but followed by a space and a chapter number
   BOOK_CHAPTER: /^(?<book>[^:\s]+(?:\s+[^:\s]+)*)\s+(?<chapter>\d+)$/i,
-  // Same as above, but followed by a space or any one punctuation mark or symbol, as in Paratext 9,
-  // and optionally a verse number
+  // Same as above, but followed by a space or any one punctuation mark or symbol, all of which
+  // Paratext 9 accepts in a pasted reference, and optionally a verse number
   BOOK_CHAPTER_VERSE:
     /^(?<book>[^:\s]+(?:\s+[^:\s]+)*)\s+(?<chapter>\d+)(?:\s*(?<separator>[\p{P}\p{S}])\s*|\s+)(?<verse>\d*)$/iu,
 } as const;

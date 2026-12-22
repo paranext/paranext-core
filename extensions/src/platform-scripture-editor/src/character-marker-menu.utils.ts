@@ -103,10 +103,10 @@ function isMarkerRowInert(
   // Covers everything, so the action is a toggle-off — inert only if no remove operation was
   // supplied.
   if (selectionState === 'all') return !canRemove;
-  // Nothing applied: picking a marker adds it, which always works.
+  // Nothing to replace: picking a marker adds it, which always works.
   if (!markerToReplace) return false;
-  // A marker IS applied: picking the same one again has no defined meaning, and picking a different
-  // one needs the replace operation.
+  // There IS one to replace: picking the same one again has no defined meaning, and picking a
+  // different one needs the replace operation.
   return marker === markerToReplace || !canChange;
 }
 
@@ -281,10 +281,9 @@ export function generateCharacterMarkerMenuListItems(
             else if (selectionState === 'none' || selectionState === undefined) {
               // Except over a glossary marker, never `insertMarker` while a character marker is
               // already applied: it *nests* rather than replaces. Verified 2026-08-04 against the
-              // editor package by driving
-              // `getUsjMarkerAction('bd')` over a selection inside an existing `\nd` CharNode, which
-              // produced `char:nd > char:bd > "LORD"` — and `char:nd > char:nd` for the same marker
-              // picked twice. `$charNodeTransform`
+              // editor package by driving `getUsjMarkerAction('bd')` over a selection inside an
+              // existing `\nd` CharNode, which produced `char:nd > char:bd > "LORD"` — and
+              // `char:nd > char:nd` for the same marker picked twice. `$charNodeTransform`
               // (`libs/shared-react/src/plugins/usj/CharNodePlugin.tsx`) only coalesces *sibling*
               // CharNodes, so the nesting survives into the saved USJ. So when a marker is applied,
               // change it if the editor can, and otherwise stay inert.
