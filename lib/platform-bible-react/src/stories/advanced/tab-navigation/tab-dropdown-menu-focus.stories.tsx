@@ -28,12 +28,8 @@ const MENU_DATA: Localized<MultiColumnMenu> = {
  * These stories add the half jsdom cannot judge — `:focus-visible`, which jsdom reports for any
  * programmatic focus and so cannot distinguish.
  *
- * What they can and cannot see is worth knowing before adding to them. The trigger's `box-shadow`
- * ring never renders in this harness (it stays zero-width even with the suppression removed), so
- * asserting on it would pass whatever the code did. `outline` is a different matter: the stories
- * below inject a host rule and assert the computed `outline-style`, which does distinguish a
- * working suppression from a broken one. Anything resting on the ring itself still has to be
- * confirmed in the running app.
+ * The stories below inject a host rule and assert the computed `outline-style`. How the ring and
+ * the border of `Button` and `SelectTrigger` are drawn is covered by `quiet-focus.stories.tsx`.
  */
 const meta: Meta<typeof TabDropdownMenu> = {
   title: 'Advanced/Menu/TabDropdownMenu Focus',

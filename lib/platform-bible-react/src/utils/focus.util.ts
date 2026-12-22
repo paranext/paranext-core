@@ -119,33 +119,43 @@ export function getLastInteractionModality() {
 }
 
 /**
- * Marks a trigger whose focus was restored by a pointer close, so its focus ring stays hidden.
+ * Marks an element whose focus was restored by a pointer close, so its focus ring stays hidden.
  *
- * The name is spelled out a second time inside {@link QUIET_FOCUS_RING_SUPPRESSION}'s
- * `tw:data-quiet-focus:*` variants, because Tailwind scans class strings statically and cannot read
- * one from a constant. Change one and you must change the other;
- * `tab-dropdown-menu-focus.stories.tsx` is what catches it if you don't.
+ * `Button` and `SelectTrigger` apply their focus ring and border only without this attribute,
+ * through the variant `tw:not-[:where([data-quiet-focus])]:`. The name is spelled out there because
+ * Tailwind scans class strings statically and cannot read one from a constant. Change one and you
+ * must change the others; `quiet-focus.stories.tsx` is what catches it if you don't.
+ *
+ * Withholding the focus styles, rather than overriding them with others, leaves the element drawn
+ * exactly as it is without focus, including a border or an invalid-state ring of its own.
  */
 export const QUIET_FOCUS_ATTRIBUTE = 'data-quiet-focus';
 
+/** Ends {@link hideFocusRing} for the element the event is on */
+function handleQuietFocusEnd({ currentTarget }: Event) {
+  if (currentTarget instanceof HTMLElement) showFocusRing(currentTarget);
+}
+
 /**
- * Hides the focus indicator on a trigger that a pointer-driven close just refocused. Undo with
- * {@link showFocusRing}.
+ * Hides the focus indicator on an element that a pointer-driven close just refocused, until the
+ * next keydown on it or until it loses focus. Undo sooner with {@link showFocusRing}.
  *
- * Sets {@link QUIET_FOCUS_ATTRIBUTE}, which {@link QUIET_FOCUS_RING_SUPPRESSION} keys off for the
- * ring and the border, and additionally clears `outline` inline. The inline part is not belt and
- * braces: Tailwind emits its utilities inside `@layer utilities`, and an **unlayered** rule in the
- * host document beats every layered rule whatever its specificity. A web view whose own stylesheet
- * styles `:focus-visible` would therefore win against any class we could add, so the outline has to
- * be overridden where nothing but `!important` can reach it.
+ * A menu closed with the pointer still hands focus back to its trigger, because the tab order
+ * depends on it — but the ring would then sit on a control the pointer is nowhere near.
+ *
+ * Sets {@link QUIET_FOCUS_ATTRIBUTE}, which turns off the ring and the border, and clears `outline`
+ * inline. The inline part covers a host document that draws an outline on `:focus-visible` itself:
+ * Tailwind emits its utilities inside `@layer utilities`, and an **unlayered** rule beats every
+ * layered rule whatever its specificity, so no class could override it. An outline whose final
+ * color is `transparent` matters too: `Button` carries `tw:transition-all`, so the outline animates
+ * and paints a visible line on its way there. Removing the outline style paints nothing.
  *
  * Does nothing under `forced-colors: active` (Windows High Contrast). CSS Color Adjust forces
  * `box-shadow: none` there, which removes the ring, so the outline is the only focus indicator left
- * — and clearing it would leave focus on the trigger with nothing on screen saying so. The same
+ * — and clearing it would leave focus on the element with nothing on screen saying so. The same
  * reasoning is behind the forced-colors outline in {@link LIST_ITEM_KEYBOARD_FOCUS_RING}.
  */
-export function hideFocusRing(element: HTMLElement | undefined) {
-  if (!element) return;
+export function hideFocusRing(element: HTMLElement) {
   if (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -154,31 +164,15 @@ export function hideFocusRing(element: HTMLElement | undefined) {
     return;
   element.setAttribute(QUIET_FOCUS_ATTRIBUTE, '');
   element.style.outline = 'none';
+  // Capture phase, so the ring is back before any handler of the element acts on the key
+  element.addEventListener('keydown', handleQuietFocusEnd, true);
+  element.addEventListener('blur', handleQuietFocusEnd);
 }
 
 /** Restores the focus indicator hidden by {@link hideFocusRing}, giving the ring back. */
-export function showFocusRing(element: HTMLElement | undefined) {
-  if (!element) return;
+export function showFocusRing(element: HTMLElement) {
   element.removeAttribute(QUIET_FOCUS_ATTRIBUTE);
   element.style.removeProperty('outline');
+  element.removeEventListener('keydown', handleQuietFocusEnd, true);
+  element.removeEventListener('blur', handleQuietFocusEnd);
 }
-
-/**
- * Tailwind classes that hide a trigger's focus ring while it carries {@link QUIET_FOCUS_ATTRIBUTE}.
- *
- * A menu closed with the pointer still hands focus back to its trigger, because the tab order
- * depends on it — but the ring would then sit on a control the pointer is nowhere near. The ring is
- * suppressed in CSS rather than with `focus({ focusVisible: false })`, which not every browser
- * supports. Consumers clear the attribute on the next keydown, which is what brings the ring back
- * for keyboard users.
- *
- * Focus is drawn through three separate channels, and all three have to go. The ring and the border
- * are the obvious two. The third is `outline`: a host document may set one on `:focus-visible`, and
- * because `Button` carries `tw:transition-all`, the outline animates rather than switching, so even
- * a rule whose final state is `transparent` paints a visible line on its way there. `outline-none`
- * removes the style, so nothing paints at any point in that animation.
- */
-export const QUIET_FOCUS_RING_SUPPRESSION =
-  'tw:data-quiet-focus:focus-visible:border-transparent ' +
-  'tw:data-quiet-focus:focus-visible:ring-0 ' +
-  'tw:data-quiet-focus:focus-visible:outline-none';

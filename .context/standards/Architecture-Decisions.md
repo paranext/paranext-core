@@ -7141,6 +7141,29 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   approach stays: it works and does not depend on the runtime. Moving to
   `focus({ focusVisible: false })` would be a separate change, with its own check that the
   scripture editor's own `:focus-visible` outline stays hidden.
+- **Amended 2026-12-22 (PT-4727): alternative (d) landed.** Every shared menu now behaves this way:
+  `DropdownMenuContent`, `MenubarContent`, `ContextMenuContent` and `SelectContent` pass their
+  close-auto-focus through `useQuietFocusReturn`, and `TabDropdownMenu` keeps no copy of its own
+  except for its overlay path, where the menu is drawn in another document. What differs from the
+  decision above:
+  - The mark goes on whichever element holds focus once the close has been handled, not on a known
+    trigger. A `Select`'s content cannot tell what its trigger is, a context menu returns focus to
+    whatever had it before, and some callers focus a control of their own. A text field is never
+    marked, since browsers show its focus indicator after a mouse click too.
+  - The mark clears itself on the next keydown or blur, so a trigger needs no handlers.
+  - `Button` and `SelectTrigger` withhold their focus ring and border while marked, instead of being
+    overridden with a transparent border, which would erase the border an outline button or a select
+    has without focus. The condition is written `tw:not-[:where([data-quiet-focus])]:` because
+    `:where` adds no specificity: a plain `not-data-quiet-focus` would make the focus border beat
+    `aria-invalid` and `dark` styles. A trigger that draws its ring with classes of its own needs the
+    same condition on them; the inline `outline` part covers any element.
+  - Radix skips its focus return after an outside press on a menubar or a non-modal dropdown menu,
+    which dropped focus to `<body>`. Those two now return focus to the trigger when the press left
+    focus on nothing, and leave it alone when the user pressed another control.
+
+  `Popover` is not included. The ring is now asserted in a browser as well:
+  `quiet-focus.stories.tsx` compares the computed ring and border once the trigger's transitions have
+  ended. Reading them earlier is why the ring seemed never to paint in the Storybook harness.
 - **Source:** PT-4535, after the ring was measured in the running app and two earlier mechanisms were
   found not to work in the shipped runtime.
 

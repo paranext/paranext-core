@@ -13,6 +13,8 @@ import { Z_INDEX_ABOVE_DOCK } from '@/components/z-index';
 // CUSTOM: Added useGatedCloseAutoFocus import so SelectContent can skip Radix's trigger refocus
 // when that focus would cross frames (see its usage below)
 import { useGatedCloseAutoFocus } from '@/hooks/use-dismiss-on-window-blur.hook';
+// CUSTOM: Hide the trigger's focus ring when a pointer close returns focus to it
+import { useQuietFocusReturn } from '@/hooks/use-quiet-focus-return.hook';
 
 /**
  * Select components display a list of options for the user to pick from—triggered by a button.
@@ -62,8 +64,12 @@ function SelectTrigger({ className, size = 'default', children, ...props }: Sele
       // CUSTOM: Removed tw:justify-between; added tw:gap-2, tw:*:data-[slot=select-value]:flex-1,
       // tw:*:data-[slot=select-value]:text-start to keep the chevron tight against text content
       // instead of drifting to the far edge on resize
+      // CUSTOM: Added the tw:not-[:where([data-quiet-focus])]: condition to the focus-visible border
+      // and ring-3, so neither shows while the trigger carries data-quiet-focus. That attribute marks
+      // focus returned by a menu the user closed with the pointer (see hideFocusRing in focus.util.ts).
+      // ':where' keeps the specificity of a plain focus-visible, so aria-invalid and dark styles still win.
       className={cn(
-        'pr-twp tw:flex tw:w-fit tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-input tw:bg-transparent tw:py-2 tw:pe-2 tw:ps-2.5 tw:text-sm tw:whitespace-nowrap tw:transition-colors tw:outline-none tw:select-none tw:focus-visible:border-ring tw:focus-visible:ring-3 tw:focus-visible:ring-ring/50 tw:disabled:cursor-not-allowed tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-3 tw:aria-invalid:ring-destructive/20 tw:data-placeholder:text-muted-foreground tw:data-[size=default]:h-8 tw:data-[size=sm]:h-7 tw:data-[size=sm]:rounded-[min(var(--tw-radius-md),10px)] tw:*:data-[slot=select-value]:line-clamp-1 tw:*:data-[slot=select-value]:flex tw:*:data-[slot=select-value]:flex-1 tw:*:data-[slot=select-value]:items-center tw:*:data-[slot=select-value]:gap-1.5 tw:*:data-[slot=select-value]:text-start tw:dark:bg-input/30 tw:dark:hover:bg-input/50 tw:dark:aria-invalid:border-destructive/50 tw:dark:aria-invalid:ring-destructive/40 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
+        'pr-twp tw:flex tw:w-fit tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-input tw:bg-transparent tw:py-2 tw:pe-2 tw:ps-2.5 tw:text-sm tw:whitespace-nowrap tw:transition-colors tw:outline-none tw:select-none tw:not-[:where([data-quiet-focus])]:focus-visible:border-ring tw:not-[:where([data-quiet-focus])]:focus-visible:ring-3 tw:focus-visible:ring-ring/50 tw:disabled:cursor-not-allowed tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-3 tw:aria-invalid:ring-destructive/20 tw:data-placeholder:text-muted-foreground tw:data-[size=default]:h-8 tw:data-[size=sm]:h-7 tw:data-[size=sm]:rounded-[min(var(--tw-radius-md),10px)] tw:*:data-[slot=select-value]:line-clamp-1 tw:*:data-[slot=select-value]:flex tw:*:data-[slot=select-value]:flex-1 tw:*:data-[slot=select-value]:items-center tw:*:data-[slot=select-value]:gap-1.5 tw:*:data-[slot=select-value]:text-start tw:dark:bg-input/30 tw:dark:hover:bg-input/50 tw:dark:aria-invalid:border-destructive/50 tw:dark:aria-invalid:ring-destructive/40 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
         className,
       )}
       // CUSTOM: Added dir prop so Radix UI renders in the correct text direction for RTL layouts
@@ -99,7 +105,9 @@ function SelectContent({
   // CUSTOM: Select closes itself on window blur and then focuses its trigger; a focus across frames
   // blurs the window the user moved to and closes the menu they opened there, so the
   // close-auto-focus follows the same rule as the wrappers that close on blur.
-  const handleCloseAutoFocus = useGatedCloseAutoFocus(onCloseAutoFocus);
+  // CUSTOM: Added useQuietFocusReturn so a select closed with the pointer returns focus to its trigger
+  // without showing the focus ring there. It wraps the caller's onCloseAutoFocus, which still runs.
+  const handleCloseAutoFocus = useGatedCloseAutoFocus(useQuietFocusReturn(onCloseAutoFocus));
   // CUSTOM: Added readDirection() call; children wrapped in <div dir={dir}> for RTL text direction
   const dir: Direction = readDirection();
   return (

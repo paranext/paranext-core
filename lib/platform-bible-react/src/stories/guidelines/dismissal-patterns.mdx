@@ -123,7 +123,9 @@ Dismissal is a keyboard and screen-reader concern, not just a pointer one:
   window can only mean the OS window was deactivated, so the shared wrappers focus the trigger
   themselves for keyboard users coming back from another application. After an outside interaction a
   non-modal `Popover` and a `Menubar` would skip that restore, while a modal `DropdownMenu` would
-  restore anyway; the wrappers make the outcome the same for all three. Inside a web view focus
+  restore anyway; the wrappers make the outcome the same for all three. After a press on empty
+  space, a `Menubar` and a non-modal `DropdownMenu` also return focus to their trigger rather than
+  leave it on nothing; a press on another control keeps focus there. Inside a web view focus
   stays where the user put it. The renderer's overlay service (command palette, including a passive
   one, context menu with its submenus, and popover) decides by how the overlay closed, not by where
   focus is. Picking an item returns focus to the opener. Escape, the opener's own dismiss and the
@@ -145,14 +147,15 @@ Dismissal is a keyboard and screen-reader concern, not just a pointer one:
   focus call with `shouldSuppressFocusReturn` (exported by this library, together with
   `isRunningInWebView`). Restoring focus is not the same as showing a focus ring: after a close the
   user drove with the pointer, the ring would sit on a control the pointer has left. Suppress the
-  ring for that case rather than withholding the focus — see `TabDropdownMenu`, which marks its
-  trigger with `data-quiet-focus` and clears the mark on the next keydown. The ring stays under
-  forced colors (Windows High Contrast), where it is the only focus indicator left. For why the
-  browser's own "focus without the indicator" option is not usable here, see the
+  ring for that case rather than withholding the focus. The shared `DropdownMenu`, `Menubar`,
+  `ContextMenu` and `Select` do this on their own: after a pointer close they mark the element that
+  got focus with `data-quiet-focus`, and the next keydown or blur clears the mark. `Button` and
+  `SelectTrigger` hide their ring while marked; a trigger that draws its ring with classes of its own
+  puts `tw:not-[:where([data-quiet-focus])]:` in front of them. The ring stays under forced colors
+  (Windows High Contrast), where it is the only focus indicator left. For the reasoning, see the
   `adr-menu-close-focus-restores-without-the-ring` entry in
-  `.context/standards/Architecture-Decisions.md`. The helpers behind this (`QUIET_FOCUS_*`,
-  `useInteractionModality`) are internal to this library for now and not exported, so an extension
-  cannot reuse them yet.
+  `.context/standards/Architecture-Decisions.md`. `Popover` does not do this, and the helpers behind
+  it (`useQuietFocusReturn`, `hideFocusRing`) are internal to this library and not exported.
 - **Exception: the editor toolbar's marker menus.** A pick from the paragraph-style menu returns
   focus to the Scripture text rather than to the button, since the pick acted on the text. A
   dismissal still returns focus to the opener, and the editor can be the opener: Enter on a selected

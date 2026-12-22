@@ -69,6 +69,21 @@ export type DismissOnWindowBlurProps<T extends HTMLElement> = {
 };
 
 /**
+ * Settings for {@link useDismissOnWindowBlur}.
+ *
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export type DismissOnWindowBlurOptions = {
+  /**
+   * Whether to return focus to the trigger after a press outside that left focus on nothing. Radix
+   * skips its own focus return after an outside press on a surface that is not modal, so pressing
+   * empty space would drop focus to `<body>`. Focus is never taken from a control the user pressed.
+   * Defaults to `false`.
+   */
+  shouldRestoreLostFocus?: boolean;
+};
+
+/**
  * Finds the element that controls a Radix Content: the trigger, which Radix links by
  * `aria-controls`.
  *
@@ -124,11 +139,14 @@ function findLabellerOf(content: HTMLElement): HTMLElement | undefined {
  *   prevent the default
  * @param getTriggerToRestore Returns the trigger to focus after a close in an unfocused main
  *   document, if there is one and it is still in the document; without it, nothing is restored
+ * @param shouldRestoreLostFocus Whether to focus that trigger after a close in a focused document
+ *   too, when nothing holds focus; see {@link DismissOnWindowBlurOptions}
  * @returns A stable handler to pass to the Radix Content
  */
 export function useGatedCloseAutoFocus(
   callerOnCloseAutoFocus?: (event: Event) => void,
   getTriggerToRestore?: () => HTMLElement | undefined,
+  shouldRestoreLostFocus = false,
 ): (event: Event) => void {
   const [isInWebView] = useState(isRunningInWebView);
   const callerOnCloseAutoFocusRef = useRef(callerOnCloseAutoFocus);
@@ -145,16 +163,20 @@ export function useGatedCloseAutoFocus(
         event.preventDefault();
         return;
       }
-      if (isInWebView || document.hasFocus()) return;
+      const isWindowDeactivated = !isInWebView && !document.hasFocus();
+      if (!isWindowDeactivated && !shouldRestoreLostFocus) return;
       const { activeElement } = document;
       if (activeElement && activeElement !== document.body) return;
       const trigger = getTriggerToRestoreRef.current?.();
       if (!trigger) return;
       trigger.focus({ preventScroll: true });
+      // In a focused document Radix's own handler still has to run: it resets its record of the
+      // outside press, and focuses this same trigger or nothing
+      if (!isWindowDeactivated) return;
       // A trigger that did not take focus (a disabled one, say) leaves Radix's default in place
       if (document.activeElement === trigger) event.preventDefault();
     },
-    [isInWebView],
+    [isInWebView, shouldRestoreLostFocus],
   );
 }
 
@@ -234,16 +256,17 @@ export function isWindowBlurPress(event: Event): boolean {
  * @param props The caller's `ref` and `onCloseAutoFocus` for the Radix Content. Both still work:
  *   the ref receives the element too, and the caller's handler runs first and can itself prevent
  *   the default.
+ * @param options See {@link DismissOnWindowBlurOptions}
  * @returns `ref`: ref callback to attach to the surface's content element. The element is `null`
  *   while the surface is closed, which makes the blur a no-op. Its identity is stable unless
  *   `props.ref` changes. `onCloseAutoFocus`: handler to pass to the content. Spread both onto the
  *   Radix Content.
  * @experimental This export is unstable and may change shape or disappear without notice
  */
-export function useDismissOnWindowBlur<T extends HTMLElement>({
-  ref: forwardedRef,
-  onCloseAutoFocus: forwardedOnCloseAutoFocus,
-}: DismissOnWindowBlurProps<T>): {
+export function useDismissOnWindowBlur<T extends HTMLElement>(
+  { ref: forwardedRef, onCloseAutoFocus: forwardedOnCloseAutoFocus }: DismissOnWindowBlurProps<T>,
+  { shouldRestoreLostFocus = false }: DismissOnWindowBlurOptions = {},
+): {
   /** Ref callback for the Radix Content; also forwards the caller's ref */
   ref: RefCallback<T>;
   /** Close-auto-focus handler for the Radix Content; also calls the caller's handler */
@@ -320,6 +343,7 @@ export function useDismissOnWindowBlur<T extends HTMLElement>({
   const gatedOnCloseAutoFocus = useGatedCloseAutoFocus(
     forwardedOnCloseAutoFocus,
     getTriggerToRestore,
+    shouldRestoreLostFocus,
   );
   const onCloseAutoFocus = useCallback(
     (event: Event) => {

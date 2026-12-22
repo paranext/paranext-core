@@ -34,14 +34,8 @@ import {
 import { Fragment, ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/shadcn-ui/button';
 import { Z_INDEX_ABOVE_DOCK } from '@/components/z-index';
-import {
-  getLastInteractionModality,
-  hideFocusRing,
-  QUIET_FOCUS_RING_SUPPRESSION,
-  showFocusRing,
-} from '@/utils/focus.util';
+import { getLastInteractionModality, hideFocusRing } from '@/utils/focus.util';
 import { useInteractionModality } from '@/hooks/use-interaction-modality.hook';
-import { cn } from '@/utils/shadcn-ui/utils';
 import { ShortcutKeys } from '@/components/basics/shortcut-keys.component';
 import {
   buildMenuTree,
@@ -491,18 +485,13 @@ export default function TabDropdownMenu({
   buttonVariant = 'ghost',
   id,
 }: TabDropdownMenuProps) {
-  // Radix restores focus to the trigger on every close, and the tab order depends on that. The focus
-  // ring does not belong there after a pointer close, though — it would sit on a button the pointer
-  // has long left. Mark the trigger so CSS hides the ring, and clear the mark on the next keydown so
-  // keyboard users get it back.
-  // Only the tab menus behave this way; every other menu keeps Radix's default.
-  // TODO(PT-4727): Lift this into DropdownMenuContent so all menus close alike, and drop it here.
+  // For the overlay path below. The menu drawn here needs nothing: `DropdownMenuContent` hides the
+  // focus ring after a pointer close itself.
   useInteractionModality();
   // `null` is React's canonical "not yet attached" ref value; there's no undefined equivalent in the
   // DOM/ref API (same pattern as navigation-history-buttons' button refs)
   // eslint-disable-next-line no-null/no-null
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const restoreFocusRing = () => showFocusRing(triggerRef.current ?? undefined);
   const [isOverlayOpen, setIsOverlayOpen] = useState(false);
   // Whether the overlay was open when the pointer went down on the trigger. Pressing the trigger
   // dismisses the overlay (focus moves into this frame) before the click arrives, so the click must
@@ -546,7 +535,7 @@ export default function TabDropdownMenu({
         aria-expanded={isOverlayOpen}
         variant={buttonVariant}
         size="icon"
-        className={cn(QUIET_FOCUS_RING_SUPPRESSION, className)}
+        className={className}
         onPointerDown={() => {
           wasOverlayOpenAtPointerDownRef.current = isOverlayOpen;
         }}
@@ -561,14 +550,12 @@ export default function TabDropdownMenu({
           openOverlay(isFromKeyboard);
         }}
         onKeyDown={(event) => {
-          restoreFocusRing();
           // Like a dropdown trigger, ArrowDown opens the menu too
           if (event.key === 'ArrowDown') {
             event.preventDefault();
             openOverlay(true);
           }
         }}
-        onBlur={restoreFocusRing}
       >
         {icon ?? <MenuIcon />}
       </Button>
@@ -578,28 +565,11 @@ export default function TabDropdownMenu({
   return (
     <DropdownMenu variant={variant}>
       <DropdownMenuTrigger aria-label={tabLabel} className={className} asChild id={id}>
-        <Button
-          ref={triggerRef}
-          variant={buttonVariant}
-          size="icon"
-          className={QUIET_FOCUS_RING_SUPPRESSION}
-          onKeyDown={restoreFocusRing}
-          onBlur={restoreFocusRing}
-        >
+        <Button variant={buttonVariant} size="icon">
           {icon ?? <MenuIcon />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        style={{ zIndex: Z_INDEX_ABOVE_DOCK }}
-        onCloseAutoFocus={() => {
-          // Radix composes this ahead of its own restore, so the mark is in place before it
-          // focuses. Deliberately does not preventDefault: Radix's handler also resets the
-          // bookkeeping that decides when the trigger must not be refocused at all.
-          if (getLastInteractionModality() === 'pointer')
-            hideFocusRing(triggerRef.current ?? undefined);
-        }}
-      >
+      <DropdownMenuContent align="start" style={{ zIndex: Z_INDEX_ABOVE_DOCK }}>
         <TabDropdownMenuItems
           menuData={menuData}
           onSelectMenuItem={onSelectMenuItem}
