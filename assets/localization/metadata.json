@@ -105,6 +105,12 @@
       "message": "The Language step now has a real implementation (PT-4176). This placeholder string is no longer used."
     }
   },
+  "%firstRun_step_syncProgress_body%": {
+    "deprecationInfo": {
+      "date": "2026-12-22",
+      "message": "No longer shown: the setup wizard's completion step has no syncing state."
+    }
+  },
   "%footnoteEditor_callerDropdown_label%": {
     "fallbackKey": "%Paratext.Base.ScriptureEditor.NoteCallerForm.NoteCallerForm.Text%"
   },

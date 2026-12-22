@@ -57,7 +57,6 @@ vi.mock('@renderer/hooks/papi-hooks', () => ({
       '%firstRun_button_sync%': 'Sync',
       '%firstRun_button_dontSyncYet%': "Don't sync yet",
       '%firstRun_step_syncProgress_heading%': 'Syncing your projects.',
-      '%firstRun_step_syncProgress_body%': 'Setting up your projects.',
       '%firstRun_step_syncProgress_complete_heading%': 'Sync complete',
       '%firstRun_step_syncProgress_complete_body%': 'Your projects are ready.',
       '%firstRun_language_title%': 'Choose your language',
@@ -77,8 +76,7 @@ vi.mock('@shared/services/localization.service', () => ({
   localizationService: { dataProviderName: 'platform.localizationDataServiceDataProvider' },
 }));
 vi.mock('@shared/services/logger.service', () => ({ logger: { warn: vi.fn() } }));
-// SyncProgressStep (now wired into the shell) subscribes to network events. Return a no-op so the
-// component can mount without crashing in jsdom (no real network layer available in tests).
+// No real network layer in jsdom: give anything on the import path a no-op event subscriber.
 vi.mock('@shared/services/network.service', () => ({
   getNetworkEvent: vi.fn(() => () => () => {}),
   // network-object.service subscribes to this at module load so a process that leaves during

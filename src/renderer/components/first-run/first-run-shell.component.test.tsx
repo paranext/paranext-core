@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import userEvent from '@testing-library/user-event';
-import { ChangeEvent, ComponentType, ReactNode, useEffect } from 'react';
+import { ChangeEvent, ComponentType, ReactNode, Ref, useEffect } from 'react';
 import * as store from '@renderer/services/first-run-store';
 import { FirstRunStep } from '@renderer/services/first-run.model';
 import { FirstRunStepProps } from './first-run-step-props.model';
@@ -48,7 +48,6 @@ vi.mock('@renderer/hooks/papi-hooks', () => ({
       '%firstRun_button_dontSyncYet%': "Don't sync yet",
       '%firstRun_banner_copiedFromParatext9%': 'Copied from Paratext 9',
       '%firstRun_step_syncProgress_heading%': 'Syncing your data',
-      '%firstRun_step_syncProgress_body%': 'Setting up your projects.',
       '%firstRun_step_syncProgress_complete_heading%': 'Sync complete',
       '%firstRun_step_syncProgress_complete_body%': 'Your projects are ready.',
       '%product_name%': 'Platform.Bible',
@@ -71,8 +70,7 @@ vi.mock('@renderer/hooks/papi-hooks', () => ({
   ]),
   useSetting: vi.fn(() => [['en'], vi.fn()]),
 }));
-// SyncProgressStep subscribes to network events via getNetworkEvent. Return a no-op subscriber so
-// the component mounts without crashing in jsdom (no real network layer available in tests).
+// No real network layer in jsdom: give anything on the import path a no-op event subscriber.
 vi.mock('@shared/services/network.service', () => ({
   getNetworkEvent: vi.fn(() => () => () => {}),
   // network-object.service subscribes to this at module load so a process that leaves during
@@ -84,17 +82,20 @@ vi.mock('@shared/services/network.service', () => ({
 // Button must forward onClick/disabled; useEvent must subscribe/unsubscribe via effects.
 // Alert/AlertTitle/AlertDescription/Input are also mocked for tests that render real step components.
 vi.mock('platform-bible-react', () => {
+  // Forwards `ref` so the shell can move focus to Finish.
   function ButtonStub({
     children,
     onClick,
     disabled,
+    ref,
   }: {
     children: ReactNode;
     onClick?: () => void;
     disabled?: boolean;
+    ref?: Ref<HTMLButtonElement>;
   }) {
     return (
-      <button type="button" onClick={onClick} disabled={disabled}>
+      <button type="button" onClick={onClick} disabled={disabled} ref={ref}>
         {children}
       </button>
     );
@@ -373,6 +374,14 @@ describe('FirstRunShell', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^sync$/i }));
     expect(mockComplete).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText(/sync progress/i)).toBeInTheDocument());
+  });
+
+  it('enables and focuses Finish on the real completion step once the wizard sync resolves', async () => {
+    render(<FirstRunShell entryStep="syncConsent" />);
+    await userEvent.click(await screen.findByRole('button', { name: /^sync$/i }));
+    const finish = await screen.findByRole('button', { name: /^finish$/i });
+    await waitFor(() => expect(finish).toBeEnabled());
+    expect(finish).toHaveFocus();
   });
 
   it('completes when Finish is clicked on the last step', async () => {

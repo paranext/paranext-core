@@ -151,9 +151,9 @@ export function FirstRunShell({
   }, []);
 
   // Reset per-step chrome as part of the navigation itself (same commit as setStep). Always start
-  // disabled so the incoming step's mount effect decides the initial proceed state — steps that
-  // want to start enabled call setCanProceed(true) in their own mount effect, steps that need to
-  // gate (e.g. syncProgress) call setCanProceed(false). This is fully step-agnostic.
+  // disabled so the incoming step's mount effect decides the initial proceed state — a step that
+  // wants to start enabled calls setCanProceed(true) in its own mount effect, and one that gates
+  // on a precondition calls it only once that is met. This is fully step-agnostic.
   const goToStep = useCallback((next: FirstRunStep) => {
     setError('');
     isBusyRef.current = false;
@@ -290,9 +290,9 @@ export function FirstRunShell({
               )}
               {canProceed !== undefined && (
                 <Button ref={finishButtonRef} onClick={onNext} disabled={!canProceed || isBusy}>
-                  {/* Spinner only while an async action (completeFirstRun) is in flight. A last step
-                      that gates on its own async precondition shows its own status in the step body
-                      (e.g. SyncProgressStep's progressbar), so the button does not double up. */}
+                  {/* Spinner only while an async action (completeFirstRun) is in flight. A step
+                      that gates on its own async precondition shows its own status in the step
+                      body, so the button does not double up. */}
                   {isBusy && <Spinner />}
                   {nextLabel}
                 </Button>
