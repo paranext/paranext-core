@@ -226,6 +226,9 @@ export function HistorySplitButtonMenu({
 
   return (
     <DropdownMenu
+      // Non-modal, so a click outside the open menu (on the book/chapter half or any other button)
+      // both closes the menu and does what it was aimed at, as the book/chapter popover allows.
+      modal={false}
       open={isOpen}
       onOpenChange={(open) => {
         setIsOpen(open);
