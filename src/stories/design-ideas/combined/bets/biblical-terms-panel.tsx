@@ -32,6 +32,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronsUpDown,
   CircleCheck,
   CircleX,
   ListTree,
@@ -504,18 +505,34 @@ function ComparativeTextsPicker({
   onChoose: (shortNames: readonly string[]) => void;
 }) {
   return (
-    <UnifiedProjectPicker
-      items={COMPARATIVE_ITEMS}
-      kind="resources"
-      isUngrouped
-      selectedIds={chosen}
-      onChangeSelectedIds={onChoose}
-      placeholder={STRINGS.noComparative}
-      searchPlaceholder={STRINGS.searchComparative}
-      hasViewOptions={false}
-      buttonVariant="ghost"
-      buttonClassName="tw:h-6 tw:max-w-56 tw:min-w-0 tw:px-1 tw:text-xs tw:font-medium"
-    />
+    // The trigger keeps the width "No comparative texts" gives it, set by an invisible copy of that
+    // label and the chevron, and chosen names too long for it end in an ellipsis.
+    <div className="tw:relative tw:shrink-0">
+      <span
+        aria-hidden
+        className="tw:invisible tw:flex tw:h-6 tw:items-center tw:px-1 tw:text-xs tw:font-medium tw:whitespace-nowrap"
+      >
+        {STRINGS.noComparative}
+        <ChevronsUpDown className="tw:ms-2 tw:size-4" />
+      </span>
+      <div className="tw:absolute tw:inset-0 tw:flex">
+        <UnifiedProjectPicker
+          items={COMPARATIVE_ITEMS}
+          kind="resources"
+          isUngrouped
+          selectedIds={chosen}
+          onChangeSelectedIds={onChoose}
+          // One plain label, so names too long for the trigger end in an ellipsis; the trigger's
+          // accessible name and tooltip keep the full list.
+          multiTriggerLabel={chosen.length > 0 ? chosen.join(', ') : undefined}
+          placeholder={STRINGS.noComparative}
+          searchPlaceholder={STRINGS.searchComparative}
+          hasViewOptions={false}
+          buttonVariant="ghost"
+          buttonClassName="tw:h-6 tw:min-w-0 tw:px-1 tw:text-xs tw:font-medium"
+        />
+      </div>
+    </div>
   );
 }
 

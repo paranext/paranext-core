@@ -17,7 +17,7 @@ import {
 export type OccurrenceScope = 'chapter' | 'all';
 
 /**
- * Where the Dictionary's occurrences drawer (the Occurrences option's Drawer over the list) lists
+ * Where the Dictionary's occurrences drawer (the Occurrences option's Right column drawer) lists
  * them from: the editor's verse, chapter or book, or every book.
  */
 export type DrawerRange = 'verse' | 'chapter' | 'book' | 'all';

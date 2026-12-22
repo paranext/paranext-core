@@ -89,6 +89,7 @@ const STRINGS = {
   noRenderings: 'No renderings yet',
   backToTerms: 'Back to term list',
   deniedStatus: 'Denied: this verse doesn’t need the term',
+  missingStatus: 'Rendering missing',
 };
 
 const fill = (template: string, values: Record<string, string | number>) =>
@@ -307,8 +308,8 @@ export function BiblicalTermOccurrences({
   /** Whether a found occurrence shows its found words alone, without its verse around them. */
   isWordOnly?: boolean;
   /**
-   * Whether a missing or denied occurrence shows only its Deny or Undo denial (with its status's
-   * icon) and its reference, without its verse: as in the drawer.
+   * Whether a missing or denied occurrence shows its status, its reference and its Deny or Undo
+   * denial, without its verse: as in the narrow drawer.
    */
   isUnfoundActionOnly?: boolean;
   /** With `isAllBooks`, only this book's occurrences. */
@@ -316,8 +317,9 @@ export function BiblicalTermOccurrences({
   /** Only this verse's occurrences, in the term's chapter. */
   verseOnly?: number;
   /**
-   * Whether each occurrence's status (found, missing or denied) leads its row, before its
-   * reference, with Deny or Undo denial left at its end as a button of its own.
+   * Whether each occurrence's status (found, missing or denied) leads its row as a plain icon,
+   * before its reference, with Deny or Undo denial (its only action) floated at the end of its
+   * verse, so the verse flows around it.
    */
   isStatusLeading?: boolean;
   /** Where to show the term's category and found count; without it they don't show. */
@@ -551,7 +553,7 @@ export function BiblicalTermOccurrences({
             const renderingInVerse = findRenderings(text, renderings)[0];
             const statusLabel = {
               found: STRINGS.found,
-              missing: STRINGS.missing,
+              missing: STRINGS.missingStatus,
               denied: STRINGS.deniedStatus,
             }[status];
             const leadingStatus = (
@@ -564,31 +566,26 @@ export function BiblicalTermOccurrences({
                 {statusIcon}
               </span>
             );
+            // With the status leading the row, its one action: Deny on a missing verse, Undo denial on
+            // a denied one, nothing on a found one.
+            const leadingAction = status !== 'found' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="tw:h-6 tw:shrink-0 tw:px-2 tw:font-sans"
+                aria-label={STRINGS[status]}
+                title={STRINGS[status]}
+                onClick={(event) => {
+                  // The deny button is the verse's own control, not a way into the text.
+                  event.stopPropagation();
+                  toggleDenied(each, verse, ref);
+                }}
+              >
+                {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
+              </Button>
+            );
             const statusControls = isStatusLeading ? (
-              // The status leads the row; Deny or Undo denial stays at its end, without the icon.
-              <>
-                {status === 'denied' && (
-                  <Badge variant="muted" className="tw:font-sans">
-                    {STRINGS.deniedTag}
-                  </Badge>
-                )}
-                {status !== 'found' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="tw:ms-auto tw:h-6 tw:shrink-0 tw:px-2"
-                    aria-label={STRINGS[status]}
-                    title={STRINGS[status]}
-                    onClick={(event) => {
-                      // The deny button is the verse's own control, not a way into the text.
-                      event.stopPropagation();
-                      toggleDenied(each, verse, ref);
-                    }}
-                  >
-                    {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
-                  </Button>
-                )}
-              </>
+              leadingAction
             ) : (
               <>
                 {status === 'denied' && (
@@ -689,26 +686,13 @@ export function BiblicalTermOccurrences({
                         }`}
                       >
                         {isUnfoundActionOnly && status !== 'found' && (
-                          // Deny or Undo denial, with the status's icon, then the reference.
+                          // The status, the reference and Deny or Undo denial, without the verse.
                           <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="tw:h-6 tw:shrink-0 tw:gap-1 tw:px-2"
-                              aria-label={STRINGS[status]}
-                              title={STRINGS[status]}
-                              onClick={(event) => {
-                                // The button is the verse's own control, not a way into the text.
-                                event.stopPropagation();
-                                toggleDenied(each, verse, ref);
-                              }}
-                            >
-                              {statusIcon}
-                              {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
-                            </Button>
+                            {leadingStatus}
                             <span className="tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
                               {ref}
                             </span>
+                            {leadingAction}
                           </>
                         )}
                         {(!isUnfoundActionOnly || status === 'found') &&
@@ -724,11 +708,19 @@ export function BiblicalTermOccurrences({
                                 data-occurrence-text
                                 className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
                               >
+                                {isStatusLeading && leadingAction && (
+                                  // Floated at the verse's end, so the verse flows around it.
+                                  <span className="tw:float-end tw:ms-2 tw:select-none">
+                                    {leadingAction}
+                                  </span>
+                                )}
                                 {verseText}
                               </p>
-                              <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-                                {statusControls}
-                              </div>
+                              {!isStatusLeading && (
+                                <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+                                  {statusControls}
+                                </div>
+                              )}
                             </>
                           ) : (
                             <>
@@ -800,7 +792,7 @@ export function BiblicalTermOccurrences({
 }
 
 /**
- * The selected term's occurrences over the tab's terms list, as Drill down in the list shows them:
+ * The selected term's occurrences over the tab's terms list, as Right column drilldown shows them:
  * a header with the term, its gloss and its renderings, Back to term list and ✕ (or Esc) to return
  * to the list, the occurrences' scope and actions, and the occurrences, each with its whole verse.
  * The terms list stays mounted underneath, so going back finds it as it was left.
@@ -862,7 +854,7 @@ export function TermOccurrencesDrillDown({
           isReferenceBeside
           isStatusLeading
           isWordOnly={isWordOnly}
-          isUnfoundActionOnly={isDrawer}
+          isUnfoundActionOnly={isWordOnly}
           bookOnly={bookOnly}
           verseOnly={verseOnly}
           summaryContainer={summaryContainer}

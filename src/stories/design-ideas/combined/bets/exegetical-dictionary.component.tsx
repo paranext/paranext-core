@@ -136,7 +136,7 @@ const DRAWER_RANGES: readonly { id: DrawerRange; label: string }[] = [
 ];
 
 /**
- * With the occurrences over the entry (Drill down in the list, Drawer over the list): choosing a
+ * With the occurrences over the entry (Right column drilldown, Right column drawer): choosing a
  * sense, or All senses, always shows its occurrences, even while they are open already, and brings
  * them back over the entry.
  */

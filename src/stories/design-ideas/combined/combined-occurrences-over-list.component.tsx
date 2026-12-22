@@ -1,7 +1,7 @@
 /**
  * The parts a tool's occurrences share wherever they show, so Biblical terms and the Dictionary
  * look and work alike under each choice of the Occurrences design option: the occurrences over the
- * tool's list (Drill down in the list) or in a drawer over it (Drawer over the list), and the
+ * tool's list (Right column drilldown) or in a drawer over it (Right column drawer), and the
  * collapsible chapter headings of a list that groups its occurrences.
  */
 import { Button } from 'platform-bible-react';
@@ -44,7 +44,7 @@ function stripEnd(area: HTMLElement): number {
 
 /**
  * A tool's occurrences over its list, in the list's area (its parent, positioned): covering it, as
- * Drill down in the list shows them, with Back and ✕ (or Esc) to return to the list; or with
+ * Right column drilldown shows them, with Back and ✕ (or Esc) to return to the list; or with
  * `isDrawer` sliding in from the right as a drawer, resizable from its start edge, that leaves the
  * list's leading strip (`data-found-end`) showing and clickable beside it, closed with ✕ or Esc.
  * The list stays mounted underneath, so going back finds it as it was left.
