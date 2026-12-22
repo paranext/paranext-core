@@ -145,6 +145,7 @@ const STRINGS = {
   find: 'Find: {what}',
   noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
   headFound: 'Found',
+  headCount: 'Count',
   headTermGloss: 'Term · Gloss',
   sort: 'Sort: {sort}',
   sortListOrder: 'List order',
@@ -154,6 +155,8 @@ const STRINGS = {
   sortGlossDescending: 'Gloss, Z to A',
   sortFoundAscending: 'Found, missing first',
   sortFoundDescending: 'Found, complete first',
+  sortCountAscending: 'Count, fewest first',
+  sortCountDescending: 'Count, most first',
   sortBy: 'Sort by {column}',
   headRenderings: 'Renderings',
   headComparative: 'Renderings {name}',
@@ -220,7 +223,7 @@ const LISTS: readonly { id: string; label: string; disabledReason?: string }[] =
 type FindById = 'gloss' | 'term' | 'transliteration' | 'renderings';
 
 /** How the terms are ordered: by a column, either way, or (undefined) in the list's own order. */
-type TermSort = { key: 'term' | 'gloss' | 'found'; isDescending: boolean } | undefined;
+type TermSort = { key: 'term' | 'gloss' | 'found' | 'count'; isDescending: boolean } | undefined;
 
 const SORTS: readonly { sort: TermSort; label: string }[] = [
   { sort: undefined, label: STRINGS.sortListOrder },
@@ -230,6 +233,8 @@ const SORTS: readonly { sort: TermSort; label: string }[] = [
   { sort: { key: 'gloss', isDescending: true }, label: STRINGS.sortGlossDescending },
   { sort: { key: 'found', isDescending: false }, label: STRINGS.sortFoundAscending },
   { sort: { key: 'found', isDescending: true }, label: STRINGS.sortFoundDescending },
+  { sort: { key: 'count', isDescending: false }, label: STRINGS.sortCountAscending },
+  { sort: { key: 'count', isDescending: true }, label: STRINGS.sortCountDescending },
 ];
 
 const isSameSort = (a: TermSort, b: TermSort) =>
@@ -245,12 +250,15 @@ function SortableHead({
   sort,
   onSort,
   isLabelHidden = false,
+  isNarrow = false,
 }: {
   label: string;
   column: NonNullable<TermSort>['key'];
   sort: TermSort;
   onSort: (sort: TermSort) => void;
   isLabelHidden?: boolean;
+  /** Whether the column is only as wide as its contents, as the found mark's and count's are. */
+  isNarrow?: boolean;
 }) {
   const isSorted = sort?.key === column;
   let next: TermSort = { key: column, isDescending: false };
@@ -267,7 +275,7 @@ function SortableHead({
   return (
     <TableHead
       aria-sort={ariaSort}
-      className={`tw:h-8 tw:px-2 tw:text-muted-foreground ${isLabelHidden ? 'tw:w-[1%]' : ''}`}
+      className={`tw:h-8 tw:px-2 tw:text-muted-foreground ${isLabelHidden || isNarrow ? 'tw:w-[1%] tw:whitespace-nowrap' : ''}`}
     >
       <button
         type="button"
@@ -551,6 +559,7 @@ function NarrowTermRow({
       } ${isCursor ? CURSOR_RING : ''}`}
     >
       <span
+        data-found-end
         title={fill(STRINGS.foundTooltip, counts)}
         className={`tw:row-span-2 tw:flex tw:items-start tw:gap-1 tw:pt-0.5 tw:text-xs tw:tabular-nums ${
           isMissing ? 'tw:text-destructive' : 'tw:text-muted-foreground'
@@ -652,6 +661,16 @@ function WideTermRow({
       } ${isCursor ? CURSOR_RING : ''}`}
     >
       <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
+      {/* The found count, as the narrow list shows it beside its mark. */}
+      <TableCell
+        data-found-end
+        title={fill(STRINGS.foundTooltip, counts)}
+        className={`tw:w-[1%] tw:px-2 tw:py-1 tw:text-end tw:text-xs tw:whitespace-nowrap tw:tabular-nums ${
+          isMissing ? 'tw:text-destructive' : 'tw:text-muted-foreground'
+        }`}
+      >
+        {isMissing ? <b className="tw:font-semibold">{counts.ok}</b> : counts.ok}/{counts.all}
+      </TableCell>
       {/* The term leads, then the project's renderings. */}
       <TableCell className="tw:px-2 tw:py-1">
         <TermName
@@ -822,11 +841,15 @@ export function BiblicalTermsPanel() {
         passesRange(term) &&
         (!search || includes(findText(term, snap, findBy).toLowerCase(), search))),
   );
-  /** A term's value for the sort: its name as shown, its gloss, or its share found. */
+  /**
+   * A term's value for the sort: its name as shown, its gloss, its share found, or how many
+   * occurrences it has (those found breaking ties).
+   */
   const sortValue = (term: BiblicalTerm, key: NonNullable<TermSort>['key']): string | number => {
     if (key === 'term') return isTransliterated ? term.transliteration : term.lemma;
     if (key === 'gloss') return term.gloss;
     const counts = countsOf(term);
+    if (key === 'count') return counts.all + counts.ok / (counts.all + 1);
     return counts.all ? counts.ok / counts.all : 1;
   };
   const shown = sort
@@ -1382,6 +1405,13 @@ export function BiblicalTermsPanel() {
                       sort={sort}
                       onSort={setSort}
                       isLabelHidden
+                    />
+                    <SortableHead
+                      label={STRINGS.headCount}
+                      column="count"
+                      sort={sort}
+                      onSort={setSort}
+                      isNarrow
                     />
                     <SortableHead
                       label={STRINGS.headTerm}

@@ -98,14 +98,13 @@ let drawerWidthForSession: number | undefined;
 
 /**
  * How much of the terms list stays showing to the left of the drawer: up to the end of the rows'
- * leading cell (the found mark, with its count in the narrow list), measured in the list's area.
+ * found count (`data-found-end`: beside the mark in the narrow list, its own column in the table),
+ * measured in the list's area.
  */
 function foundColumnEnd(area: HTMLElement): number {
-  const row = area.querySelector('[id^="biblical-terms-row-"]');
-  const cell = row?.firstElementChild;
-  if (!cell) return 72;
-  // The narrow list's leading cell is a grid column; its row's start padding is part of it.
-  return Math.ceil(cell.getBoundingClientRect().right - area.getBoundingClientRect().left) + 4;
+  const foundEnd = area.querySelector('[data-found-end]');
+  if (!foundEnd) return 72;
+  return Math.ceil(foundEnd.getBoundingClientRect().right - area.getBoundingClientRect().left) + 4;
 }
 
 const fill = (template: string, values: Record<string, string | number>) =>
