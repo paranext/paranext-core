@@ -31,7 +31,6 @@ import { includes } from 'platform-bible-utils';
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpDown,
   ChevronsUpDown,
   CircleCheck,
   CircleX,
@@ -59,7 +58,8 @@ import {
 import { HighlightPanel } from '../combined-highlight-panel.component';
 import { useInterfaceMode } from '../combined-interface-mode';
 import { ChapterScopeToggle, OccurrencesHeading } from './exegetical-occurrences.component';
-import type { OccurrenceScope } from './exegetical-store';
+import type { OccurrenceScope, WordScript } from './exegetical-store';
+import { WordScriptToggle } from './exegetical-dictionary.component';
 import { useOccurrencesPlace } from '../combined-occurrences-place.option';
 import { useIsWiderScopeExpandedOnly } from '../combined-list-scope.option';
 import {
@@ -136,11 +136,8 @@ const STRINGS = {
   searchComparative: 'Search comparative texts',
   fullScreen: 'Full screen',
   findBy: 'Find by',
-  transliterate: 'Transliterate terms',
   showDefinition: 'Show definition',
-  showSpaces: 'Show spaces and invisible characters',
   showDomains: 'Show semantic domains column',
-  alwaysAllOccurrences: 'Always show all occurrences',
   glossLanguage: 'Gloss language column',
   notInSketch: 'Not part of this design sketch',
   commentsOnlyGenesis: 'Comments in this sketch are on Genesis 1 only',
@@ -360,7 +357,8 @@ type RowProps = {
   /** The term's found counts, as the Found column shows them. */
   counts: { ok: number; all: number; denied: number };
   comparativeTexts: readonly ComparativeText[];
-  isTransliterated: boolean;
+  /** How the term is written: in Hebrew or Greek, transliterated, or both. */
+  script: WordScript;
   isDefinitionShown: boolean;
   isCursor: boolean;
   onClick: () => void;
@@ -462,21 +460,28 @@ function TermActions({
   );
 }
 
-/** The term as the list shows it: its lemma, or its transliteration when View asks for it. */
+/** The term as the list shows it: its lemma, its transliteration, or both, as View asks. */
 function TermName({
   term,
-  isTransliterated,
+  script,
   className,
 }: {
   term: BiblicalTerm;
-  isTransliterated: boolean;
+  script: WordScript;
   className?: string;
 }) {
-  if (isTransliterated)
-    return <span className={`tw:italic ${className ?? ''}`}>{term.transliteration}</span>;
-  return (
-    <span lang={termScript(term).lang} dir={termScript(term).dir} className={className}>
+  const transliteration = <span className="tw:italic">{term.transliteration}</span>;
+  if (script === 'transliteration') return <span className={className}>{transliteration}</span>;
+  const lemma = (
+    <span lang={termScript(term).lang} dir={termScript(term).dir}>
       {term.lemma}
+    </span>
+  );
+  if (script === 'original') return <span className={className}>{lemma}</span>;
+  return (
+    <span className={`tw:inline-flex tw:items-baseline tw:gap-1.5 ${className ?? ''}`}>
+      {lemma}
+      {transliteration}
     </span>
   );
 }
@@ -575,7 +580,7 @@ function NarrowTermRow({
   snap,
   counts,
   comparativeTexts,
-  isTransliterated,
+  script,
   isDefinitionShown,
   isCursor,
   onClick,
@@ -617,7 +622,7 @@ function NarrowTermRow({
       <div className="tw:flex tw:min-w-0 tw:items-baseline tw:gap-2">
         <TermName
           term={term}
-          isTransliterated={isTransliterated}
+          script={script}
           className="tw:text-[14.5px] tw:font-semibold tw:whitespace-nowrap"
         />
         <span className="tw:truncate tw:text-[13px] tw:text-muted-foreground">{term.gloss}</span>
@@ -656,7 +661,7 @@ function WideTermRow({
   snap,
   counts,
   comparativeTexts,
-  isTransliterated,
+  script,
   isDefinitionShown,
   isCursor,
   onClick,
@@ -715,7 +720,7 @@ function WideTermRow({
       <TableCell className="tw:px-2 tw:py-1">
         <TermName
           term={term}
-          isTransliterated={isTransliterated}
+          script={script}
           className="tw:text-[14.5px] tw:font-semibold tw:whitespace-nowrap"
         />
       </TableCell>
@@ -845,7 +850,7 @@ export function BiblicalTermsPanel() {
   const [findBy, setFindBy] = useState<FindById>('gloss');
   const [comparativeNames, setComparativeNames] = useState<readonly string[]>([]);
   const [isComparativeOpen, setIsComparativeOpen] = useState(false);
-  const [isTransliterated, setIsTransliterated] = useState(false);
+  const [script, setScript] = useState<WordScript>('original');
   // Shared by the table's headings and the narrow list's sort menu.
   const [sort, setSort] = useState<TermSort>(undefined);
   const [isDefinitionShown, setIsDefinitionShown] = useState(false);
@@ -904,7 +909,7 @@ export function BiblicalTermsPanel() {
    * occurrences it has (those found breaking ties).
    */
   const sortValue = (term: BiblicalTerm, key: NonNullable<TermSort>['key']): string | number => {
-    if (key === 'term') return isTransliterated ? term.transliteration : term.lemma;
+    if (key === 'term') return script === 'transliteration' ? term.transliteration : term.lemma;
     if (key === 'gloss') return term.gloss;
     const counts = countsOf(term);
     if (key === 'count') return counts.all + counts.ok / (counts.all + 1);
@@ -1197,7 +1202,7 @@ export function BiblicalTermsPanel() {
     snap,
     counts: countsOf(term),
     comparativeTexts,
-    isTransliterated,
+    script,
     isDefinitionShown,
     isCursor: term.id === cursorTermId,
     onClick: () => (isInFullScreen ? setCursorId(term.id) : toggleTerm(term.id)),
@@ -1299,15 +1304,35 @@ export function BiblicalTermsPanel() {
           filter={{
             name: STRINGS.termsFilter,
             value: termsLabel,
-            choices: TERMS_FILTERS.map((filter) => (
-              <FilterChoice
-                key={filter.id}
-                isChecked={filters.terms === filter.id}
-                onSelect={() => applyFilters({ terms: filter.id })}
-              >
-                {filter.label}
-              </FilterChoice>
-            )),
+            choices: (
+              <>
+                {TERMS_FILTERS.map((filter) => (
+                  <FilterChoice
+                    key={filter.id}
+                    isChecked={filters.terms === filter.id}
+                    onSelect={() => applyFilters({ terms: filter.id })}
+                  >
+                    {filter.label}
+                  </FilterChoice>
+                ))}
+                {/* The full view has the list in a dropdown of its own, beside its title. */}
+                {!isInFullScreen && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <ListTree className="tw:size-4" />
+                        {STRINGS.listFilter}
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent collisionPadding={8}>
+                        {listChoices}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </>
+                )}
+              </>
+            ),
+            isTall: true,
           }}
           // With the drawer, the tab's list is always the chapter's: the scope is in the drawer. Where
           // only the full view has a wider scope, the tab has none.
@@ -1356,18 +1381,6 @@ export function BiblicalTermsPanel() {
           }
           viewOptions={
             <>
-              {/* The full view has the list beside its title and the comparative texts in this row. */}
-              {!isInFullScreen && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <ListTree className="tw:size-4" />
-                    {STRINGS.listFilter}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent collisionPadding={8}>
-                    {listChoices}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
               <EditFlyout>
                 <WithReason reason={snap.canUndo ? undefined : STRINGS.nothingToUndo}>
                   <DropdownMenuItem disabled={!snap.canUndo} onSelect={termsStore.undo}>
@@ -1393,6 +1406,7 @@ export function BiblicalTermsPanel() {
                   {STRINGS.comparativeTexts}
                 </DropdownMenuItem>
               )}
+              {notInSketchItem(STRINGS.glossLanguage)}
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
                   <TextSearch className="tw:size-4" />
@@ -1413,22 +1427,14 @@ export function BiblicalTermsPanel() {
                   </DropdownMenuRadioGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
-              <DropdownMenuCheckboxItem
-                checked={isTransliterated}
-                onCheckedChange={(checked) => setIsTransliterated(checked === true)}
-              >
-                {STRINGS.transliterate}
-              </DropdownMenuCheckboxItem>
+              <WordScriptToggle value={script} onChange={setScript} />
               <DropdownMenuCheckboxItem
                 checked={isDefinitionShown}
                 onCheckedChange={(checked) => setIsDefinitionShown(checked === true)}
               >
                 {STRINGS.showDefinition}
               </DropdownMenuCheckboxItem>
-              {notInSketchItem(STRINGS.showSpaces)}
               {notInSketchItem(STRINGS.showDomains)}
-              {notInSketchItem(STRINGS.alwaysAllOccurrences)}
-              {notInSketchItem(STRINGS.glossLanguage)}
             </>
           }
           history={{ canGoBack, onBack: stepBackFilters, onCloseRow: closeFilterRow }}
@@ -1447,14 +1453,15 @@ export function BiblicalTermsPanel() {
               <span aria-hidden>{STRINGS.headTermGloss}</span>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
+                  {/* Named by the sort in use, in words; as tall as the terms filter above it. */}
                   <Button
-                    variant="ghost"
-                    size="icon"
-                    className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:size-6 tw:self-center tw:text-foreground"
+                    variant="outline"
+                    size="sm"
+                    className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:h-8 tw:max-w-40 tw:min-w-0 tw:self-center tw:px-2 tw:text-xs tw:font-medium tw:text-foreground"
                     aria-label={fill(STRINGS.sort, { sort: sortLabel })}
                     title={fill(STRINGS.sort, { sort: sortLabel })}
                   >
-                    <ArrowUpDown className="tw:size-3.5" />
+                    <span className="tw:truncate">{sortLabel}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent collisionPadding={8} align="end">

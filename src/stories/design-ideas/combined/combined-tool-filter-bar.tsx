@@ -126,6 +126,8 @@ export type ToolFilter = {
   /** Read after the value, such as how many are listed. */
   detail?: string;
   choices: ReactNode;
+  /** Whether its trigger is as tall as the search field, an easier target than the compact one. */
+  isTall?: boolean;
 };
 
 /** Up or down in the list. */
@@ -193,14 +195,14 @@ export function EditFlyout({ children }: { children: ReactNode }) {
 
 /** A filter's dropdown: its value, compact, with a chevron. */
 export function FilterDropdown({ filter }: { filter: ToolFilter }) {
-  const { name, value, detail, choices } = filter;
+  const { name, value, detail, choices, isTall } = filter;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
-          className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
+          className={`${isTall ? 'tw:h-8' : 'tw:h-6'} tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium`}
           aria-label={`${name}: ${value}${detail ? ` · ${detail}` : ''}`}
         >
           <span data-filter-value className="tw:truncate">

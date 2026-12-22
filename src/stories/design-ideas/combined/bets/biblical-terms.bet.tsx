@@ -12,11 +12,11 @@ export const biblicalTermsBet: CombinedBet = {
   name: 'Biblical terms',
   description:
     'Biblical terms is the first tab of the right-hand column, listing the Major Biblical Terms of ' +
-    'Genesis 1. Its caption works like the Comments tab’s: “All terms ▾ · Current chapter ▾ · ' +
-    'Major Biblical Terms ▾” filter the list (try Guessed renderings, Missing renderings or Current ' +
-    'verse), the field finds terms by gloss, and ⋮ holds Undo, Redo and the View items: ' +
+    'Genesis 1. Its caption works like the Comments tab’s: “All terms ▾ · Current chapter ▾” ' +
+    'filter the list (try Guessed renderings, Missing renderings or Current verse; the last item of ' +
+    'All terms ▾, Biblical terms list, chooses Major Biblical Terms), the field finds terms by gloss, and ⋮ holds Undo, Redo and the View items: ' +
     'Comparative texts…, Find by (gloss, Hebrew/Greek term, transliteration or renderings), ' +
-    'Transliterate terms and Show definition. Full screen opens the terms table in a window-sized ' +
+    'Show words as (Original, Transliteration or Both) and Show definition. Full screen opens the terms table in a window-sized ' +
     'dialog, with the selected term’s occurrences below it and its rendering comments beside them. Comparative texts… opens Select Texts; each text ' +
     'chosen (NIV, WEB, HPB-BT) adds a “Renderings <name>” column. Click a term (or use the arrow ' +
     'keys and Enter) to highlight its occurrences in the project text, every verse that has ' +

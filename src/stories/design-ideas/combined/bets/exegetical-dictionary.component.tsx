@@ -90,6 +90,7 @@ import {
   useFollowEditorVerse,
   useWordScript,
   WORD_SCRIPTS,
+  type WordScript,
 } from './exegetical-store';
 import { ITEM_SELECTION_CLASS_NAME, TOGGLE_SELECTION_CLASS_NAME } from '../combined-selection';
 
@@ -182,6 +183,48 @@ function keepKeysInGroup(event: KeyboardEvent) {
   if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
 }
 
+/**
+ * "Show words as" Original | Transliteration | Both, as a labelled toggle group for a view options
+ * menu. A control, not a menu item: choosing leaves the menu open.
+ */
+export function WordScriptToggle({
+  value,
+  onChange,
+}: {
+  value: WordScript;
+  onChange: (script: WordScript) => void;
+}) {
+  return (
+    <>
+      <DropdownMenuLabel>{STRINGS.showWordsAs}</DropdownMenuLabel>
+      <div className="tw:px-2 tw:py-1">
+        <ToggleGroup
+          onKeyDown={keepKeysInGroup}
+          type="single"
+          size="sm"
+          variant="outline"
+          aria-label={STRINGS.showWordsAs}
+          value={value}
+          onValueChange={(next) => {
+            const choice = WORD_SCRIPTS.find((option) => option.id === next);
+            if (choice) onChange(choice.id);
+          }}
+        >
+          {WORD_SCRIPTS.map(({ id, label }) => (
+            <ToggleGroupItem
+              key={id}
+              value={id}
+              className={`tw:px-3 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
+            >
+              {label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+    </>
+  );
+}
+
 /** The tab's view options (⋮): Show words as Original | Transliteration | Both. */
 function DictionaryViewOptionsMenu() {
   const script = useWordScript();
@@ -205,32 +248,7 @@ function DictionaryViewOptionsMenu() {
         </Tooltip>
       </TooltipProvider>
       <DropdownMenuContent align="end" collisionPadding={8}>
-        <DropdownMenuLabel>{STRINGS.showWordsAs}</DropdownMenuLabel>
-        {/* A control, not a menu item: choosing leaves the menu open. */}
-        <div className="tw:px-2 tw:py-1">
-          <ToggleGroup
-            onKeyDown={keepKeysInGroup}
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label={STRINGS.showWordsAs}
-            value={script}
-            onValueChange={(value) => {
-              const next = WORD_SCRIPTS.find((option) => option.id === value);
-              if (next) setWordScript(next.id);
-            }}
-          >
-            {WORD_SCRIPTS.map(({ id, label }) => (
-              <ToggleGroupItem
-                key={id}
-                value={id}
-                className={`tw:px-3 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted ${TOGGLE_SELECTION_CLASS_NAME}`}
-              >
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
+        <WordScriptToggle value={script} onChange={setWordScript} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
