@@ -627,8 +627,9 @@ export function CombinedRealEditor() {
       />
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
         <CharacterMarkerBarOverlay
+          // Simple does not offer the character-marker bar while the structure is locked.
           bar={
-            VIEWS[view].options.hasGutterParaMarkers && !isReadOnly ? (
+            VIEWS[view].options.hasGutterParaMarkers && !isReadOnly && !isStructureProtected ? (
               <CharacterMarkerBar
                 editorRef={editorRef}
                 getSelection={getSelection}

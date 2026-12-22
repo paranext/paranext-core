@@ -1172,12 +1172,13 @@ export type ProjectEditorMenu = {
 const ProjectEditorMenuContext = createContext<ProjectEditorMenu | undefined>(undefined);
 
 /**
- * The project editor's toolbar: whether it has its paragraph-style trigger, and whether it is
- * hidden, as while a design shows other content in the editor.
+ * The project editor's toolbar: whether it has its paragraph-style trigger, whether it is hidden,
+ * as while a design shows other content in the editor, and whether the text it edits is read-only.
  */
 const ProjectEditorToolbarOptionsContext = createContext({
   hasParagraphStyle: true,
   isToolbarHidden: false,
+  isReadOnly: false,
 });
 
 /** Column 2: the editor follows the title bar's project picker, under the editor's own toolbar. */
@@ -1186,7 +1187,9 @@ function CurrentProjectEditorPanel() {
     useSelection();
   const projectEditorBody = useContext(ProjectEditorBodyContext);
   const projectEditorMenu = useContext(ProjectEditorMenuContext);
-  const { hasParagraphStyle, isToolbarHidden } = useContext(ProjectEditorToolbarOptionsContext);
+  const { hasParagraphStyle, isToolbarHidden, isReadOnly } = useContext(
+    ProjectEditorToolbarOptionsContext,
+  );
   // No project on this computer yet, as after a setup that synced nothing.
   if (!currentProject)
     return (
@@ -1225,6 +1228,7 @@ function CurrentProjectEditorPanel() {
             onMenuCommand={projectEditorMenu?.onSelect}
             hiddenMenuColumns={projectEditorMenu?.hiddenColumns}
             hasParagraphStyle={hasParagraphStyle}
+            isReadOnly={isReadOnly}
           />
         )
       }
@@ -2579,6 +2583,11 @@ type UnifiedDesignsAppProps = {
    * project text.
    */
   isProjectEditorToolbarHidden?: boolean;
+  /**
+   * The project editor shows read-only text, as a design story's chapter the user cannot edit: its
+   * toolbar has no undo / redo, paragraph style or structure lock.
+   */
+  isProjectEditorReadOnly?: boolean;
   /** Design-story entries for the title bar's main menu, after the window's own. */
   extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
   /** Runs for a main menu entry the window itself does not handle. */
@@ -2839,6 +2848,7 @@ export function UnifiedDesignsApp({
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
   isProjectEditorToolbarHidden = false,
+  isProjectEditorReadOnly = false,
   onDockReady,
 }: UnifiedDesignsAppProps) {
   const mainMenuItems = useMemo(
@@ -3888,8 +3898,9 @@ export function UnifiedDesignsApp({
     () => ({
       hasParagraphStyle: hasProjectEditorParagraphStyle,
       isToolbarHidden: isProjectEditorToolbarHidden,
+      isReadOnly: isProjectEditorReadOnly,
     }),
-    [hasProjectEditorParagraphStyle, isProjectEditorToolbarHidden],
+    [hasProjectEditorParagraphStyle, isProjectEditorToolbarHidden, isProjectEditorReadOnly],
   );
   return (
     <ProjectEditorBodyContext.Provider value={projectEditorBody}>

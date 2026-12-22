@@ -103,6 +103,7 @@ import {
   SCRIPTURE_BOUNDS,
 } from './combined/combined-text.data';
 import { canEditChapter } from './combined/combined-chapter-editing';
+import { useInterfaceMode } from './combined/combined-interface-mode';
 import {
   setHistoryFavorites,
   useHistoryFavorites,
@@ -516,6 +517,10 @@ function ConnectedUnifiedDesignsApp({
   );
   const { mainMenuItemsByBet, editorActions, location, takeover, highlight, focus } =
     useCombinedEditor();
+  // In Simple, a chapter the role cannot edit has no undo / redo or structure lock in the toolbar.
+  const isSimple = useInterfaceMode() === 'simple';
+  const isProjectEditorReadOnly =
+    isSimple && !canEditChapter(role, location.book, location.chapter);
   const betKey = bets.map((bet) => bet.id).join('|');
   const projectEditorMenu = useMemo<ProjectEditorMenu>(() => {
     const actions = Object.values(editorActions).flat();
@@ -589,6 +594,7 @@ function ConnectedUnifiedDesignsApp({
             scriptureBounds={SCRIPTURE_BOUNDS}
             projectEditorMenu={projectEditorMenu}
             hasProjectEditorParagraphStyle={false}
+            isProjectEditorReadOnly={isProjectEditorReadOnly}
             // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
             // place at the top of the editor.
             // The real editor draws its own toolbar.

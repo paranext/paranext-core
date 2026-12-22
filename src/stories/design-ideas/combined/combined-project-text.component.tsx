@@ -107,10 +107,10 @@ const LOCALIZED_STRINGS = getLocalizedStrings([
 const LOCKED_PARAGRAPH_TOOLTIP =
   LOCALIZED_STRINGS['%webView_platformScriptureEditor_paragraphSelection_protectedTooltip%'];
 
-/** The character-style control's strings, with why it is disabled: no text is selected. */
+/** The character-style control's strings, with why it is disabled: the cursor is not in the text. */
 const CHARACTER_STYLE_STRINGS = {
   ...LOCALIZED_STRINGS,
-  [NO_MARKERS_TOOLTIP_KEY]: 'Select text to apply a character style',
+  [NO_MARKERS_TOOLTIP_KEY]: 'Click in the text to apply a character style',
 };
 
 /** The character styles the right gutter's control offers, as the editor's character-marker menu. */
@@ -137,14 +137,22 @@ type ParagraphStyles = {
  * `.psc-gutter-markers`).
  */
 const GUTTER_MARKER_CLASS_NAME =
-  'tw:absolute tw:end-2 tw:top-0 tw:cursor-pointer tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:group-hover:text-foreground tw:data-[state=open]:text-foreground tw:focus-visible:outline-none';
+  'tw:absolute tw:end-2 tw:top-0 tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:data-[state=open]:text-foreground tw:focus-visible:outline-none';
 
 /**
  * A marker's click area, which reads as the button: it takes the hover and open background, and the
  * label's keyboard focus outlines it, inside its edges since the editor clips its start side.
  */
 const GUTTER_MARKER_AREA_CLASS_NAME =
-  'tw:group tw:absolute tw:end-full tw:top-0 tw:w-screen tw:cursor-pointer tw:rounded-sm tw:hover:bg-muted tw:has-[[data-state=open]]:bg-muted tw:has-focus-visible:outline-2 tw:has-focus-visible:-outline-offset-2 tw:has-focus-visible:outline-ring';
+  'tw:group tw:absolute tw:end-full tw:top-0 tw:w-screen tw:rounded-sm tw:has-[[data-state=open]]:bg-muted tw:has-focus-visible:outline-2 tw:has-focus-visible:-outline-offset-2 tw:has-focus-visible:outline-ring';
+
+/**
+ * The pointer and hover of a marker that opens the menu, for its label and its area; a marker that
+ * opens nothing keeps the regular cursor and shows no hover.
+ */
+const GUTTER_MARKER_ACTIVE_CLASS_NAME = 'tw:cursor-pointer tw:group-hover:text-foreground';
+const GUTTER_MARKER_AREA_ACTIVE_CLASS_NAME = 'tw:cursor-pointer tw:hover:bg-muted';
+const GUTTER_MARKER_INERT_CLASS_NAME = 'tw:cursor-default';
 
 /** A line of text, the height of a marker's click area before its paragraph is measured. */
 const LINE_HEIGHT_PX = 28;
@@ -157,7 +165,9 @@ const GUTTER_MARKER_CURRENT_CLASS_NAME = 'tw:font-bold tw:text-[#c4956a]';
  * Clicking it opens the paragraph-style menu for that paragraph. Its click area runs from the
  * editor's start edge to the text, down the paragraph's whole height (`height`, in pixels; the
  * height of its container when not given), and shows the button's hover and focus. While the
- * structure is locked (`isLocked`) the marker stays but opens nothing, and its tooltip says why.
+ * structure is locked (`isLocked`) the marker stays but opens nothing, and its tooltip says why; in
+ * a read-only chapter (`isReadOnly`) it opens nothing either. A marker that opens nothing shows the
+ * regular cursor and no hover.
  */
 function GutterMarker({
   marker,
@@ -165,13 +175,16 @@ function GutterMarker({
   onMarkerChange,
   height,
   isLocked = false,
+  isReadOnly = false,
 }: {
   marker: string;
   isCurrent: boolean;
   onMarkerChange: (marker: string) => void;
   height?: number;
   isLocked?: boolean;
+  isReadOnly?: boolean;
 }) {
+  const isInert = isLocked || isReadOnly;
   const [isOpen, setIsOpen] = useState(false);
   // React refs passed to DOM elements must be initialized with null, not undefined.
   // eslint-disable-next-line no-null/no-null
@@ -194,9 +207,9 @@ function GutterMarker({
   const label = isLocked ? `${styleLabel}. ${LOCKED_PARAGRAPH_TOOLTIP}` : styleLabel;
   return (
     <Popover
-      open={isOpen && !isLocked}
+      open={isOpen && !isInert}
       // A press while locked opens nothing, now or once the structure is unlocked.
-      onOpenChange={(open) => setIsOpen(open && !isLocked)}
+      onOpenChange={(open) => setIsOpen(open && !isInert)}
     >
       {/* The label button is the control for the keyboard and assistive technology; the area
           around it only widens the pointer's target. The area overflows the editor's start edge,
@@ -206,10 +219,10 @@ function GutterMarker({
         ref={areaRef}
         data-gutter-marker-area
         title={isLocked ? LOCKED_PARAGRAPH_TOOLTIP : label}
-        className={GUTTER_MARKER_AREA_CLASS_NAME}
+        className={`${GUTTER_MARKER_AREA_CLASS_NAME} ${isInert ? GUTTER_MARKER_INERT_CLASS_NAME : GUTTER_MARKER_AREA_ACTIVE_CLASS_NAME}`}
         style={{ height: height ?? '100%' }}
         onClick={() => {
-          if (!isLocked) setIsOpen((wasOpen) => !wasOpen);
+          if (!isInert) setIsOpen((wasOpen) => !wasOpen);
         }}
       >
         <PopoverTrigger asChild>
@@ -219,10 +232,10 @@ function GutterMarker({
             aria-label={label}
             // Disabled the way the toolbar's paragraph-style trigger is: it stays focusable, so the
             // reason can be read, but opens nothing.
-            aria-disabled={isLocked || undefined}
+            aria-disabled={isInert || undefined}
             // The area's own click toggles the menu; the trigger already does.
             onClick={(event) => event.stopPropagation()}
-            className={`${GUTTER_MARKER_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
+            className={`${GUTTER_MARKER_CLASS_NAME} ${isInert ? GUTTER_MARKER_INERT_CLASS_NAME : GUTTER_MARKER_ACTIVE_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
           >
             {marker}
           </button>
@@ -261,7 +274,7 @@ function CharacterStyleControl({
   onCharacterMarkerChange: (marker: string | undefined) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const selected = useSelectedTextPlace(isOpen);
+  const selected = useSelectedTextPlace(isOpen, true);
   const items = useMemo<MarkerMenuItem[]>(
     () =>
       CHARACTER_STYLES.map((style) => ({
@@ -273,8 +286,8 @@ function CharacterStyleControl({
       })),
     [characterMarker, onCharacterMarkerChange],
   );
-  // A style applies to selected text: without a selection the control has no items, which
-  // disables it, and its tooltip says why.
+  // A style applies at the cursor or to selected text: with the cursor outside the text the
+  // control has no items, which disables it, and its tooltip says why.
   return (
     // Pressing the control leaves the focus, and so the selection, in the text.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
@@ -899,6 +912,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       isCurrent={isCurrent}
                       onMarkerChange={setMarker}
                       isLocked={isStructureLocked}
+                      isReadOnly={!isEditable}
                     />
                     <EditableText
                       isEditable={isEditable}
@@ -933,6 +947,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       isCurrent={isCurrent}
                       onMarkerChange={setMarker}
                       isLocked={isStructureLocked}
+                      isReadOnly={!isEditable}
                       height={paragraphHeights[paragraph.startVerse] ?? LINE_HEIGHT_PX}
                     />
                   </div>
@@ -967,10 +982,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
               className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
               style={{ top: currentPlace.verseTop }}
             >
-              <CharacterStyleControl
-                characterMarker={styles.characterMarker}
-                onCharacterMarkerChange={styles.setCharacterMarker}
-              />
+              {/* Not offered at all while the structure is locked. */}
+              {!isStructureLocked && (
+                <CharacterStyleControl
+                  characterMarker={styles.characterMarker}
+                  onCharacterMarkerChange={styles.setCharacterMarker}
+                />
+              )}
             </div>
           </>
         )}
@@ -1134,11 +1152,12 @@ function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
 }
 
 /**
- * The bar at the top of the project editor: as tall as the side columns' headers, or taller. Every
- * such bar carries `data-tool-header`, which the panel colours option restyles.
+ * The bar at the top of the project editor: 42px with its primary bottom border, the height of the
+ * editor toolbar it replaces and of the side columns' tab bars, so the lines meet; taller only when
+ * it wraps. Every such bar carries `data-tool-header`, which the panel colours option restyles.
  */
 const BAR_CLASS_NAME =
-  'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-1.5';
+  'tw:@container tw:box-border tw:flex tw:min-h-[42px] tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-1';
 
 /** A `'history'` bar: tinted with the primary colour, its controls wrapping below the title. */
 const HISTORY_BAR_CLASS_NAME =

@@ -185,21 +185,25 @@ export function selectTextPlace(place: TextPlace) {
 }
 
 /**
- * The text selected in one editable run, while there is a selection that is not just a caret. While
- * `isHeld`, it keeps the selection it had, so a menu that takes the focus can still act on it.
+ * The text selected in one editable run, while there is a selection that is not just a caret, or
+ * also the caret's place when `isCaretIncluded`. While `isHeld`, it keeps the selection it had, so
+ * a menu that takes the focus can still act on it.
  */
-export function useSelectedTextPlace(isHeld: boolean): TextPlace | undefined {
+export function useSelectedTextPlace(
+  isHeld: boolean,
+  isCaretIncluded = false,
+): TextPlace | undefined {
   const [place, setPlace] = useState<TextPlace>();
   useEffect(() => {
     if (isHeld) return undefined;
     const update = () => {
       const next = selectedTextPlace();
-      setPlace(next && next.start !== next.end ? next : undefined);
+      setPlace(next && (isCaretIncluded || next.start !== next.end) ? next : undefined);
     };
     update();
     document.addEventListener('selectionchange', update);
     return () => document.removeEventListener('selectionchange', update);
-  }, [isHeld]);
+  }, [isHeld, isCaretIncluded]);
   return place;
 }
 
