@@ -151,14 +151,15 @@ const STRINGS = {
   headTermGloss: 'Term · Gloss',
   sort: 'Sort: {sort}',
   sortListOrder: 'List order',
-  sortTermAscending: 'Term, A to Z',
-  sortTermDescending: 'Term, Z to A',
-  sortGlossAscending: 'Gloss, A to Z',
-  sortGlossDescending: 'Gloss, Z to A',
-  sortFoundAscending: 'Found, missing first',
-  sortFoundDescending: 'Found, complete first',
-  sortCountAscending: 'Count, fewest first',
-  sortCountDescending: 'Count, most first',
+  sortColumnOrder: '{column}, {order}',
+  sortColumns: 'Sort by',
+  sortOrder: 'Order',
+  sortAToZ: 'A to Z',
+  sortZToA: 'Z to A',
+  sortLeastFoundFirst: 'Least found first',
+  sortMostFoundFirst: 'Most found first',
+  sortFewestFirst: 'Fewest first',
+  sortMostFirst: 'Most first',
   sortBy: 'Sort by {column}',
   headRenderings: 'Renderings',
   headComparative: 'Renderings {name}',
@@ -227,20 +228,41 @@ type FindById = 'gloss' | 'term' | 'transliteration' | 'renderings';
 /** How the terms are ordered: by a column, either way, or (undefined) in the list's own order. */
 type TermSort = { key: 'term' | 'gloss' | 'found' | 'count'; isDescending: boolean } | undefined;
 
-const SORTS: readonly { sort: TermSort; label: string }[] = [
-  { sort: undefined, label: STRINGS.sortListOrder },
-  { sort: { key: 'term', isDescending: false }, label: STRINGS.sortTermAscending },
-  { sort: { key: 'term', isDescending: true }, label: STRINGS.sortTermDescending },
-  { sort: { key: 'gloss', isDescending: false }, label: STRINGS.sortGlossAscending },
-  { sort: { key: 'gloss', isDescending: true }, label: STRINGS.sortGlossDescending },
-  { sort: { key: 'found', isDescending: false }, label: STRINGS.sortFoundAscending },
-  { sort: { key: 'found', isDescending: true }, label: STRINGS.sortFoundDescending },
-  { sort: { key: 'count', isDescending: false }, label: STRINGS.sortCountAscending },
-  { sort: { key: 'count', isDescending: true }, label: STRINGS.sortCountDescending },
+/** The columns the narrow list's sort menu offers, each with its two orders named to fit it. */
+const SORT_COLUMNS: readonly {
+  key: NonNullable<TermSort>['key'];
+  label: string;
+  ascending: string;
+  descending: string;
+}[] = [
+  {
+    key: 'term',
+    label: STRINGS.headTerm,
+    ascending: STRINGS.sortAToZ,
+    descending: STRINGS.sortZToA,
+  },
+  {
+    key: 'gloss',
+    label: STRINGS.headGloss,
+    ascending: STRINGS.sortAToZ,
+    descending: STRINGS.sortZToA,
+  },
+  {
+    key: 'found',
+    label: STRINGS.headFound,
+    ascending: STRINGS.sortLeastFoundFirst,
+    descending: STRINGS.sortMostFoundFirst,
+  },
+  {
+    key: 'count',
+    label: STRINGS.headCount,
+    ascending: STRINGS.sortFewestFirst,
+    descending: STRINGS.sortMostFirst,
+  },
 ];
 
-const isSameSort = (a: TermSort, b: TermSort) =>
-  a?.key === b?.key && a?.isDescending === b?.isDescending;
+/** The value of the sort menu's first radio group with no column sorted: the list's own order. */
+const LIST_ORDER = 'listOrder';
 
 /**
  * A table heading that sorts by its column: a click sorts ascending, then descending, then back to
@@ -1222,7 +1244,14 @@ export function BiblicalTermsPanel() {
     </>
   );
 
-  const sortLabel = SORTS.find((option) => isSameSort(option.sort, sort))?.label ?? '';
+  const sortColumn = SORT_COLUMNS.find((column) => column.key === sort?.key);
+  const sortLabel =
+    sort && sortColumn
+      ? fill(STRINGS.sortColumnOrder, {
+          column: sortColumn.label,
+          order: sort.isDescending ? sortColumn.descending : sortColumn.ascending,
+        })
+      : STRINGS.sortListOrder;
 
   /** The selected term's occurrences, the scope toggle and actions with them. */
   const occurrencesScope = (
@@ -1421,7 +1450,7 @@ export function BiblicalTermsPanel() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className={`tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:size-6 tw:self-center ${sort ? 'tw:text-foreground' : ''}`}
+                    className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:size-6 tw:self-center tw:text-foreground"
                     aria-label={fill(STRINGS.sort, { sort: sortLabel })}
                     title={fill(STRINGS.sort, { sort: sortLabel })}
                   >
@@ -1429,15 +1458,51 @@ export function BiblicalTermsPanel() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent collisionPadding={8} align="end">
-                  {SORTS.map((option) => (
-                    <FilterChoice
-                      key={option.label}
-                      isChecked={isSameSort(option.sort, sort)}
-                      onSelect={() => setSort(option.sort)}
-                    >
-                      {option.label}
-                    </FilterChoice>
-                  ))}
+                  <DropdownMenuLabel>{STRINGS.sortColumns}</DropdownMenuLabel>
+                  {/* A column keeps the order already chosen; from the list's order it starts in
+                      ascending order, as a heading's first click does in the table. */}
+                  <DropdownMenuRadioGroup
+                    value={sort?.key ?? LIST_ORDER}
+                    onValueChange={(value) => {
+                      const column = SORT_COLUMNS.find((each) => each.key === value);
+                      setSort(
+                        column && { key: column.key, isDescending: sort?.isDescending ?? false },
+                      );
+                    }}
+                  >
+                    <DropdownMenuRadioItem value={LIST_ORDER}>
+                      {STRINGS.sortListOrder}
+                    </DropdownMenuRadioItem>
+                    {SORT_COLUMNS.map((column) => (
+                      <DropdownMenuRadioItem
+                        key={column.key}
+                        value={column.key}
+                        // The menu stays open, to show the column's orders below.
+                        onSelect={(event) => event.preventDefault()}
+                      >
+                        {column.label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                  {sort && sortColumn && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>{STRINGS.sortOrder}</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={sort.isDescending ? 'descending' : 'ascending'}
+                        onValueChange={(value) =>
+                          setSort({ key: sort.key, isDescending: value === 'descending' })
+                        }
+                      >
+                        <DropdownMenuRadioItem value="ascending">
+                          {sortColumn.ascending}
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="descending">
+                          {sortColumn.descending}
+                        </DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
               <span aria-hidden className="tw:col-start-2">
