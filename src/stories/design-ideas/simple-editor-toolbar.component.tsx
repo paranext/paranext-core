@@ -473,6 +473,7 @@ export function getEditorToolbarMenus({
   hiddenMenuColumns,
   extraMenuItems,
   extraMenuGroups,
+  disabledMenuCommands,
 }: {
   interfaceMode: 'simple' | 'power';
   /** Columns of the Project menu to leave out, such as Tools and resources. */
@@ -481,6 +482,8 @@ export function getEditorToolbarMenus({
   extraMenuItems?: readonly Localized<MenuItemContainingCommand | MenuItemContainingSubmenu>[];
   /** Groups a design story adds to the Project menu, such as the groups of its own flyouts. */
   extraMenuGroups?: GroupsInMultiColumnMenu;
+  /** Commands of Project menu entries shown disabled, as when they cannot apply where the caret is. */
+  disabledMenuCommands?: readonly string[];
 }): [projectMenu: Localized<MultiColumnMenu>, viewMenu: Localized<MultiColumnMenu>] {
   const [rest, view] = splitMenuColumn(
     getCurrentAppWebViewTopMenu(SCRIPTURE_EDITOR_WEBVIEW_TYPE, interfaceMode),
@@ -495,7 +498,11 @@ export function getEditorToolbarMenus({
     {
       ...menu,
       groups: { ...menu.groups, ...extraMenuGroups },
-      items: [...menu.items, ...(extraMenuItems ?? [])],
+      items: [...menu.items, ...(extraMenuItems ?? [])].map((item) =>
+        'command' in item && disabledMenuCommands?.includes(item.command)
+          ? { ...item, disabled: true }
+          : item,
+      ),
     },
     view,
   ];
@@ -514,6 +521,7 @@ export function SimpleEditorToolbar({
   hiddenMenuColumns,
   onMenuCommand,
   hasParagraphStyle = true,
+  disabledMenuCommands,
 }: {
   /** Power adds the book and chapter control and the scroll group, and uses Power's menu. */
   interfaceMode?: 'simple' | 'power';
@@ -545,6 +553,8 @@ export function SimpleEditorToolbar({
   hiddenMenuColumns?: readonly ReferencedItem[];
   /** Without it, as when a design story shows paragraph styles in the text, there is no trigger. */
   hasParagraphStyle?: boolean;
+  /** Commands of ☰ menu entries shown disabled, as when they cannot apply where the caret is. */
+  disabledMenuCommands?: readonly string[];
 } = {}) {
   // Starts protected, as a Simple-mode project does. The lock also disables the paragraph-style
   // trigger, as in the editor. Power has no lock, so its structure is always editable. In Simple,
@@ -586,8 +596,14 @@ export function SimpleEditorToolbar({
   // Its view options are the View menu's instead.
   const [projectMenu, viewMenu] = useMemo(
     () =>
-      getEditorToolbarMenus({ interfaceMode, hiddenMenuColumns, extraMenuItems, extraMenuGroups }),
-    [interfaceMode, extraMenuItems, extraMenuGroups, hiddenMenuColumns],
+      getEditorToolbarMenus({
+        interfaceMode,
+        hiddenMenuColumns,
+        extraMenuItems,
+        extraMenuGroups,
+        disabledMenuCommands,
+      }),
+    [interfaceMode, extraMenuItems, extraMenuGroups, hiddenMenuColumns, disabledMenuCommands],
   );
   const teamLayoutLabel = hasTeamLayout ? TEAM_LAYOUT_LABEL : NEW_TEAM_LAYOUT_LABEL;
 

@@ -99,10 +99,16 @@ import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store'
 import { getItemBookIds } from './combined/combined-project-books';
 import {
   bookInfo,
+  COMBINED_BOOK,
   COMBINED_PROJECT_SHORT_NAME,
   SCRIPTURE_BOUNDS,
 } from './combined/combined-text.data';
 import { canEditChapter } from './combined/combined-chapter-editing';
+import {
+  INSERT_COMMENT_COMMAND,
+  INSERT_FOOTNOTE_COMMAND,
+  useCanInsertFootnote,
+} from './combined/combined-footnotes';
 import { useInterfaceMode } from './combined/combined-interface-mode';
 import {
   setHistoryFavorites,
@@ -531,11 +537,24 @@ function ConnectedUnifiedDesignsApp({
   const isProjectEditorReadOnly =
     isSimple && !canEditChapter(role, location.book, location.chapter);
   const betKey = bets.map((bet) => bet.id).join('|');
+  const canInsertFootnote = useCanInsertFootnote();
   const projectEditorMenu = useMemo<ProjectEditorMenu>(() => {
     const actions = Object.values(editorActions).flat();
     const commandOf = (action: EditorAction) =>
       action.menuCommand ?? `${EDITOR_ACTION_COMMAND_PREFIX}${action.id}`;
+    // Insert footnote needs the caret in a chapter the user may edit. Insert comment comments on
+    // the caret's verse, or the current verse, in the books the comments cover; an observer cannot
+    // comment, and without the Comments bet nothing takes it.
+    const canInsertComment =
+      role !== 'observer' &&
+      location.book === COMBINED_BOOK &&
+      actions.some((action) => action.menuCommand === INSERT_COMMENT_COMMAND);
+    const disabledCommands = [
+      ...(canInsertFootnote ? [] : [INSERT_FOOTNOTE_COMMAND]),
+      ...(canInsertComment ? [] : [INSERT_COMMENT_COMMAND]),
+    ];
     return {
+      disabledCommands,
       items: [
         ...bets.flatMap((bet) => bet.projectMenuItems ?? []),
         ...actions
@@ -559,7 +578,7 @@ function ConnectedUnifiedDesignsApp({
     };
     // The key stands for the bets, which stories pass as a new array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editorActions, location, betKey, dispatchMainMenuCommand]);
+  }, [editorActions, location, betKey, dispatchMainMenuCommand, canInsertFootnote, role]);
   const mainMenuItems = useMemo(
     () => bets.flatMap((bet) => mainMenuItemsByBet[bet.id] ?? bet.mainMenuItems ?? []),
     // The key stands for the array, which stories pass as a new literal on every render.

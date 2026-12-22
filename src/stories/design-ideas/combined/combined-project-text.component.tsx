@@ -24,6 +24,7 @@ import {
   Fragment,
   type MouseEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,6 +40,7 @@ import {
 import { NO_MARKERS_TOOLTIP_KEY } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-control/character-marker-control.const';
 import { PARAGRAPH_MARKERS, useStructureLock } from '../simple-editor-toolbar.component';
 import { useInterfaceMode } from './combined-interface-mode';
+import { FootnoteEditorPopover, useFootnotes } from './combined-footnotes';
 import {
   bookInfo,
   COMBINED_BOOK,
@@ -330,6 +332,15 @@ function CharacterStyleControl({
  */
 type CurrentPlace = { top: number; left: number; width: number; height: number; verseTop: number };
 
+/**
+ * How many screen pixels one of `element`'s CSS pixels takes: less than 1 while the window is
+ * scaled down to fit a small canvas. Measured distances are divided by it to place things in the
+ * element's own pixels.
+ */
+function screenScaleOf(element: HTMLElement): number {
+  return element.offsetWidth ? element.getBoundingClientRect().width / element.offsetWidth : 1;
+}
+
 /** How far the current paragraph's ring stands off its text, in pixels. */
 const RING_PADDING = { block: 4, inline: 8 };
 
@@ -402,8 +413,7 @@ function renderVerse(
     ]),
   ].sort((x, y) => x - y);
   const parts: ReactNode[] = [];
-  breaks.slice(0, -1).forEach((at, index) => {
-    const end = breaks[index + 1];
+  const pushDecorationsAt = (at: number) =>
     decorated
       .filter(({ range }) => range.start === at)
       .forEach(({ decoration }) =>
@@ -426,6 +436,9 @@ function renderVerse(
           </button>,
         ),
       );
+  breaks.slice(0, -1).forEach((at, index) => {
+    const end = breaks[index + 1];
+    pushDecorationsAt(at);
     let run: ReactNode = text.slice(at, end);
     if (decorated.some(({ decoration, range }) => decoration.isUnderlined && covers(range, at)))
       run = (
@@ -466,6 +479,8 @@ function renderVerse(
     }
     parts.push(<Fragment key={at}>{run}</Fragment>);
   });
+  // A decoration at the verse's end, such as a footnote's caller after its last word.
+  pushDecorationsAt(text.length);
   return parts;
 }
 
@@ -585,6 +600,15 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     ? undefined
     : otherDraftedChapter(location.book, location.chapter);
   const otherDraftVerses = useOtherDraftVerses(location.book, location.chapter, otherDraft?.verses);
+  // Footnotes go in any chapter the user may edit, so their callers show in each drafted chapter.
+  const footnoteVerses = otherDraftVerses ?? verses;
+  const footnoteVerseText = useCallback(
+    (verse: number) => footnoteVerses[verse - 1] ?? '',
+    [footnoteVerses],
+  );
+  const footnoteCallers = useFootnotes(location.book, location.chapter, footnoteVerseText);
+  const footnoteCallersIn = (verse: number) =>
+    footnoteCallers.filter((caller) => caller.verse === verse);
   // The chapters assigned to the current user take an insertion point; the others are read-only.
   const isEditable = canEditChapter(role, location.book, location.chapter);
   const commitVerse = (verse: number, text: string) => {
@@ -638,12 +662,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     const box = headingRow?.getBoundingClientRect() ?? start?.getBoundingClientRect();
     const bottom = headingRow ? box?.bottom : lastLine?.bottom;
     if (!box || bottom === undefined) return;
+    const scale = screenScaleOf(column);
     const next: CurrentPlace = {
-      top: box.top - columnBox.top,
-      left: box.left - columnBox.left,
-      width: box.width,
-      height: bottom - box.top,
-      verseTop: verseLine.top - columnBox.top,
+      top: (box.top - columnBox.top) / scale,
+      left: (box.left - columnBox.left) / scale,
+      width: box.width / scale,
+      height: (bottom - box.top) / scale,
+      verseTop: (verseLine.top - columnBox.top) / scale,
     };
     setCurrentPlace((previous) =>
       previous &&
@@ -675,6 +700,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   useLayoutEffect(() => {
     if (!column) return;
     const next: Record<number, number> = {};
+    const scale = screenScaleOf(column);
     paragraphs.forEach((paragraph) => {
       if (!('startVerse' in paragraph)) return;
       const start = column.querySelector(`[data-paragraph-start="${paragraph.startVerse}"]`);
@@ -683,7 +709,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         ?.getClientRects();
       const lastLine = lastLines?.[lastLines.length - 1];
       if (start && lastLine)
-        next[paragraph.startVerse] = lastLine.bottom - start.getBoundingClientRect().top;
+        next[paragraph.startVerse] = (lastLine.bottom - start.getBoundingClientRect().top) / scale;
     });
     setParagraphHeights((previous) => {
       const keys = Object.keys(next);
@@ -760,7 +786,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
             editKey={`verse:${verse}`}
             onCommit={(typed) => commitVerse(verse, typed)}
           >
-            {text}
+            {renderVerse(text, [], footnoteCallersIn(verse))}
           </EditableText>{' '}
         </span>
       );
@@ -808,10 +834,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     ];
     // A selected match with no words to mark outlines its whole verse instead.
     const isVerseEmphasised = selectedMatch?.verse === verse && !selectedMatch.text;
-    // Decorations belong to Genesis 1.
-    const decorations = otherDraft
-      ? []
-      : decorationsInChapter.filter((decoration) => decoration.verse === verse);
+    // The bets' decorations belong to Genesis 1; footnotes show in any drafted chapter.
+    const decorations = [
+      ...(otherDraft
+        ? []
+        : decorationsInChapter.filter((decoration) => decoration.verse === verse)),
+      ...footnoteCallersIn(verse),
+    ];
     return (
       <Fragment key={verse}>
         {/* A verse is plain text in the editor; clicking it is clicking into the text. */}
@@ -1571,6 +1600,7 @@ function ProjectTextOrTakeover() {
             </div>
           )}
           <ReadOnlyBanner />
+          <FootnoteEditorPopover />
           {/* The text, and beside it whatever list the highlight's owner shows of its matches; the
               row contains the list when the list expands over the text. */}
           <div className="tw:relative tw:flex tw:min-h-0 tw:flex-1">

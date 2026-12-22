@@ -1167,6 +1167,8 @@ export type ProjectEditorMenu = {
   onSelect: (command: string) => void;
   /** Columns of the editor's Project menu to leave out. */
   hiddenColumns?: readonly ReferencedItem[];
+  /** Commands of the menu's entries to show disabled, as when they cannot apply at the caret. */
+  disabledCommands?: readonly string[];
 };
 
 const ProjectEditorMenuContext = createContext<ProjectEditorMenu | undefined>(undefined);
@@ -1227,6 +1229,7 @@ function CurrentProjectEditorPanel() {
             extraMenuGroups={projectEditorMenu?.groups}
             onMenuCommand={projectEditorMenu?.onSelect}
             hiddenMenuColumns={projectEditorMenu?.hiddenColumns}
+            disabledMenuCommands={projectEditorMenu?.disabledCommands}
             hasParagraphStyle={hasParagraphStyle}
             isReadOnly={isReadOnly}
           />
