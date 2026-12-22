@@ -24,6 +24,7 @@ const WIN_BUTTON_WIDTH = 45;
 const WIN_BUTTON_GAP = 1;
 const WIN_BUTTON_HEIGHT = 47;
 const WIN_RESERVE = WIN_BUTTON_WIDTH * 3 + WIN_BUTTON_GAP * 2 + 4;
+/** As `getToolbarOSReservedSpaceClassName('darwin')` reserves: the lights' 61 px plus a 24 px gap. */
 const MAC_RESERVE = 85;
 const MAC_FIRST_X = 7;
 const MAC_FRAME_Y = 6;
@@ -37,7 +38,8 @@ const WRAPPER = '[data-window-controls-os]';
 const RESERVE_CSS: Record<WindowControlsOs, string> = {
   // The real wrapper also draws the bar's border round the reserved strip, as an inset box-shadow.
   windows: `${WRAPPER}[data-window-controls-os='windows'] { padding-right: ${WIN_RESERVE}px; box-shadow: inset 0 0 0 1px var(--border); }`,
-  macos: `${WRAPPER}[data-window-controls-os='macos'] > :first-child { padding-inline-start: ${MAC_RESERVE}px; }`,
+  // The toolbar's root, the wrapper's first div: the wrapper also holds style elements.
+  macos: `${WRAPPER}[data-window-controls-os='macos'] > div:first-of-type { padding-inline-start: ${MAC_RESERVE}px; }`,
 };
 
 const WINDOWS_HOVER_CSS = `
