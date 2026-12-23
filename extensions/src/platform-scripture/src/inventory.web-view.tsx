@@ -7,7 +7,7 @@ import {
   useProjectSetting,
 } from '@papi/frontend/react';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
-import { INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
+import { Alert, AlertDescription, INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import type { InventoryInputRange, ItemizedInventoryItem } from 'platform-scripture';
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
@@ -28,6 +28,7 @@ import {
   REPEATED_WORDS_INVENTORY_STRING_KEYS,
 } from './checks/inventories/repeated-words-inventory.component';
 import { useInventory } from './hooks/use-inventory';
+import { useInventoryItemStatuses } from './hooks/use-inventory-item-statuses';
 import { INVENTORY_TITLE_KEYS } from './inventory.model';
 import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
@@ -36,6 +37,11 @@ import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-m
 
 /** Shown in place of "No results." while an automatic sync keeps the inventory from loading */
 const WAITING_FOR_SYNC_KEY = '%webView_inventory_waitingForSync%';
+
+/** Shown above the inventory when its item statuses couldn't be read */
+const STATUSES_NOT_READ_KEY = '%webView_inventory_statusesNotRead%';
+/** Shown above the inventory when an automatic sync keeps its item statuses from loading */
+const STATUSES_WAITING_FOR_SYNC_KEY = '%webView_inventory_statusesWaitingForSync%';
 
 const VALID_ITEMS_DEFAULT = '';
 const INVALID_ITEMS_DEFAULT = '';
@@ -54,8 +60,10 @@ type InventoryItemOccurrence = {
 
 /**
  * Configuration mapping web view types to their corresponding components and check IDs. An
- * inventory whose items have statuses names the project settings that hold them in
- * `statusSettings`: `valid` for the approved items, `invalid` for the unapproved ones.
+ * inventory whose statuses are kept in project settings names them in `statusSettings`: `valid` for
+ * the approved items, `invalid` for the unapproved ones. An inventory with
+ * `statusesInInventoryDataProvider` reads and saves its statuses through the inventory data
+ * provider instead, under the Paratext 9 names its check reads.
  */
 const INVENTORY_TYPE_CONFIG = {
   'platformScripture.characterInventory': {
@@ -81,10 +89,7 @@ const INVENTORY_TYPE_CONFIG = {
   },
   'platformScripture.punctuationInventory': {
     checkId: 'Punctuation' satisfies CheckType,
-    statusSettings: {
-      valid: 'platformScripture.validPunctuation',
-      invalid: 'platformScripture.invalidPunctuation',
-    },
+    statusesInInventoryDataProvider: true,
     typeStringKeys: PUNCTUATION_INVENTORY_STRING_KEYS,
   },
 } as const;
@@ -212,25 +217,36 @@ global.webViewComponent = function InventoryWebView({
   const [verseRef, setVerseRef] = useWebViewScrollGroupScrRef();
   const [scope, setScope] = useState<Scope>('chapter');
 
-  const { checkId, statusSettings, typeStringKeys, titleKey } = useMemo(() => {
-    // Validate and get inventory configuration
-    if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
-      throw new Error(`"${webViewType}" is not a valid inventory type`);
-    }
-    const config = INVENTORY_TYPE_CONFIG[webViewType];
-    return {
-      ...config,
-      statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
-      titleKey: INVENTORY_TITLE_KEYS[webViewType],
-    };
-  }, [webViewType]);
+  const { checkId, statusSettings, statusesInInventoryDataProvider, typeStringKeys, titleKey } =
+    useMemo(() => {
+      // Validate and get inventory configuration
+      if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
+        throw new Error(`"${webViewType}" is not a valid inventory type`);
+      }
+      const config = INVENTORY_TYPE_CONFIG[webViewType];
+      return {
+        ...config,
+        statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
+        statusesInInventoryDataProvider:
+          'statusesInInventoryDataProvider' in config && config.statusesInInventoryDataProvider,
+        titleKey: INVENTORY_TITLE_KEYS[webViewType],
+      };
+    }, [webViewType]);
 
   useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out
   // of the per-type components so they no longer import `@papi`).
   const [localizedStrings] = useLocalizedStrings(
-    useMemo(() => [...INVENTORY_STRING_KEYS, WAITING_FOR_SYNC_KEY], []),
+    useMemo(
+      () => [
+        ...INVENTORY_STRING_KEYS,
+        WAITING_FOR_SYNC_KEY,
+        STATUSES_NOT_READ_KEY,
+        STATUSES_WAITING_FOR_SYNC_KEY,
+      ],
+      [],
+    ),
   );
   const [typeStrings] = useLocalizedStrings(useMemo(() => [...typeStringKeys], [typeStringKeys]));
 
@@ -302,8 +318,9 @@ global.webViewComponent = function InventoryWebView({
     setInventoryItemsWithOccurrences({});
   }, [inventoryItems]);
 
-  // Use project settings for approved/unapproved items. An inventory without statuses (Markers)
-  // still calls the hooks, so they run in the same order, but against no project: nothing is read.
+  // Use project settings for approved/unapproved items. An inventory whose statuses aren't kept there
+  // (Markers, which has none, and Punctuation) still calls the hooks, so they run in the same order,
+  // but against no project: nothing is read.
   const [validItemsPossiblyError, setValidItems] = useProjectSetting(
     statusSettings ? projectId : undefined,
     statusSettings?.valid ?? 'platformScripture.validCharacters',
@@ -332,8 +349,13 @@ global.webViewComponent = function InventoryWebView({
     return invalidItemsPossiblyError;
   }, [invalidItemsPossiblyError]);
 
-  const approvedItems = useMemo(() => validItems.split(' '), [validItems]);
-  const unapprovedItems = useMemo(() => invalidItems.split(' '), [invalidItems]);
+  const approvedItemsInSettings = useMemo(() => validItems.split(' '), [validItems]);
+  const unapprovedItemsInSettings = useMemo(() => invalidItems.split(' '), [invalidItems]);
+
+  const statusesInDataProvider = useInventoryItemStatuses(
+    statusesInInventoryDataProvider ? (projectId ?? undefined) : undefined,
+    checkId,
+  );
 
   /**
    * Handles item selection by loading detailed occurrences for the selected item. Uses caching to
@@ -364,7 +386,7 @@ global.webViewComponent = function InventoryWebView({
   );
 
   /** Handles changes to approved items by updating the project setting. */
-  const handleApprovedItemsChange = useCallback(
+  const handleApprovedItemsChangeInSettings = useCallback(
     async (items: string[]) => {
       try {
         await setValidItems?.(items.join(' '));
@@ -382,7 +404,7 @@ global.webViewComponent = function InventoryWebView({
   );
 
   /** Handles changes to unapproved items by updating the project setting. */
-  const handleUnapprovedItemsChange = useCallback(
+  const handleUnapprovedItemsChangeInSettings = useCallback(
     async (items: string[]) => {
       try {
         await setInvalidItems?.(items.join(' '));
@@ -398,6 +420,16 @@ global.webViewComponent = function InventoryWebView({
     },
     [setInvalidItems],
   );
+
+  const { approvedItems, unapprovedItems, onApprovedItemsChange, onUnapprovedItemsChange } =
+    statusesInInventoryDataProvider
+      ? statusesInDataProvider
+      : {
+          approvedItems: approvedItemsInSettings,
+          unapprovedItems: unapprovedItemsInSettings,
+          onApprovedItemsChange: handleApprovedItemsChangeInSettings,
+          onUnapprovedItemsChange: handleUnapprovedItemsChangeInSettings,
+        };
 
   /** Transform inventory items to include loaded occurrence data for the UI components. */
   const enhancedInventoryItems = useMemo(
@@ -433,51 +465,76 @@ global.webViewComponent = function InventoryWebView({
     localizedStrings: inventoryLocalizedStrings,
     scope,
     onScopeChange: setScope,
-    areInventoryItemsLoading,
+    // The status buttons wait for the statuses, so they can't save a change made against none
+    areInventoryItemsLoading:
+      areInventoryItemsLoading ||
+      (statusesInInventoryDataProvider && statusesInDataProvider.areStatusesLoading),
     onItemSelected: handleItemSelected,
   };
 
   // Props for the inventories whose items have statuses: every type but the marker inventory
   const statusProps = {
     approvedItems,
-    onApprovedItemsChange: handleApprovedItemsChange,
+    onApprovedItemsChange,
     unapprovedItems,
-    onUnapprovedItemsChange: handleUnapprovedItemsChange,
+    onUnapprovedItemsChange,
   };
 
-  switch (webViewType) {
-    case 'platformScripture.repeatedWordsInventory':
-      return (
-        <RepeatedWordsInventory
-          {...sharedProps}
-          {...statusProps}
-          repeatedWordsInventoryStrings={typeStrings}
-        />
-      );
-    case 'platformScripture.markersInventory':
-      return (
-        <MarkerInventory
-          {...sharedProps}
-          markerInventoryStrings={typeStrings}
-          markerNames={markerNames}
-        />
-      );
-    case 'platformScripture.punctuationInventory':
-      return (
-        <PunctuationInventory
-          {...sharedProps}
-          {...statusProps}
-          punctuationInventoryStrings={typeStrings}
-        />
-      );
-    case 'platformScripture.characterInventory':
-    default:
-      return (
-        <CharacterInventory
-          {...sharedProps}
-          {...statusProps}
-          characterInventoryStrings={typeStrings}
-        />
-      );
+  const inventory = (() => {
+    switch (webViewType) {
+      case 'platformScripture.repeatedWordsInventory':
+        return (
+          <RepeatedWordsInventory
+            {...sharedProps}
+            {...statusProps}
+            repeatedWordsInventoryStrings={typeStrings}
+          />
+        );
+      case 'platformScripture.markersInventory':
+        return (
+          <MarkerInventory
+            {...sharedProps}
+            markerInventoryStrings={typeStrings}
+            markerNames={markerNames}
+          />
+        );
+      case 'platformScripture.punctuationInventory':
+        return (
+          <PunctuationInventory
+            {...sharedProps}
+            {...statusProps}
+            punctuationInventoryStrings={typeStrings}
+          />
+        );
+      case 'platformScripture.characterInventory':
+      default:
+        return (
+          <CharacterInventory
+            {...sharedProps}
+            {...statusProps}
+            characterInventoryStrings={typeStrings}
+          />
+        );
+    }
+  })();
+
+  // Without its statuses every item would look undecided, so say why they're missing
+  const { statusesReadError } = statusesInDataProvider;
+  let statusesMessage: string | undefined;
+  // A project that can't be opened has its reason in the table already
+  if (statusesInInventoryDataProvider && statusesReadError && !openBlockedMessage) {
+    // While the sync also holds back the items, the table already says they wait for it
+    if (!isSyncEditBlockedError(statusesReadError))
+      statusesMessage = localizedStrings[STATUSES_NOT_READ_KEY];
+    else if (!isWaitingForSync) statusesMessage = localizedStrings[STATUSES_WAITING_FOR_SYNC_KEY];
   }
+  if (!statusesMessage) return inventory;
+  return (
+    <div className="tw:flex tw:h-full tw:flex-col">
+      <Alert className="tw:m-2 tw:w-auto tw:bg-background">
+        <AlertDescription>{statusesMessage}</AlertDescription>
+      </Alert>
+      <div className="tw:min-h-0 tw:flex-1">{inventory}</div>
+    </div>
+  );
 };

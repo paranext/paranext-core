@@ -96,11 +96,6 @@ const repeatableWordsValidator: ProjectSettingValidator<
   'platformScripture.repeatableWords' | 'platformScripture.nonRepeatableWords'
 > = async (newValue) => typeof newValue === 'string';
 
-// A punctuation mark can be any string value
-const punctuationValidator: ProjectSettingValidator<
-  'platformScripture.validPunctuation' | 'platformScripture.invalidPunctuation'
-> = async (newValue) => typeof newValue === 'string';
-
 // A tab identifier can be any string value (empty string means unset)
 const sharedLayoutDefaultTabValidator: ProjectSettingValidator<
   'platformScripture.sharedLayoutDefaultTab'
@@ -779,14 +774,6 @@ export async function activate(context: ExecutionActivationContext) {
     markersInventoryWebViewType,
     markersInventoryWebViewProvider,
   );
-  const validPunctuationPromise = papi.projectSettings.registerValidator(
-    'platformScripture.validPunctuation',
-    punctuationValidator,
-  );
-  const invalidPunctuationPromise = papi.projectSettings.registerValidator(
-    'platformScripture.invalidPunctuation',
-    punctuationValidator,
-  );
   const modelTextsPromise = papi.projectSettings.registerValidator(
     'platformScripture.modelTexts',
     resourceReferenceListValidator,
@@ -1111,8 +1098,6 @@ export async function activate(context: ExecutionActivationContext) {
     await repeatableWordsInventoryWebViewProviderPromise,
     await openMarkersInventoryPromise,
     await markersInventoryWebViewProviderPromise,
-    await validPunctuationPromise,
-    await invalidPunctuationPromise,
     await modelTextsPromise,
     await referencedProjectsAndResourcesPromise,
     await sharedLayoutDefaultTabPromise,

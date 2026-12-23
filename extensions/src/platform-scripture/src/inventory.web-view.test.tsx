@@ -68,7 +68,15 @@ vi.mock('@papi/frontend/react', () => ({
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
   useProjectSetting: mockUseProjectSetting,
   useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
-  useData: () => ({ LocalizedStrings: () => [{}, vi.fn(), false] }),
+  useData: () => ({
+    LocalizedStrings: () => [{}, vi.fn(), false],
+    InventoryItemStatus: (_selector: unknown, defaultValue: unknown) => [
+      defaultValue,
+      vi.fn(),
+      false,
+    ],
+  }),
+  useDataProvider: () => undefined,
 }));
 
 vi.mock('./hooks/use-inventory', () => ({
@@ -257,7 +265,11 @@ describe('inventory web view tab title', () => {
   });
 });
 
-/** Each inventory with statuses, and the settings that hold its valid and invalid items */
+/**
+ * Each inventory whose statuses are kept in project settings, and the settings that hold its valid
+ * and invalid items. Punctuation keeps its statuses in the inventory data provider instead (see
+ * `inventory.web-view.item-statuses.test.tsx`).
+ */
 const STATUS_SETTINGS = [
   [
     'platformScripture.characterInventory',
@@ -268,11 +280,6 @@ const STATUS_SETTINGS = [
     'platformScripture.repeatedWordsInventory',
     'platformScripture.repeatableWords',
     'platformScripture.nonRepeatableWords',
-  ],
-  [
-    'platformScripture.punctuationInventory',
-    'platformScripture.validPunctuation',
-    'platformScripture.invalidPunctuation',
   ],
 ];
 
