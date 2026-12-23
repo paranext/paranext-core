@@ -183,7 +183,7 @@ public static class Program
             // orphaning the siblings: Task.WhenAll evaluates its arguments left-to-right, so a bare
             // Task.Run(() => Task.WhenAll(a(), b(), ...)) that threw synchronously partway through
             // would leave the already-started tasks unobserved and never start the later ones. Each
-            // Task.Run returns an already-scheduled task, so all five always start and every fault
+            // Task.Run returns an already-scheduled task, so all of them always start and every fault
             // (sync or async) flows into the WhenAll. Log faults to stderr so they surface at error
             // level in the main process log - a fault here means these features are missing for the
             // whole session.
@@ -194,7 +194,8 @@ public static class Program
                     Task.Run(() => checklistNetworkObject.InitializeAsync()),
                     Task.Run(() => manageBooksService.RegisterNetworkObjectAsync()),
                     Task.Run(() => enhancedResourceFactory.InitializeAsync()),
-                    Task.Run(() => internetSettingsDataProvider.RegisterDataProviderAsync())
+                    Task.Run(() => internetSettingsDataProvider.RegisterDataProviderAsync()),
+                    Task.Run(() => ProjectLanguageChanges.RegisterEventAsync(papi))
                 ),
                 "Background service registration"
             );

@@ -2101,16 +2101,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             };
         }
 
-        // The letters are read from the language's character lines, split as Paratext's
-        // LanguageCharacters splits them, not from the CharacterCategorizer, which keeps no pairs
-        // of multigraphs
+        // The letters are read from the language's character lines
         if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
-            return scrText
-                .Language.CharacterLines.SelectMany(line =>
-                    line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                )
-                .Select(entry => entry.Split(ScrLanguage.defaultSeparator))
-                .ToList();
+            return LetterPairs.Read(scrText.Language);
 
         if (
             paratextSettingName == ProjectSettingsNames.PT_MODEL_TEXTS
@@ -2190,7 +2183,6 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
             || settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE
             || settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID
-            || settingName == ProjectSettingsNames.PB_LETTER_PAIRS
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");
 
@@ -2200,7 +2192,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             ProjectSettingsNames.GetParatextSettingNameFromPlatformBibleSettingName(settingName)
             ?? settingName;
 
-        // Only project administrators may change the project's language, or the
+        // Only project administrators may change the project's language, its alphabet (as in
+        // Paratext 9's Language settings), or the
         // referenced-projects-and-resources list: it carries the admin-only isInTextCollection
         // flag (the shared text-collection default for the Scripture Text Grid; the UI-facing query
         // is canUserWriteProjectTextConnectionSettings()). Model texts do NOT participate in
@@ -2210,6 +2203,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             (
                 paratextSettingName == ProjectSettingsNames.PT_REFERENCED_PROJECTS_AND_RESOURCES
                 || paratextSettingName == ProjectSettingsNames.PT_LANGUAGE
+                || settingName == ProjectSettingsNames.PB_LETTER_PAIRS
             ) && !IsUserProjectAdministrator()
         )
             throw new UnauthorizedAccessException(
@@ -2306,6 +2300,24 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 }
             );
         }
+        else if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
+        {
+            List<string[]> entries = LetterPairs.Parse(value);
+            RunWithinLock(
+                WriteScope.EntireProject(scrText),
+                _ =>
+                {
+                    try
+                    {
+                        LetterPairs.Save(scrText, entries);
+                    }
+                    catch (Exception ex)
+                    {
+                        errorMessage = ex.Message;
+                    }
+                }
+            );
+        }
         else
         {
             RunWithinLock(
@@ -2382,6 +2394,10 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
         SendDataUpdateEvent(ProjectDataType.SETTING, "project setting data update event");
         PublishContextKeys();
+
+        // The alphabet is kept in the language file, which no Settings.xml notice covers
+        if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
+            ProjectLanguageChanges.Announce(PapiClient, ProjectDetails.Metadata.Id);
 
         // If the write changed a setting that backs the project-picker / Home metadata (name,
         // fullName, language, languageTag, isEditable), tell those list consumers the metadata is

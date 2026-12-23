@@ -2411,6 +2411,16 @@ declare module 'platform-scripture' {
   };
 
   /**
+   * Payload for the `platformScripture.onDidChangeProjectLanguage` network event.
+   *
+   * @experimental
+   */
+  export type ProjectLanguageChanged = {
+    /** ID of the project whose language settings were saved */
+    projectId: string;
+  };
+
+  /**
    * Payload for the `platformScripture.focusFindSearch` network event, which asks one already-open
    * Find web view to put the caret in its search box.
    *
@@ -3343,6 +3353,7 @@ declare module 'papi-shared-types' {
     CheckCreatorFunction,
     CheckResultsInvalidated,
     FindFocusSearchEvent,
+    ProjectLanguageChanged,
     ResourceReferenceList,
     IRecentlyOpenedProjectsService,
     IFindHistoryDataProvider,
@@ -3744,7 +3755,25 @@ declare module 'papi-shared-types' {
      * An entry with more than two parts is kept as written; Paratext pairs no case in it. So check
      * an entry's length and parts before reading it as `[lower, upper]`. Empty when the language
      * has no character lines, or defines its sort order with ICU rules, since Paratext finds no
-     * letters there. This is a computed, read-only setting — it is not stored in Settings.xml.
+     * letters there. It is computed from the language file, not stored in Settings.xml.
+     *
+     * Setting it saves the alphabet: the same shape, in order, written into the character lines of
+     * the project's language file through ParatextData, which keeps the rest of the file. Entries
+     * that shared a line before still share it (letters on one line sort as one), and any other
+     * entry gets a line of its own.
+     *
+     * - Every letter that was in the alphabet and isn't now, capitals included, is taken out of the
+     *   Characters inventory's approved lists (`ValidCharacters`, and `ValidCharacters_NonText`
+     *   where the project keeps it), so it is undecided again. Paratext writes the alphabet's
+     *   letters into those lists the first time the inventory is used, so otherwise it would stay
+     *   approved. The denied list is never changed, and adding a letter changes no list.
+     * - Only a project administrator may save it, as in Paratext 9's Language settings.
+     * - A save sends the setting update and one `platformScripture.onDidChangeProjectLanguage` event,
+     *   and the project's check results are invalidated.
+     * - It is refused, and nothing is written, while a Send/Receive of the project runs, for a
+     *   resource, for a language whose sort order is ICU rules, for letters ParatextData would read
+     *   as ICU rules (such as an empty alphabet), and for a letter that is empty or holds a space,
+     *   a line break or `/`.
      *
      * @experimental
      */
@@ -3923,5 +3952,15 @@ declare module 'papi-shared-types' {
      * @experimental
      */
     'platformScripture.focusFindSearch': FindFocusSearchEvent;
+    /**
+     * Emitted once each time this backend saves a project's language settings, such as its alphabet
+     * through `platformScripture.letterPairs`. The language settings change the project's letters
+     * and so what the checks do; the project's checks reload their settings before their next run,
+     * and `checkResultsInvalidated` follows. Not emitted for a language file changed by a
+     * Send/Receive or another program.
+     *
+     * @experimental
+     */
+    'platformScripture.onDidChangeProjectLanguage': ProjectLanguageChanged;
   }
 }

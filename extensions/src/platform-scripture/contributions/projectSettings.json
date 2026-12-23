@@ -93,7 +93,6 @@
         "description": "%project_settings_platformScripture_letterPairs_description%",
         "default": [],
         "isHidden": true,
-        "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
       "platformScripture.modelTexts": {
