@@ -12,6 +12,7 @@ import WebViewResolveWebpackPlugin from './web-view-resolve-webpack-plugin';
 // being written, which drops this bundle's packages from the notices document with the build
 // still exiting 0.
 import { EmitShippedModulesPlugin } from '../../.erb/configs/emit-shipped-modules-plugin';
+import webpackPaths from '../../.erb/configs/webpack.paths';
 import {
   outputFolder,
   getExtensions,
@@ -86,6 +87,8 @@ const configMain: () => Promise<webpack.Configuration> = async () => {
     // `extension-web-view` has written its entries - and sharing a directory with it makes this
     // bundle read as warm on a build that is cold. See `extensionCacheDirectory`.
     cache: { cacheDirectory: extensionCacheDirectory('main') },
+    // Patched packages are checked by content, not version: see `patchedPackagePaths`
+    snapshot: { unmanagedPaths: webpackPaths.patchedPackagePaths },
   });
 };
 

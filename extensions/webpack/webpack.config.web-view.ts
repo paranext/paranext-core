@@ -20,6 +20,7 @@ import { getWebViewEntries } from './webpack.util';
 // #endregion
 
 import { EmitShippedModulesPlugin } from '../../.erb/configs/emit-shipped-modules-plugin';
+import webpackPaths from '../../.erb/configs/webpack.paths';
 // `extensionCacheDirectory` is paranext-core only, so it cannot be added to the shared region's
 // own `./webpack.util` import above without putting a core-only name inside that region. A
 // namespace import is what lets a second statement name the same module here:
@@ -93,6 +94,9 @@ const configWebView: webpack.Configuration = merge(configBase, {
   // Its own cache directory, not the one `webpack.config.base.ts` names for every extension bundle
   // - see `extensionCacheDirectory` for why the manifest above cannot be trusted without that.
   cache: { cacheDirectory: webpackUtil.extensionCacheDirectory('web-view') },
+  // Patched packages are checked by content, not version: see `patchedPackagePaths`. This is what
+  // keeps `@radix-ui/react-focus-scope`, which web views bundle, current when its patch changes.
+  snapshot: { unmanagedPaths: webpackPaths.patchedPackagePaths },
 });
 
 export default configWebView;
