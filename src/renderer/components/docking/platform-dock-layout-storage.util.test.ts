@@ -608,12 +608,12 @@ describe('where a float opens', () => {
           type: 'float',
           position: 'center',
           floatSize: { width: 8000, height: 8000 },
-          maxLayoutFraction: 0.95,
+          maxLayoutFraction: { width: 0.95, height: 1 },
         };
         addTabToDock({ id: 'large', tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
         expect(floatedAt()).toMatchObject({
           width: Math.floor(size.width * 0.95),
-          height: Math.floor(size.height * 0.95),
+          height: size.height,
         });
         expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
       },

@@ -205,25 +205,18 @@ export function getFloatPosition(
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   const requestedSize = layout.floatSize!;
   const { maxLayoutFraction } = layout;
-  // An extension sends this, so a value that is no share of the layout counts as none
-  const requestedFraction =
-    maxLayoutFraction && maxLayoutFraction > 0 && maxLayoutFraction <= 1
-      ? maxLayoutFraction
-      : undefined;
-  const getMaxLength = (layoutLength: number, defaultFraction: number) => {
-    if (!requestedFraction) return Math.floor(layoutLength * defaultFraction);
+  const getMaxLength = (axis: 'width' | 'height', defaultFraction: number) => {
+    const layoutLength = layoutSize[axis];
+    const fraction = maxLayoutFraction?.[axis];
+    // An extension sends this, so a value that is no share of the layout counts as none
+    if (!fraction || !(fraction > 0 && fraction <= 1))
+      return Math.floor(layoutLength * defaultFraction);
     // A cascade starts one offset in, so a float as large as the layout would hang over its edge
     const inset = layout.position === 'center' ? 0 : DOCK_FLOAT_OFFSET;
-    return Math.min(Math.floor(layoutLength * requestedFraction), layoutLength - inset);
+    return Math.min(Math.floor(layoutLength * fraction), layoutLength - inset);
   };
-  const width = Math.min(
-    requestedSize.width,
-    getMaxLength(layoutSize.width, MAX_FLOAT_WIDTH_FRACTION),
-  );
-  const height = Math.min(
-    requestedSize.height,
-    getMaxLength(layoutSize.height, MAX_FLOAT_HEIGHT_FRACTION),
-  );
+  const width = Math.min(requestedSize.width, getMaxLength('width', MAX_FLOAT_WIDTH_FRACTION));
+  const height = Math.min(requestedSize.height, getMaxLength('height', MAX_FLOAT_HEIGHT_FRACTION));
 
   let { left, top } = previousPosition;
 

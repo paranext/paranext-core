@@ -373,13 +373,27 @@ describe('Dock Layout Component', () => {
         type: 'float',
         position: 'center',
         floatSize: { width: 8000, height: 8000 },
-        maxLayoutFraction: 0.95,
+        maxLayoutFraction: { width: 0.95, height: 1 },
       };
       const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
 
       const next = getFloatPosition(layout, floatPosition, { width: 800, height: 600 });
 
-      expect(next).toEqual({ left: 20, top: 15, width: 760, height: 570 });
+      expect(next).toEqual({ left: 20, top: 0, width: 760, height: 600 });
+    });
+
+    it('should keep the default fraction on the axis that asks for none', () => {
+      const layout: FloatLayout = {
+        type: 'float',
+        position: 'center',
+        floatSize: { width: 8000, height: 8000 },
+        maxLayoutFraction: { height: 1 },
+      };
+      const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
+
+      const next = getFloatPosition(layout, floatPosition, { width: 800, height: 600 });
+
+      expect(next).toEqual({ left: 80, top: 0, width: 640, height: 600 });
     });
 
     it.each([0.95, 1])(
@@ -388,7 +402,7 @@ describe('Dock Layout Component', () => {
         const layout: FloatLayout = {
           type: 'float',
           floatSize: { width: 8000, height: 8000 },
-          maxLayoutFraction: share,
+          maxLayoutFraction: { width: share, height: share },
         };
         const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
 
@@ -407,7 +421,7 @@ describe('Dock Layout Component', () => {
       const layout: FloatLayout = {
         type: 'float',
         floatSize: { width: 700, height: 560 },
-        maxLayoutFraction: 0.95,
+        maxLayoutFraction: { width: 0.95, height: 0.95 },
       };
       const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
 
@@ -418,11 +432,11 @@ describe('Dock Layout Component', () => {
 
     it.each([1.5, 0, -1, NaN, Infinity])(
       'should use the default fractions when the fraction asked for is %s',
-      (maxLayoutFraction) => {
+      (share) => {
         const layout: FloatLayout = {
           type: 'float',
           floatSize: { width: 8000, height: 8000 },
-          maxLayoutFraction,
+          maxLayoutFraction: { width: share, height: share },
         };
         const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
 
