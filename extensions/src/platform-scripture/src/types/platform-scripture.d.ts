@@ -2449,7 +2449,12 @@ declare module 'platform-scripture' {
 
   /** Details about an available inventory */
   export type AvailableInventory = {
-    /** Unique identifier for the inventory (same as the check ID for inventory-based checks) */
+    /**
+     * Unique identifier for the inventory (same as the check ID for inventory-based checks).
+     *
+     * The inventory of all words, `'Word'`, has no check. Its words are neither valid nor invalid,
+     * so setting their status is accepted but changes nothing. It is experimental.
+     */
     inventoryId: string;
     /** Localization key for the inventory name */
     localizeKeyName: LocalizeKey;
@@ -2462,7 +2467,7 @@ declare module 'platform-scripture' {
     /** The text of the inventory item itself (e.g., single character in character inventory) */
     key: string;
     /** True if the item is valid, false if it is invalid */
-    status: boolean;
+    isValid: boolean;
   };
 
   /** An inventory option with its value */
@@ -2571,8 +2576,63 @@ declare module 'platform-scripture' {
      * diacritics than the key used to identify the inventory item.
      */
     inventoryText: string;
-    /** The source text surrounding the inventory item for context */
+    /**
+     * The source text surrounding the inventory item for context. Empty in the results of a job for
+     * all items.
+     */
     sourceText: string;
+    /**
+     * Key of the inventory item this is an instance of. Given only by a job for all items.
+     *
+     * @experimental
+     */
+    key?: string;
+    /**
+     * Type of text this instance is in: `'verseText'`, `'nonVerseText'` or `'studyBibleContent'`.
+     * Given only by a job for all items.
+     *
+     * @experimental
+     */
+    textType?: InventoryTextType;
+    /**
+     * Index, among the text tokens of the book, of the token this instance is in. Given only by a
+     * job for all items, and only when the instance is in a text token, which markers are not.
+     *
+     * To put the instances in a book in text order, order them by this and then by
+     * `location.offset`. The location alone is not enough: two verses with the same number share
+     * their locations, and so do a picture's caption and its reference. All inventories of the same
+     * text have the same tokens, so this also matches up the results of different inventories.
+     *
+     * @experimental
+     */
+    tokenIndex?: number;
+    /**
+     * Offset of this instance in its token, in UTF-16 code units. Given only with `tokenIndex`.
+     *
+     * @experimental
+     */
+    tokenOffset?: number;
+    /**
+     * Length of the token's whole text, in UTF-16 code units. Given only with `tokenIndex`.
+     *
+     * With the offsets, it tells what lies between instances: the characters inventory leaves out
+     * spaces, for example.
+     *
+     * @experimental
+     */
+    tokenLength?: number;
+    /**
+     * Whether the words of a paragraph, a note or a figure's caption start in this instance's
+     * token, so it is the same for every instance in the token. Given only with `tokenIndex`.
+     *
+     * It is the first token with a letter, a mark or a digit. These are passed over: chapter and
+     * verse numbers, the reference that a note opens with (`\fr` and `\xo`), a figure's reference,
+     * and tokens with only punctuation, such as an opening quotation mark. Notes and figures are
+     * separate from the paragraph around them: each has its own start.
+     *
+     * @experimental
+     */
+    isParagraphStart?: boolean;
   };
 
   /**
@@ -2582,8 +2642,32 @@ declare module 'platform-scripture' {
   export type ItemizedInventoryJobScope = {
     /** ID of the inventory summary */
     summarizedInventoryId: string;
-    /** Key of the inventory item to build the itemized inventory for */
-    key: string;
+    /**
+     * Key of the inventory item to build the itemized inventory for. Needed unless `allItems` is
+     * true, and refused if it is. An empty key does not mean all items.
+     */
+    key?: string;
+    /**
+     * Whether to build the itemized inventory for all items in the inventory, in one pass over the
+     * text. Each result then has its `key`, its `textType` and the details of its token, and no
+     * `sourceText`.
+     *
+     * There can be millions of results, so the job pauses while many are waiting to be retrieved.
+     * Keep retrieving results until the job ends: if you only check its status, it may never end.
+     * Discarding the inventory summary stops the job.
+     *
+     * @experimental
+     */
+    allItems?: boolean;
+    /**
+     * Which occurrences to return, by the type of text they are in. Defaults to `'allText'`.
+     *
+     * A job for one item still measures its `percentComplete` against all of the item's
+     * occurrences, so with another text type it can jump to 100 at the end.
+     *
+     * @experimental
+     */
+    textType?: InventoryTextType;
   };
 
   /** Status of an itemized inventory job */
@@ -2600,7 +2684,7 @@ declare module 'platform-scripture' {
     inventoryId: string;
     /** ID of the project */
     projectId: string;
-    /** Key of the inventory item the job is for */
+    /** Key of the inventory item the job is for. Empty for a job for all items. */
     key: string;
     /** Current status of the itemized inventory job */
     status: ItemizedInventoryJobStatus;
@@ -2743,7 +2827,7 @@ declare module 'platform-scripture' {
      * Discard a previously built summarized inventory to free resources
      *
      * Note that once discarded, the summarized inventory ID can no longer be used to start itemized
-     * inventory jobs.
+     * inventory jobs. Its jobs for all items are stopped; they still need to be abandoned.
      *
      * @param summarizedInventoryId ID of the summarized inventory to discard
      */
@@ -2802,7 +2886,8 @@ declare module 'platform-scripture' {
      *
      * @param jobId ID of the job to check
      * @param maxResultsToInclude Maximum number of results to include in the response. Use 0 to get
-     *   status without results, or a reasonable number to paginate through large result sets.
+     *   status without results, or a reasonable number to paginate through large result sets. A job
+     *   for all items pauses while many results are waiting, so with 0 alone it may never end.
      * @returns Status report for the job, including any new results found since the last call
      */
     retrieveItemizedInventoryJobUpdate: (

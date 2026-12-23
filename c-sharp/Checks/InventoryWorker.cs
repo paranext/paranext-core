@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Paranext.DataProvider.Projects;
 using Paratext.Checks;
 using Paratext.Checks.Checks;
@@ -17,6 +19,13 @@ using static InventoryTextType;
 /// </summary>
 internal sealed class InventoryWorker
 {
+    /// <summary>
+    /// How many results of a job for all items may wait to be retrieved before the job waits too.
+    /// </summary>
+    internal const int MaxResultsWaiting = 50_000;
+
+    private const int ResultsPerBatch = 10_000;
+
     private readonly object _lock = new();
     private bool _isInventoryBuilt = false;
     private readonly Dictionary<InventoryTextType, TextInventory> _summarizedInventoriesByType = [];
@@ -172,11 +181,17 @@ internal sealed class InventoryWorker
             if (!_isInventoryBuilt)
                 BuildInventory();
 
+            if (job.JobScope.AllItems)
+            {
+                FindAllItems(job);
+                return;
+            }
+
             var finder = new TextInventoryItemInstanceFinder(
                 _scrText,
                 _dataSource,
                 _inventory,
-                AllText,
+                job.JobScope.TextType,
                 _inputRangesFilter
             );
             var allTextInventory = _summarizedInventoriesByType[AllText];
@@ -210,6 +225,186 @@ internal sealed class InventoryWorker
             job.PercentComplete = 100.0;
         }
     }
+
+    /// <summary>
+    /// Finds every occurrence of every item in one pass over the text. There can be millions, so it
+    /// waits for the caller to retrieve them as it goes. Call it holding <see cref="_lock"/>.
+    /// <br/>
+    /// It finds what a one-item job finds for each item in turn, with one exception. When a project
+    /// lists the quotation marks around each quotation problem, those marks are items too, and a
+    /// one-item job finds only those around a problem with its own mark. This job finds them all.
+    /// <br/>
+    /// For whole books, that is what the summary counts. When a range starts after a book's start,
+    /// the summary can count occurrences that no job returns, a one-item job included: a marker at
+    /// the start of the range shown with the marker before it, for example, or a quotation mark.
+    /// </summary>
+    private void FindAllItems(ItemizedInventoryJobStatus job)
+    {
+        var allTextInventory = _summarizedInventoriesByType[AllText];
+        // With marker combinations shown, an item is a marker and the one before it in the ranges
+        bool areItemsPairs = _inventory is MarkerCheck && _dataSource.MarkerShowCombinations;
+        var bookNums = _inputRanges.Select(range => range.Start.BookNum).Distinct().ToList();
+        foreach (var (bookNum, booksDone) in bookNums.Select((bookNum, index) => (bookNum, index)))
+        {
+            if (job.StopRequested)
+                return;
+
+            // Whole books whatever the ranges, as a one-item job does: what comes before and after a
+            // chapter can decide whether some inventories find an item in it
+            // open-block: exempt — _dataSource is built in the constructor, which refuses the project
+            _dataSource.GetText(bookNum, 0, _inventory.NeededFormat | CheckDataFormat.TextTokens);
+            var tokens = _dataSource.TextTokens.ToList();
+            var indexesByToken = tokens
+                .Select((token, index) => (token, index))
+                .ToDictionary(pair => pair.token, pair => pair.index);
+            var paragraphStarts = GetParagraphStarts(tokens);
+
+            var occurrences = new List<(string Key, TextTokenSubstring Reference)>();
+            string? previousText = null;
+            foreach (var reference in _inventory.GetReferences(tokens, ""))
+            {
+                if (
+                    !IsSelectedTextType(reference.Token, job.JobScope.TextType)
+                    || !_inputRangesFilter.AcceptReference(reference.Token.VerseRef)
+                )
+                    continue;
+
+                string key =
+                    areItemsPairs && previousText != null
+                        ? $"{reference.InventoryText} {previousText}"
+                        : reference.InventoryText;
+                previousText = reference.InventoryText;
+                // An inventory can leave out some of what it finds, as Characters does spaces
+                if (allTextInventory.ContainsKey(key))
+                    occurrences.Add((key, reference));
+            }
+
+            int occurrencesDone = 0;
+            foreach (var batch in occurrences.Chunk(ResultsPerBatch))
+            {
+                // Waiting gives up the lock, so other jobs on this summary can run meanwhile
+                while (job.AllResults.Count >= MaxResultsWaiting && !job.StopRequested)
+                    Monitor.Wait(_lock, TimeSpan.FromMilliseconds(10));
+                if (job.StopRequested)
+                    return;
+
+                job.AllResults.AddRange(
+                    batch.Select(occurrence =>
+                    {
+                        var (key, reference) = occurrence;
+                        var token = (ParatextTextToken)reference.Token;
+                        bool isInTextToken = indexesByToken.TryGetValue(token, out int index);
+                        return new ItemizedInventoryItem(
+                            new UsfmLocation(token.VerseRef, token.VerseOffset + reference.Offset),
+                            reference.Text,
+                            ""
+                        )
+                        {
+                            Key = key,
+                            TextType = GetTextType(token),
+                            TokenIndex = isInTextToken ? index : null,
+                            TokenOffset = isInTextToken ? reference.Offset : null,
+                            TokenLength = isInTextToken ? token.Text.Length : null,
+                            IsParagraphStart = isInTextToken
+                                ? paragraphStarts.Contains(token)
+                                : null,
+                        };
+                    })
+                );
+                occurrencesDone += batch.Length;
+                double shareOfBook = (double)occurrencesDone / occurrences.Count;
+                // Rounded down, as a job at 100% counts as completed even if it is then stopped
+                job.PercentComplete = Math.Floor(
+                    100.0 * (booksDone + shareOfBook) / bookNums.Count
+                );
+            }
+        }
+
+        job.PercentComplete = 100.0;
+    }
+
+    /// <summary>
+    /// Finds where the words of each paragraph and each note start: its first token with a letter, a
+    /// mark or a digit, passing over chapter and verse numbers and the reference that a note opens
+    /// with. The words of a note and of a figure's caption aren't part of the paragraph around them,
+    /// so a paragraph that opens with a note or a figure has its own start after it.
+    /// <br/>
+    /// The tokens' own paragraph start flag alone can't tell. It is on the paragraph's very first
+    /// token, which is empty when a verse number, a note or a character style comes first.
+    /// </summary>
+    private static HashSet<ITextToken> GetParagraphStarts(List<ITextToken> tokens)
+    {
+        var starts = new HashSet<ITextToken>();
+        bool needsParagraphStart = false;
+        bool needsNoteStart = false;
+        ITextToken? previousToken = null;
+        foreach (var token in tokens)
+        {
+            needsParagraphStart |= token.IsParagraphStart;
+            needsNoteStart |= token.IsNoteStart;
+            var (previous, isFigure) = (previousToken, token.StyleName == "fig");
+            previousToken = token;
+            if (isFigure)
+            {
+                // A caption is one token, unless another style is nested in it. The figure's
+                // reference, such as 1:18, is the next one, and is given the same place
+                bool isReference =
+                    previous?.StyleName == "fig"
+                    && ((ParatextTextToken)previous).VerseOffset
+                        == ((ParatextTextToken)token).VerseOffset;
+                if (!isReference && CanHoldTheStart(token))
+                    starts.Add(token);
+                continue;
+            }
+
+            bool isNote = token.TextType == TextType.Note;
+            if (!(isNote ? needsNoteStart : needsParagraphStart) || !CanHoldTheStart(token))
+                continue;
+
+            starts.Add(token);
+            if (isNote)
+                needsNoteStart = false;
+            else
+                needsParagraphStart = false;
+        }
+        return starts;
+    }
+
+    private static bool CanHoldTheStart(ITextToken token) =>
+        token.TextType is not (TextType.ChapterNumber or TextType.VerseNumber)
+        // The styles of the references that footnotes and cross references open with
+        && token.StyleName is not ("fr" or "xo")
+        && token
+            .Text.EnumerateRunes()
+            .Any(rune =>
+                Rune.IsLetterOrDigit(rune)
+                || Rune.GetUnicodeCategory(rune)
+                    is UnicodeCategory.NonSpacingMark
+                        or UnicodeCategory.SpacingCombiningMark
+                        or UnicodeCategory.EnclosingMark
+            );
+
+    private static InventoryTextType GetTextType(ITextToken token)
+    {
+        if (token.IsStudyBibleContent)
+            return StudyBibleContent;
+        return token.TextType == TextType.Verse ? VerseText : NonVerseText;
+    }
+
+    /// <summary>
+    /// Whether an occurrence in this token is of the selected text type: the type each result is
+    /// given, or for regular content any but Study Bible content. It must select what a one-item
+    /// job with the same text type returns. That job counts Study Bible content as verse text too
+    /// when it is in a verse, but in the projects this provider opens, only markers are Study Bible
+    /// content, and no marker is verse text.
+    /// </summary>
+    private static bool IsSelectedTextType(ITextToken token, InventoryTextType selected) =>
+        selected switch
+        {
+            AllText => true,
+            RegularContent => GetTextType(token) != StudyBibleContent,
+            _ => GetTextType(token) == selected,
+        };
 
     private static List<ItemizedInventoryItem> ConvertToItemizedInventoryItems(
         List<VerseListItem> instances,
