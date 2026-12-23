@@ -241,7 +241,11 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
     /// <param name="projectId">Id of the project whose books were to change.</param>
     /// <param name="reason">Why, for the log.</param>
     /// <param name="message">What the user is told, if there is more to say than to try again.</param>
-    private Exception VersionNotSaved(string projectId, string reason, string? message = null)
+    private InvalidOperationException VersionNotSaved(
+        string projectId,
+        string reason,
+        string? message = null
+    )
     {
         Console.Error.WriteLine(
             $"The books of project {projectId} were not changed, because no version was saved: {reason}"
