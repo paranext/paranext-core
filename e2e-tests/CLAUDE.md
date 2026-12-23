@@ -206,6 +206,11 @@ one of these.
 
 - Docked DevTools takes ~555px out of the renderer's layout viewport, so an 800px window lays the
   title bar out in 245px and every geometry assertion is wrong. Launch with `PT_NO_DEVTOOLS=true`.
+- macOS will not make a window taller than the screen's work area (about 1000px on a laptop) unless
+  it is created with `enableLargerThanScreen`. The launch helper sets `PT_ALLOW_LARGER_THAN_SCREEN`
+  for that, so a 1920x1080 spec runs on a laptop. An app you start yourself gets it only if you
+  export `PT_ALLOW_LARGER_THAN_SCREEN=true`; `refresh.sh` maximizes on macOS, so an attach-mode spec
+  that needs 1920x1080 on a laptop needs the app started with that and `--window-size 1920x1080`.
 - `--maximize` is a no-op under a bare Xvfb — there is no compositor to honour it. Pass an explicit
   size.
 - The size must be its own argv token: `--window-size 1920x1080`. The `--window-size=WxH` form never

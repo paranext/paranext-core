@@ -14,6 +14,7 @@ import {
   formatResultReference,
   getResultBookName,
   getUsfmToInsert,
+  isFromWithinHandlingElement,
   preserveTrailingSpaces,
   renderWithInvisibleChars,
 } from './find.utils';
@@ -612,19 +613,27 @@ export default function SearchResult({
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={cardRef}
-      onDoubleClick={() => onResultDoubleClick?.(searchResult, globalResultsIndex)}
+      onDoubleClick={(e) => {
+        // A double-click in the portalled ⋮ menu is not a double-click on the card.
+        if (!isFromWithinHandlingElement(e)) return;
+        onResultDoubleClick?.(searchResult, globalResultsIndex);
+      }}
       onFocus={(e) => {
         // Only fire when focus explicitly comes from outside the card (e.g. Tab navigation), not
-        // from an interaction with a child button.
+        // from an interaction with a child button. Focus landing in the portalled ⋮ menu is not the
+        // card receiving focus.
+        if (!isFromWithinHandlingElement(e)) return;
         if (!e.relatedTarget || !(e.relatedTarget instanceof Node)) return;
-        if (!cardRef.current?.contains(e.relatedTarget)) {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
           onResultFocus?.(searchResult, globalResultsIndex);
         }
       }}
       onKeyDownCapture={(e) => {
         // When the selected card is focused (not a child button) in replace mode, Enter/Space runs
-        // the replace instead of merely re-selecting.
+        // the replace instead of merely re-selecting. Key presses in the portalled ⋮ menu belong to
+        // the menu item.
         if (
+          isFromWithinHandlingElement(e) &&
           isSelected &&
           isReplaceMode &&
           !searchResult.isReplaced &&
