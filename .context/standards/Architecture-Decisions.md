@@ -9611,7 +9611,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
 
 - **Date:** 2026-11-24
-- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope
+- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope;
+  amended 2026-12-18 — four strict lint rules, `no-tailwind-shadows` among them, are removed
 - **Context:** The stricter checks were tied to `ai/*` branch names: `.husky/pre-commit` ran an
   extra set of checks only on `ai/*` branches, and `c-sharp/Directory.Build.props` switched the C#
   analyzers on only when `.git/HEAD` named an `ai/` branch (which never matched in a git worktree,
@@ -12121,7 +12122,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-snap-excludes-build-machine-icu: The Linux snap leaves out the build machine's ICU, so the runner's Ubuntu version is free of the snap base
 
 - **Date:** 2026-12-09
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-15 — only the `main-requirements` ruleset requires the build
+  check now
 - **Context:** GitHub removes the `ubuntu-22.04` runner image on 2027-04-17, with announced
   outages from 2027-03-23. Until now every snap-building workflow had to run on the Ubuntu release
   matching `snap.base` (`core22`, so `ubuntu-22.04`), and a test enforced it. The reason was one
@@ -12182,7 +12184,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`libmscordbi.so`, the one library there that loads a sibling, finds it through its own `$ORIGIN`
   run path), while it made every snap process search its current directory for libraries.
 - **Source:** PT-5148.
-- **Amended 2026-12-15:** the `ai-main` ruleset was deleted along with the retired `ai/main`
+- **Amended 2026-12-15 (#3123):** the `ai-main` ruleset was deleted along with the retired `ai/main`
   branch, so only `main-requirements` requires the `Build on <ubuntu version>` check now.
 
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config

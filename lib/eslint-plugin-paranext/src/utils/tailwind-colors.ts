@@ -73,9 +73,28 @@ const HARDCODED_COLOR_UTILITY = new RegExp(
 );
 
 /**
+ * An arbitrary shadow that contains a fixed color among its offsets and sizes: a hex color or a
+ * color function with no function inside it, so one built on a CSS variable
+ * (`hsl(var(--primary)/20%)`) does not match. As in {@link FIXED_COLOR}, CSS color names (`red`) are
+ * not recognized.
+ */
+const SHADOW_WITH_FIXED_COLOR = new RegExp(
+  `^(?:inset-|drop-|text-)?shadow-\\[.*(?:#[0-9a-fA-F]{3,8}|${COLOR_FUNCTION}[^()]*\\)).*\\]` +
+    `${OPACITY_MODIFIER}$`,
+);
+
+/** A `var()`, whose fallback may hold one level of functions: `var(--x,rgb(0,0,0))` */
+const CSS_VARIABLE = /var\((?:[^()]|\([^()]*\))*\)/g;
+
+/**
  * Whether a utility (without prefix, variants or important marker) gives a color utility a fixed
- * color instead of a theme token: `text-red-500`, `bg-black/50`, `bg-[#fff]`
+ * color instead of a theme token: `text-red-500`, `bg-black/50`, `bg-[#fff]`,
+ * `shadow-[0_1px_2px_#000]`
  */
 export function isHardcodedColorUtility(utility: string): boolean {
-  return HARDCODED_COLOR_UTILITY.test(utility);
+  return (
+    HARDCODED_COLOR_UTILITY.test(utility) ||
+    // A shadow that takes its color from a variable follows the theme, whatever the fallback is
+    SHADOW_WITH_FIXED_COLOR.test(utility.replace(CSS_VARIABLE, 'var()'))
+  );
 }

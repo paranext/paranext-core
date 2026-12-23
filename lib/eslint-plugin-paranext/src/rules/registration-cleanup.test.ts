@@ -32,6 +32,13 @@ ruleTester.run('registration-cleanup', rule, {
       `,
       filename: '/extensions/src/my-ext/src/helper.ts',
     },
+    // Windows path to a non-main.ts extension file is not checked
+    {
+      code: `
+        const cmdPromise = papi.commands.registerCommand('ext.cmd', handler);
+      `,
+      filename: 'C:\\repo\\extensions\\src\\my-ext\\src\\helper.ts',
+    },
   ],
   invalid: [
     // Registration without cleanup

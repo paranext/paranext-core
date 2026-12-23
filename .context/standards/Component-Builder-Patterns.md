@@ -381,7 +381,7 @@ These patterns are enforced by linting rules:
 
 | Prohibited | Allowed | Rule |
 |------------|---------|------|
-| Hardcoded colors (`tw:bg-black`, `tw:text-white`, `tw:text-red-500`, or an arbitrary color value such as `tw:bg-[#fff]`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
+| Hardcoded colors (`tw:bg-black`, `tw:text-white`, `tw:text-red-500`, an arbitrary color value such as `tw:bg-[#fff]`, or an arbitrary shadow containing a hex color or color function, such as `tw:shadow-[0_1px_2px_#000]`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
 
 **Theme tokens to use**:
 - Backgrounds: `tw:bg-background`, `tw:bg-muted`, `tw:bg-primary`, `tw:bg-secondary`

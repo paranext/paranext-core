@@ -98,6 +98,7 @@ module.exports = {
 
     // Registrations must be added to context.registrations for cleanup
     // See: Entry-Point-Guide.md
+    // The rule itself skips every file but an extension's main.ts, whatever files it is on for
     'paranext/registration-cleanup': 'warn',
   },
   overrides: [
@@ -119,7 +120,7 @@ module.exports = {
     },
     {
       // Tests, test support code and stories never ship, so they may hardcode strings and colors:
-      // tests assert on classes
+      // tests assert on literal text and class names
       files: [
         '**/*.test.ts',
         '**/*.test.tsx',

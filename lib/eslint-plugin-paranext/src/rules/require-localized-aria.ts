@@ -22,14 +22,16 @@ function getStaticValue(value: TSESTree.JSXAttribute['value']): string | undefin
   if (value?.type !== 'JSXExpressionContainer') return undefined;
 
   const { expression } = value;
-  if (expression.type === 'Literal' && typeof expression.value === 'string')
+  if (expression.type === 'Literal' && typeof expression.value === 'string') {
     return expression.value;
+  }
   if (
     expression.type === 'TemplateLiteral' &&
     expression.expressions.length === 0 &&
     expression.quasis.length === 1
-  )
+  ) {
     return expression.quasis[0].value.raw;
+  }
   return undefined;
 }
 
@@ -77,17 +79,15 @@ export default createRule({
 
         if (attrName === 'aria-label') {
           // Allow empty strings and very short strings (single chars)
-          if (value.length > 1)
-            context.report({
-              node,
-              messageId: 'hardcodedAria',
-              data: { value },
-            });
+          if (value.length > 1) {
+            context.report({ node, messageId: 'hardcodedAria', data: { value } });
+          }
           return;
         }
 
-        if (TEXT_IN_ID_REFERENCE.test(value))
+        if (TEXT_IN_ID_REFERENCE.test(value)) {
           context.report({ node, messageId: 'textInIdReference', data: { value } });
+        }
       },
     };
   },

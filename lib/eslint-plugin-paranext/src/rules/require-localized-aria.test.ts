@@ -36,6 +36,11 @@ ruleTester.run('require-localized-aria', rule, {
     // Template literal with expressions: the code sample is meant to contain `${...}` in a string
     // eslint-disable-next-line no-template-curly-in-string
     { code: '<input aria-describedby={`${fieldId}-hint`} />' },
+    // Known limits, not desired behavior: text the aria-describedby check cannot tell from an ID
+    // list. All lowercase, a word in capitals, and a leading space.
+    { code: `<input aria-describedby="enter your email" />` },
+    { code: `<input aria-describedby="Enter your PIN" />` },
+    { code: `<input aria-describedby=" This describes it" />` },
   ],
   invalid: [
     // Hardcoded string in aria-label
@@ -77,6 +82,12 @@ ruleTester.run('require-localized-aria', rule, {
     },
     {
       code: `<input aria-describedby="Required." />`,
+      errors: [{ messageId: 'textInIdReference' }],
+    },
+    // Known limit, not desired behavior: a valid list of plain-word IDs that starts with a
+    // capitalized one is reported
+    {
+      code: `<input aria-describedby="Description footnote" />`,
       errors: [{ messageId: 'textInIdReference' }],
     },
   ],

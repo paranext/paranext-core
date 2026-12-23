@@ -138,6 +138,11 @@ ruleTester.run('no-hardcoded-tailwind-colors', rule, {
       code: `<div className="tw:bg-[color:#fff]" />`,
       errors: [{ messageId: 'hardcodedColor' }],
     },
+    // A fixed color inside an arbitrary shadow
+    {
+      code: `<div className="tw:hover:shadow-[0_2px_8px_rgba(0,0,0,0.2)]" />`,
+      errors: [{ messageId: 'hardcodedColor' }],
+    },
     // The important marker with an opacity modifier
     {
       code: `<div className="tw:!bg-black/50 tw:text-red-500/[0.3]!" />`,

@@ -11,8 +11,11 @@ const createRule = ESLintUtils.RuleCreator(() => '');
  * theme tokens instead. Checks every class string in the file, whatever variants the class has
  * (`tw:dark:text-red-300`).
  *
- * Bad: tw:bg-black, tw:text-red-500, tw:dark:ring-blue-900, tw:bg-[#fff] Good: tw:bg-background,
- * tw:text-destructive, tw:bg-primary/20, tw:bg-[hsl(var(--primary))]
+ * Bad: tw:bg-black, tw:text-red-500, tw:dark:ring-blue-900, tw:bg-[#fff],
+ * tw:shadow-[0_1px_2px_#000]
+ *
+ * Good: tw:bg-background, tw:text-destructive, tw:bg-primary/20, tw:bg-[hsl(var(--primary))],
+ * tw:shadow-md, tw:shadow-[0_0_0_1px_var(--border)]
  *
  * See: .context/standards/Component-Builder-Patterns.md "Styling Rules (Enforced by ESLint)"
  */
