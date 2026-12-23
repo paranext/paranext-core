@@ -331,28 +331,8 @@ test.describe('tearing a tab off', () => {
     await test.step('the only tab of a window that would close without it does not tear off, and shows no label where it would not', async () => {
       if (!createdPage) throw new Error('no second window');
       const createdId = getWindowIdOfPage(createdPage);
-      await focusWindowAndWaitForRouting(electronApp, createdId);
-      // Focusing minimizes every other window, and a minimized window is no drop target. Where the
-      // OS honors that (macOS), window 1 has to come back before the drag can show a label over it.
-      // macOS animates the minimize, and a window still on its way down reads as not minimized, so
-      // window 1 counts as back only once two reads a poll apart both find it shown. Restoring it
-      // can take focus, so the new window then takes it back without minimizing anything.
-      let wasWindow1ShownLastPoll = false;
-      await pollUntil(
-        async () => {
-          const isWindow1Shown = await withPlatformWindow(electronApp, window1Id, (win) => {
-            if (win.isMinimized()) win.restore();
-            win.show();
-            return win.isVisible() && !win.isMinimized();
-          });
-          const isWindow1Back = isWindow1Shown && wasWindow1ShownLastPoll;
-          wasWindow1ShownLastPoll = isWindow1Shown;
-          return isWindow1Back;
-        },
-        (isWindow1Back) => isWindow1Back,
-        30_000,
-        `window ${window1Id} to be shown again`,
-      );
+      // Window 1 must stay shown: the drag has to show a label over it, and a minimized window
+      // (which macOS really makes it) is no drop target.
       await focusWindowAndWaitForRouting(electronApp, createdId, { minimizeOthers: false });
       const outsideBoth = await pointOutsideWindows(electronApp, createdId);
       const overWindow1 = await pointOverOnly(electronApp, window1Id);
