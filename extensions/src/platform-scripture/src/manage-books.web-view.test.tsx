@@ -38,13 +38,22 @@ type MockWireProject = {
   isRestrictedAsBase: boolean;
 };
 
-const { mockRecentProjects, mockWireProjects, mockUseLocalizedProjectTitle } = vi.hoisted(() => {
+const {
+  mockBooksPresent,
+  mockRecentProjects,
+  mockSendCommand,
+  mockWireProjects,
+  mockUseLocalizedProjectTitle,
+} = vi.hoisted(() => {
   // Annotated rather than asserted: `undefined`/`[]` would otherwise narrow to types no test can
   // assign a real fixture to.
   const recentProjects: { value: unknown } = { value: undefined };
   const wireProjects: { value: MockWireProject[] } = { value: [] };
+  const booksPresent: { value: string | undefined } = { value: undefined };
   return {
+    mockBooksPresent: booksPresent,
     mockRecentProjects: recentProjects,
+    mockSendCommand: vi.fn<(command: string) => Promise<unknown>>(async () => undefined),
     mockWireProjects: wireProjects,
     mockUseLocalizedProjectTitle: vi.fn<(options: { projectId?: string }) => string | undefined>(),
   };
@@ -63,7 +72,7 @@ vi.mock('@papi/frontend', () => ({
     projectDataProviders: {
       get: vi.fn(async () => ({ getSetting: vi.fn(async () => undefined) })),
     },
-    commands: { sendCommand: vi.fn(async () => undefined) },
+    commands: { sendCommand: mockSendCommand },
     notifications: { send: vi.fn(async () => undefined) },
   },
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -84,8 +93,10 @@ vi.mock('@papi/frontend/react', async () => {
       false,
     ],
     useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
-    useProjectSetting: (_projectId: unknown, _key: unknown, defaultValue: unknown) => [
-      defaultValue,
+    useProjectSetting: (_projectId: unknown, key: unknown, defaultValue: unknown) => [
+      key === 'platformScripture.booksPresent'
+        ? (mockBooksPresent.value ?? defaultValue)
+        : defaultValue,
       vi.fn(),
       false,
     ],
@@ -364,6 +375,48 @@ describe('ManageBooksWebView tab title', () => {
     expect(props.updateWebViewDefinition).not.toHaveBeenCalledWith(
       expect.objectContaining({ title: expect.anything() }),
     );
+  });
+});
+
+describe('ManageBooksWebView delete prompt', () => {
+  afterEach(() => {
+    mockBooksPresent.value = undefined;
+    mockSendCommand.mockImplementation(async () => undefined);
+  });
+
+  /** Asks to delete Genesis, the project's only book, and resolves to the prompt */
+  async function askToDeleteGenesis(answer: () => Promise<unknown>) {
+    mockRecentProjects.value = [];
+    mockWireProjects.value = [wireProject({})];
+    mockBooksPresent.value = '1'.padEnd(123, '0');
+    mockSendCommand.mockImplementation(async (command) =>
+      command === 'paratextBibleSendReceive.isAvailable' ? answer() : undefined,
+    );
+
+    const ManageBooksWebView = getManageBooksWebView();
+    render(
+      <ManageBooksWebView
+        {...makeProps({ initialSection: 'delete', initialSelectedBooks: ['GEN'] })}
+      />,
+    );
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const footerDelete = () => screen.getByRole('button', { name: /delete.*1/i });
+    await waitFor(() => expect(footerDelete()).toBeEnabled());
+    await user.click(footerDelete());
+    return screen.findByRole('alertdialog');
+  }
+
+  it('says the book can come back where the app has version history', async () => {
+    const prompt = await askToDeleteGenesis(async () => true);
+    expect(prompt).toHaveTextContent('You can bring them back from Version history.');
+  });
+
+  it.each([
+    ['the app has none', async () => false],
+    ['the question fails', async () => Promise.reject(new Error('no such command'))],
+  ])('says it cannot be undone when %s', async (_case, answer) => {
+    const prompt = await askToDeleteGenesis(answer);
+    expect(prompt).toHaveTextContent('This cannot be undone.');
   });
 });
 

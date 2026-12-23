@@ -857,7 +857,8 @@ global.webViewComponent = function ManageBooksWebView({
 
   // ===== Can deleted books be brought back? ==================================
   // Where Send/Receive runs, a version has the book's text before the backend deletes it, or it
-  // refuses. Such a build also ships the Version history window, which brings the book back.
+  // refuses. That such a build also ships the Version history window, which brings the book back, is
+  // taken for granted: the answer doesn't say so.
   const [canBringBooksBack, setCanBringBooksBack] = useState(false);
   useEffect(() => {
     let cancelled = false;
