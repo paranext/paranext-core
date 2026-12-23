@@ -11,6 +11,7 @@ import {
   buildReplacedAllMessage,
   buildSearchRegex,
   buildSkippedMatchMessage,
+  buildUndoPartlyFailedMessage,
   buildWordEdgeTests,
   callControllerSafely,
   classifyPollAttempt,
@@ -380,6 +381,57 @@ describe('buildSearchRegex – word restrictions', () => {
     );
     // 'pre' is at the start of 'preview', not the end
     expect(matchAll(regex, 'preview')).toEqual([]);
+  });
+});
+
+describe('buildUndoPartlyFailedMessage', () => {
+  const STRINGS = {
+    '%webView_find_replace_undoPartlyFailedMessage%':
+      "Couldn't undo the replacement in {books}. Those books still have the new text.",
+    '%webView_find_replace_undoPartlyFailedOneBookMessage%':
+      "Couldn't undo the replacement in {book}. That book still has the new text.",
+  };
+  const BOOKS = new Map([
+    ['MRK', { localizedId: 'MRK', localizedName: 'Mark' }],
+    ['RUT', { localizedId: 'RUT', localizedName: 'Ruth' }],
+    ['JON', { localizedId: 'JON', localizedName: 'Jonah' }],
+  ]);
+
+  it('names one book in the singular message', () => {
+    expect(buildUndoPartlyFailedMessage(['RUT'], STRINGS, BOOKS, ['en'])).toBe(
+      "Couldn't undo the replacement in Ruth. That book still has the new text.",
+    );
+  });
+
+  it('names two books joined as a list in the interface language', () => {
+    expect(buildUndoPartlyFailedMessage(['MRK', 'RUT'], STRINGS, BOOKS, ['en'])).toBe(
+      "Couldn't undo the replacement in Mark and Ruth. Those books still have the new text.",
+    );
+  });
+
+  it('names three books joined as a list in the interface language', () => {
+    expect(buildUndoPartlyFailedMessage(['MRK', 'RUT', 'JON'], STRINGS, BOOKS, ['en'])).toBe(
+      "Couldn't undo the replacement in Mark, Ruth, and Jonah. Those books still have the new text.",
+    );
+  });
+
+  it('joins the list as the interface language does', () => {
+    expect(buildUndoPartlyFailedMessage(['MRK', 'RUT'], STRINGS, BOOKS, ['es'])).toContain(
+      'Mark y Ruth',
+    );
+  });
+
+  it('names a book as a result card does when it has no localized name', () => {
+    expect(buildUndoPartlyFailedMessage(['EXO'], STRINGS, BOOKS, ['en'])).toContain(
+      'replacement in EXO.',
+    );
+  });
+
+  it('still joins the list when the interface language is not a valid locale', () => {
+    const message = buildUndoPartlyFailedMessage(['MRK', 'RUT'], STRINGS, BOOKS, ['not a locale']);
+    expect(message).toContain('Mark');
+    expect(message).toContain('Ruth');
+    expect(message).not.toContain('{books}');
   });
 });
 

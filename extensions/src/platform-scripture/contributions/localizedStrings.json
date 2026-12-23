@@ -84,6 +84,12 @@
         "message": "Superseded by the platform-wide %projectSelector_otherProjectsSectionHeading% key."
       }
     },
+    "%webView_find_replace_undoPartlyFailedMessage%": {
+      "notes": "Error after undoing a Replace All in the Find tab, when some books went back to their earlier text and others kept the replacement. {books} is the list of books that kept it, already joined in the interface language (for example \"Mark and Ruth\"). Always at least two books; one book uses %webView_find_replace_undoPartlyFailedOneBookMessage%."
+    },
+    "%webView_find_replace_undoPartlyFailedOneBookMessage%": {
+      "notes": "Error after undoing a Replace All in the Find tab, when other books went back to their earlier text and exactly one book kept the replacement. {book} is that book's name."
+    },
     "%webView_find_replacedNOfMResultsTextChanged%": {
       "notes": "Toast after Replace All in the Find tab, when some results were replaced and the rest were skipped because their text changed after the search. {replacedCount} can be 1, while {totalCount} is always at least 2."
     },
@@ -834,6 +840,10 @@
       "%webView_find_replacedNOfMResultsTextChangedOrMarker%": "Replaced {replacedCount} of {totalCount} results. The rest changed after the search or would delete a marker, and were skipped.",
       "%webView_find_replacementReverted%": "Replacement reverted",
       "%webView_find_replace_failedMessage%": "Couldn't replace all results. Nothing in the project was changed.",
+      "%webView_find_replaceOne_failedMessage%": "Couldn't replace this result. The text is unchanged.",
+      "%webView_find_replace_undoFailedMessage%": "Couldn't undo the replacement. The new text is still in the project.",
+      "%webView_find_replace_undoPartlyFailedMessage%": "Couldn't undo the replacement in {books}. Those books still have the new text.",
+      "%webView_find_replace_undoPartlyFailedOneBookMessage%": "Couldn't undo the replacement in {book}. That book still has the new text.",
       "%webView_find_replace_markerDeletionError%": "Couldn't replace: the replacement would delete a paragraph, verse, chapter, table, sidebar, footnote, endnote, or cross-reference marker that it doesn't put back. Edit this text in the Scripture editor instead.",
       "%webView_find_replace_markerDeletionError_2%": "Couldn't replace: the replacement would delete a marker that it doesn't put back. Edit this text in the Scripture editor instead.",
       "%webView_find_replace_markerDeletionTooltip%": "This result spans a paragraph, verse, chapter, table, sidebar, footnote, endnote, or cross-reference marker, so replacing it would delete that marker. Edit this text in the Scripture editor instead.",
@@ -1193,6 +1203,12 @@
       "%webView_find_replacedOneOccurrence%": "Se reemplazó 1 aparición",
       "%webView_find_replacedNOccurrences%": "Se reemplazaron {count} apariciones",
       "%webView_find_replacementReverted%": "Reemplazo revertido",
+      "%webView_find_replace_failedMessage%": "No se pudieron reemplazar todos los resultados. No se cambió nada en el proyecto.",
+      "%webView_find_replaceOne_failedMessage%": "No se pudo reemplazar este resultado. El texto no cambió.",
+      "%webView_find_replace_rollbackFailedMessage%": "El reemplazo de todos los resultados falló a mitad del proceso y no se pudieron restaurar los libros que ya había cambiado. Revíselos en el editor de Escrituras.",
+      "%webView_find_replace_undoFailedMessage%": "No se pudo deshacer el reemplazo. El texto nuevo sigue en el proyecto.",
+      "%webView_find_replace_undoPartlyFailedMessage%": "No se pudo deshacer el reemplazo en {books}. Esos libros todavía tienen el texto nuevo.",
+      "%webView_find_replace_undoPartlyFailedOneBookMessage%": "No se pudo deshacer el reemplazo en {book}. Ese libro todavía tiene el texto nuevo.",
       "%webView_find_replace_markerDeletionError_2%": "No se pudo reemplazar: el reemplazo eliminaría un marcador sin volver a incluirlo. Por favor, edite este texto en el editor de Escrituras.",
       "%webView_find_replace_markersPrompt_confirm%": "Reemplazar (incluidos los marcadores)",
       "%webView_find_replace_markersPrompt_deletedMarker%": "(se eliminará)",

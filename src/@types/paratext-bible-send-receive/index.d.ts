@@ -851,10 +851,17 @@ declare module 'papi-shared-types' {
      * Commits changes in the specified project to the version history. Unless `forceCommit` is
      * `true`, will only commit if there are changes/revisions detected.
      *
+     * An application may refuse to commit while writes to the project are blocked, for example
+     * during a sync. The command then rejects with an error whose message ends with
+     * `(SR_EDIT_BLOCKED)`, the same marker a refused edit carries. A caller that is about to change
+     * the project should treat that as "do not proceed", not as an unexpected failure.
+     *
      * @param projectId Id of the project
      * @param comment Specified comment describing the change/revisions
      * @param forceCommit Whether to force a commit even if there are no changes
      * @returns Whether or not changes were committed
+     * @throws An error whose message ends with `(SR_EDIT_BLOCKED)` if the commit is refused. It may
+     *   be refused while writes to the project are blocked.
      */
     'paratextBibleSendReceive.commitChanges': (
       projectId: string,
@@ -865,7 +872,13 @@ declare module 'papi-shared-types' {
     /**
      * Commits changes only if it's been a day since the last commit.
      *
+     * An application may refuse to commit while writes to the project are blocked, for example
+     * during a sync. The command then rejects with an error whose message ends with
+     * `(SR_EDIT_BLOCKED)`.
+     *
      * @param projectId Id of the project
+     * @throws An error whose message ends with `(SR_EDIT_BLOCKED)` if the commit is refused. It may
+     *   be refused while writes to the project are blocked.
      */
     'paratextBibleSendReceive.commitDaily': (projectId: string) => Promise<void>;
 

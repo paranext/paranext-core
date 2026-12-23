@@ -97,6 +97,51 @@ describe.each(EXTRA_MATERIAL_STRING_KEYS)('extra-material explanation %s', (key)
 });
 
 /**
+ * The errors Find shows when a Replace, Replace All or its undo fails. Each says what state the
+ * text is left in, which is the part a translation must keep.
+ *
+ * Nothing in the build checks en/es parity, so these are guarded here now that they have `es`, as
+ * other `%webView_find_*` keys should be once translated.
+ */
+const FIND_REPLACE_FAILURE_STRINGS = {
+  '%webView_find_replace_failedMessage%':
+    "Couldn't replace all results. Nothing in the project was changed.",
+  '%webView_find_replaceOne_failedMessage%': "Couldn't replace this result. The text is unchanged.",
+  '%webView_find_replace_rollbackFailedMessage%':
+    "Replace all failed partway through, and the books it had already changed couldn't be restored. Review them in the Scripture editor.",
+  '%webView_find_replace_undoFailedMessage%':
+    "Couldn't undo the replacement. The new text is still in the project.",
+  '%webView_find_replace_undoPartlyFailedMessage%':
+    "Couldn't undo the replacement in {books}. Those books still have the new text.",
+  '%webView_find_replace_undoPartlyFailedOneBookMessage%':
+    "Couldn't undo the replacement in {book}. That book still has the new text.",
+};
+
+describe.each(Object.entries(FIND_REPLACE_FAILURE_STRINGS))(
+  'Find replace failure message %s',
+  (key, english) => {
+    it('says in English what state the text is in', () => {
+      expect(localizedStrings.en[key]).toBe(english);
+    });
+
+    it('has a Spanish string', () => {
+      expect(localizedStrings.es[key]).toBeTruthy();
+    });
+
+    it('Spanish string differs from English', () => {
+      expect(localizedStrings.es[key]).not.toBe(localizedStrings.en[key]);
+    });
+
+    it('keeps every placeholder in Spanish', () => {
+      const placeholders = english.match(/\{\w+\}/g) ?? [];
+      placeholders.forEach((placeholder) =>
+        expect(localizedStrings.es[key]).toContain(placeholder),
+      );
+    });
+  },
+);
+
+/**
  * `%manageBooks_delete_confirmBodyShared%` has no value in any language and resolves only through
  * its `fallbackKey`, which must name the renamed key, not the old one, so every language shows the
  * sync wording.
