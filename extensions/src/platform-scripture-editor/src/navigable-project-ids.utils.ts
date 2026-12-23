@@ -12,16 +12,22 @@ import { isNavigableProjectIds } from 'platform-bible-utils/experimental';
  * assertion on the read path, so it is validated here rather than trusted. A value that is not a
  * list of ids is treated as no declaration at all, which republishes rather than preserving it.
  *
+ * No declaration is not the same as an empty one: an empty list says the view has loaded and
+ * displays nothing, while a missing one leaves open whether it has loaded at all. So a view that
+ * has never declared anything publishes its list even when that list is empty.
+ *
  * @param displayedProjectIds Installed project ids of the projects the view currently displays
  * @param rawPublished The unvalidated value currently stored at the shared key
- * @returns The deduplicated list to publish, or `undefined` when the membership is unchanged
+ * @returns The deduplicated list to publish, or `undefined` when a list with the same membership is
+ *   already published
  */
 export function resolveNavigableProjectIdsWrite(
   displayedProjectIds: string[],
   rawPublished: unknown,
 ): string[] | undefined {
   const next = [...new Set(displayedProjectIds)];
-  const published = new Set(isNavigableProjectIds(rawPublished) ? rawPublished : []);
+  if (!isNavigableProjectIds(rawPublished)) return next;
+  const published = new Set(rawPublished);
   if (next.length === published.size && next.every((projectId) => published.has(projectId)))
     return undefined;
   return next;

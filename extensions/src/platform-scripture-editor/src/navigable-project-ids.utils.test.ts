@@ -50,6 +50,16 @@ describe('resolveNavigableProjectIdsWrite', () => {
     expect(resolveNavigableProjectIdsWrite([], [])).toBeUndefined();
   });
 
+  // An empty declaration says the view loaded and displays nothing; a missing one leaves open whether
+  // it loaded at all.
+  test('publishes an empty list when nothing was ever published', () => {
+    expect(resolveNavigableProjectIdsWrite([], undefined)).toEqual([]);
+  });
+
+  test('replaces an invalid persisted value with an empty list when nothing is displayed', () => {
+    expect(resolveNavigableProjectIdsWrite([], 'not an array')).toEqual([]);
+  });
+
   test('passes a valid published array through to the comparison', () => {
     expect(resolveNavigableProjectIdsWrite(['projectA', 'projectB'], ['projectA'])).toEqual(
       resolveNavigableProjectIdsWrite(['projectA', 'projectB'], ['projectA']),
