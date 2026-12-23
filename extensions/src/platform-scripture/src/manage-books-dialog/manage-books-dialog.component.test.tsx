@@ -441,3 +441,41 @@ describe('ManageBooksDialog entries that are not yet available', () => {
     expect(tooltip).not.toHaveTextContent(/coming soon/i);
   });
 });
+
+describe('ManageBooksDialog when the backend refuses to change books', () => {
+  const REFUSAL = 'No book was changed because a version of the project could not be saved first.';
+
+  it('says why, and leaves the books and the selection ready for another try', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    // PAPI rejects with a plain object, not an Error
+    const onDeleteBooks = vi.fn().mockRejectedValue({ message: REFUSAL });
+    const onMutationResult = vi.fn();
+    const { container } = render(
+      dialog({
+        initialSection: 'delete',
+        initialSelectedBooks: ['GEN'],
+        onDeleteBooks,
+        onMutationResult,
+      }),
+    );
+    await waitFor(() => expect(isSectionActive('delete')).toBe(true));
+    const footerDelete = () => screen.getByRole('button', { name: /^Delete \d/ });
+    await waitFor(() => expect(footerDelete()).toBeEnabled());
+
+    await user.click(footerDelete());
+    const prompt = await screen.findByRole('alertdialog');
+    await user.click(within(prompt).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(onMutationResult).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: false,
+          errors: [expect.objectContaining({ level: 'error', text: REFUSAL })],
+        }),
+      ),
+    );
+    await waitFor(() => expect(footerDelete()).toBeEnabled());
+    expect(onDeleteBooks).toHaveBeenCalledTimes(1);
+    expect(isBookSelected(container, 'GEN')).toBe(true);
+  });
+});

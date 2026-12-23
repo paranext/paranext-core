@@ -125,6 +125,9 @@ namespace TestParanextDataProvider
         {
             if (_localMethods.TryGetValue(requestType, out _))
                 return base.SendRequestAsync<T>(requestType, requestContents);
+            // As in this repository's own application, which has no version history
+            if (requestType == "command:paratextBibleSendReceive.commitChanges")
+                throw new PlatformUnimplementedException("no version history in tests");
             _sentRequests.Enqueue((requestType, requestContents));
             // Central-registry event registration returns an acceptance boolean; defer to the
             // configurable RegisterEventResponse (defaults to "main accepted", mirroring

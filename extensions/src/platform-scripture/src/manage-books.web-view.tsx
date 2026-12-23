@@ -69,6 +69,7 @@ import {
   GreekEstherTemplatePickerLocalizedStrings,
 } from './greek-esther-template-picker.component';
 import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
+import { stripJsonRpcErrorPrefix } from './json-rpc-error-prefix.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from './scripture-editor-web-view-type.const';
 
@@ -948,7 +949,10 @@ global.webViewComponent = function ManageBooksWebView({
   // ===== Mutation result routing → toasts ====================================
   const onMutationResult = useCallback((result: MutationResult) => {
     const entries: AlertEntry[] = [...result.errors, ...result.warnings];
-    entries.forEach((entry) => {
+    entries.forEach((rawEntry) => {
+      // The dialog turns a thrown backend error into an error entry whose text still has the
+      // network layer's `JSON-RPC Request error (<code>): ` prefix, which is noise to the user.
+      const entry = { ...rawEntry, text: stripJsonRpcErrorPrefix(rawEntry.text) };
       // A write-gate rejection reaches here as an error entry whose text carries the
       // `(SR_EDIT_BLOCKED)` sentinel (the dialog turns a thrown backend error into a
       // MutationResult error) — show the shared "editing paused" warning (self-catching) instead

@@ -67,6 +67,26 @@ internal sealed class ManageBooksService : NetworkObject
     internal const string WriteLockUnavailableFallback =
         "Could not obtain write lock for the project";
 
+    // A window that gave up on one of these requests would report a failure although the books change
+    // a moment later. SaveVersionBeforeBookChanges.SaveVersionTimeLimit bounds the saving instead.
+    private const int NoTimeLimitMs = 0;
+
+    /// <summary>
+    /// Makes sure that a version has the text of the books before delete, copy and import change them.
+    /// </summary>
+    private readonly SaveVersionBeforeBookChanges _versionSaver;
+
+    /// <summary>
+    /// How long after an operation starts its saving may go on. See
+    /// <see cref="SaveVersionBeforeBookChanges.SaveVersionTimeLimit"/>. The setter exists only so
+    /// tests can shorten it.
+    /// </summary>
+    internal TimeSpan SaveVersionTimeLimit
+    {
+        get => _versionSaver.SaveVersionTimeLimit;
+        set => _versionSaver.SaveVersionTimeLimit = value;
+    }
+
     // Delete-guard: non-empty BookNumbers precondition.
     internal const string EmptyBookNumbersKey = "%manageBooks_error_emptyBookNumbers%";
     internal const string EmptyBookNumbersFallback = "BookNumbers must be non-empty";
@@ -128,6 +148,14 @@ internal sealed class ManageBooksService : NetworkObject
     internal const string UnexpectedNullOverlapMessageFallback =
         "Internal error: overlap message was null";
 
+    // Comments shown in version history for the version saved before each book-changing operation.
+    internal const string BeforeDeleteBooksKey = "%versionHistoryCommit_beforeDeleteBooks%";
+    internal const string BeforeDeleteBooksFallback = "Before deleting books";
+    internal const string BeforeCopyBooksKey = "%versionHistoryCommit_beforeCopyBooks%";
+    internal const string BeforeCopyBooksFallback = "Before copying books to this project";
+    internal const string BeforeImportBooksKey = "%versionHistoryCommit_beforeImportBooks%";
+    internal const string BeforeImportBooksFallback = "Before importing books";
+
     private readonly LocalParatextProjects _paratextProjects;
     private readonly ParatextProjectDataProviderFactory _pdpFactory;
 
@@ -140,6 +168,7 @@ internal sealed class ManageBooksService : NetworkObject
     {
         _paratextProjects = paratextProjects;
         _pdpFactory = pdpFactory;
+        _versionSaver = new SaveVersionBeforeBookChanges(papiClient);
     }
 
     /// <summary>
@@ -189,7 +218,7 @@ internal sealed class ManageBooksService : NetworkObject
         new()
         {
             ["deleteBooks"] = Create(
-                "Delete books from a project.",
+                "Delete books from a project. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes. An application without version history changes the books without a version.",
                 [Param("request", "Delete-books request.")],
                 ResultOf("object", "Delete-books result")
             ),
@@ -222,7 +251,7 @@ internal sealed class ManageBooksService : NetworkObject
                 )
             ),
             ["copyBooks"] = Create(
-                "Copy books from a source project to a destination project.",
+                "Copy books from a source project to a destination project. First saves a version of the destination project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes. An application without version history changes the books without a version.",
                 [Param("request", "Copy-books request.")],
                 ResultOf("object", "Copy-books result")
             ),
@@ -250,7 +279,7 @@ internal sealed class ManageBooksService : NetworkObject
                 ResultOf("object", "Validation result")
             ),
             ["importBooks"] = Create(
-                "Import books into a project from files.",
+                "Import books into a project from files. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes. An application without version history changes the books without a version.",
                 [Param("input", "Import-books input.")],
                 ResultOf("object", "Import-books result")
             ),
@@ -350,17 +379,22 @@ internal sealed class ManageBooksService : NetworkObject
     /// Wire entry point for book deletion. Maps to data-contracts.md Section 4.6.
     /// Preconditions (checked in order): BookNumbers non-empty → INVALID_ARGUMENT;
     /// projectId resolves → NOT_FOUND; admin-on-shared-project → PERMISSION_DENIED;
-    /// every requested book present → NOT_FOUND; WriteLock obtainable → UNAVAILABLE.
+    /// every requested book present → NOT_FOUND; version of the project saved →
+    /// FAILED_PRECONDITION; WriteLock obtainable → UNAVAILABLE.
     /// </summary>
     /// <param name="request">Project ID + book numbers to delete.</param>
     /// <returns>Result with success flag, deleted count, warnings, errors.</returns>
-    public Task<DeleteBooksResult> DeleteBooksAsync(DeleteBooksRequest request)
-    {
-        // Bracket the whole deletion in a write scope: rejects (fail-fast) while an automatic
-        // Send/Receive is syncing this project, and keeps the sync's drain waiting until this
-        // mutation completes. Inert in public core — see SendReceiveWriteLock.
-        using var _ = SendReceiveWriteLock.EnterWrite(request.ProjectId);
+    [NetworkTimeout(NoTimeLimitMs)]
+    public Task<DeleteBooksResult> DeleteBooksAsync(DeleteBooksRequest request) =>
+        _versionSaver.ChangeBooksAsync(
+            request.ProjectId,
+            Loc(BeforeDeleteBooksKey, BeforeDeleteBooksFallback),
+            () => CheckDeleteBooks(request),
+            (scrText, writeLock) => DeleteBooks(request, scrText, writeLock)
+        );
 
+    private (ScrText, IEnumerable<int>) CheckDeleteBooks(DeleteBooksRequest request)
+    {
         EnsureBookNumbersNonEmpty(request.BookNumbers);
 
         ScrText scrText = GetProjectOrThrowNotFound(request.ProjectId);
@@ -372,10 +406,18 @@ internal sealed class ManageBooksService : NetworkObject
             );
 
         EnsureAllBooksPresent(scrText, request.BookNumbers, request.ProjectId);
+        return (scrText, request.BookNumbers);
+    }
 
+    private DeleteBooksResult DeleteBooks(
+        DeleteBooksRequest request,
+        ScrText scrText,
+        WriteLock writeLock
+    )
+    {
         try
         {
-            DeleteBooksOrchestrator.DeleteBooks(scrText, ToBookSet(request.BookNumbers));
+            DeleteBooksOrchestrator.DeleteBooks(scrText, ToBookSet(request.BookNumbers), writeLock);
         }
         catch (LockNotObtainedException)
         {
@@ -390,13 +432,11 @@ internal sealed class ManageBooksService : NetworkObject
             .GetExistingProjectDataProvider(request.ProjectId)
             ?.SendFullProjectUpdateEvent();
 
-        return Task.FromResult(
-            new DeleteBooksResult(
-                Success: true,
-                DeletedCount: request.BookNumbers.Length,
-                Warnings: [],
-                Errors: []
-            )
+        return new DeleteBooksResult(
+            Success: true,
+            DeletedCount: request.BookNumbers.Length,
+            Warnings: [],
+            Errors: []
         );
     }
 
@@ -1006,29 +1046,36 @@ internal sealed class ManageBooksService : NetworkObject
     /// Preconditions (checked in order): BookNumbers non-empty →
     /// INVALID_ARGUMENT; From and To project IDs differ → INVALID_ARGUMENT;
     /// both projects resolve → NOT_FOUND; destination not a non-admin
-    /// shared project → PERMISSION_DENIED; orchestrator WriteLock obtainable
-    /// → UNAVAILABLE.
+    /// shared project → PERMISSION_DENIED; version of the destination saved →
+    /// FAILED_PRECONDITION; orchestrator WriteLock obtainable → UNAVAILABLE.
     ///
     /// After a successful copy, calls
     /// <c>_pdpFactory.GetExistingProjectDataProvider(toProjectId)?.SendFullProjectUpdateEvent()</c>
     /// on the DESTINATION PDP (Theme 6).
     /// </summary>
-    public Task<CopyBooksResult> CopyBooksAsync(CopyBooksRequest request)
-    {
-        // Bracket the whole copy in a write scope on the DESTINATION project (the only one written;
-        // the source is read-only): rejects (fail-fast) while it is syncing, and keeps the sync's
-        // drain waiting until this mutation completes. Inert in public core — see
-        // SendReceiveWriteLock.
-        using var _ = SendReceiveWriteLock.EnterWrite(request.ToProjectId);
+    [NetworkTimeout(NoTimeLimitMs)]
+    public Task<CopyBooksResult> CopyBooksAsync(CopyBooksRequest request) =>
+        // The DESTINATION project is the only one written; the source is read-only
+        _versionSaver.ChangeBooksAsync(
+            request.ToProjectId,
+            Loc(BeforeCopyBooksKey, BeforeCopyBooksFallback),
+            () => CheckCopyBooks(request),
+            (toScrText, writeLock) => CopyBooks(request, toScrText, writeLock)
+        );
 
-        EnsureBookNumbersNonEmpty(request.BookNumbers);
-        EnsureDifferentProjects(request.FromProjectId, request.ToProjectId);
-
-        ScrText fromScrText = ResolveProjectOrThrow(
+    private static ScrText ResolveCopySourceOrThrow(CopyBooksRequest request) =>
+        ResolveProjectOrThrow(
             request.FromProjectId,
             PlatformErrorCodes.NotFound,
             $"Source project not found: {request.FromProjectId}"
         );
+
+    private (ScrText, IEnumerable<int>) CheckCopyBooks(CopyBooksRequest request)
+    {
+        EnsureBookNumbersNonEmpty(request.BookNumbers);
+        EnsureDifferentProjects(request.FromProjectId, request.ToProjectId);
+
+        ResolveCopySourceOrThrow(request);
         ScrText toScrText = ResolveProjectOrThrow(
             request.ToProjectId,
             PlatformErrorCodes.NotFound,
@@ -1041,6 +1088,16 @@ internal sealed class ManageBooksService : NetworkObject
                 Loc(AdminRequiredKey, AdminRequiredFallback)
             );
 
+        return (toScrText, request.BookNumbers);
+    }
+
+    private CopyBooksResult CopyBooks(
+        CopyBooksRequest request,
+        ScrText toScrText,
+        WriteLock writeLock
+    )
+    {
+        ScrText fromScrText = ResolveCopySourceOrThrow(request);
         CopyBooksResult result;
         try
         {
@@ -1048,7 +1105,8 @@ internal sealed class ManageBooksService : NetworkObject
                 fromScrText,
                 toScrText,
                 ToBookSet(request.BookNumbers),
-                request.ReplaceEntireBook
+                request.ReplaceEntireBook,
+                writeLock
             );
         }
         catch (LockNotObtainedException)
@@ -1064,7 +1122,7 @@ internal sealed class ManageBooksService : NetworkObject
             .GetExistingProjectDataProvider(request.ToProjectId)
             ?.SendFullProjectUpdateEvent();
 
-        return Task.FromResult(result);
+        return result;
     }
 
     // === NEW IN PT10 ===
@@ -1249,20 +1307,25 @@ internal sealed class ManageBooksService : NetworkObject
     /// Preconditions (checked in order): projectId resolves → NOT_FOUND;
     /// project editable → FAILED_PRECONDITION; admin-on-shared-project →
     /// PERMISSION_DENIED; no overlapping included files → FAILED_PRECONDITION;
-    /// orchestrator WriteLock obtainable → UNAVAILABLE.
+    /// version of the project saved → FAILED_PRECONDITION; orchestrator
+    /// WriteLock obtainable → UNAVAILABLE.
     ///
     /// After a successful import, calls
     /// <c>_pdpFactory.GetExistingProjectDataProvider(projectId)?.SendFullProjectUpdateEvent()</c>
     /// so <c>useProjectSetting('platformScripture.booksPresent')</c>
     /// subscribers re-fetch (Theme 6).
     /// </summary>
-    public Task<ImportBooksResult> ImportBooksAsync(ImportBooksInput request)
-    {
-        // Bracket the whole import in a write scope: rejects (fail-fast) while an automatic
-        // Send/Receive is syncing this project, and keeps the sync's drain waiting until this
-        // mutation completes. Inert in public core — see SendReceiveWriteLock.
-        using var _ = SendReceiveWriteLock.EnterWrite(request.ProjectId);
+    [NetworkTimeout(NoTimeLimitMs)]
+    public Task<ImportBooksResult> ImportBooksAsync(ImportBooksInput request) =>
+        _versionSaver.ChangeBooksAsync(
+            request.ProjectId,
+            Loc(BeforeImportBooksKey, BeforeImportBooksFallback),
+            () => CheckImportBooks(request),
+            (scrText, writeLock) => ImportBooks(request, scrText, writeLock)
+        );
 
+    private (ScrText, IEnumerable<int>) CheckImportBooks(ImportBooksInput request)
+    {
         // Guard 1: project must resolve (NOT_FOUND per Theme 7).
         ScrText scrText = GetProjectOrThrowNotFound(request.ProjectId);
 
@@ -1320,13 +1383,26 @@ internal sealed class ManageBooksService : NetworkObject
                 Loc(WriteLockUnavailableKey, WriteLockUnavailableFallback)
             );
 
+        return (
+            scrText,
+            overlapEntries.Where(entry => entry.Included).Select(entry => entry.BookNum)
+        );
+    }
+
+    private ImportBooksResult ImportBooks(
+        ImportBooksInput request,
+        ScrText scrText,
+        WriteLock writeLock
+    )
+    {
         ImportBooksResult result;
         try
         {
             result = ImportBooksOrchestrator.ImportBooks(
                 scrText,
                 request.Files,
-                request.ReplaceEntireBook
+                request.ReplaceEntireBook,
+                writeLock
             );
         }
         catch (LockNotObtainedException)
@@ -1344,7 +1420,7 @@ internal sealed class ManageBooksService : NetworkObject
             .GetExistingProjectDataProvider(request.ProjectId)
             ?.SendFullProjectUpdateEvent();
 
-        return Task.FromResult(result);
+        return result;
     }
 
     // =====================================================================

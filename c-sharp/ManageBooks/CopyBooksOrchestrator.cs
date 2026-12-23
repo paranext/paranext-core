@@ -651,8 +651,9 @@ public static class CopyBooksOrchestrator
     // Per-book GetText → PutText loop wrapped in a WriteLock on the
     // DESTINATION (INV-002 / INV-C01). Differences from the PT9 original:
     //
-    //   1. PT9 invoked VersioningManager.AlwaysCommit and the
-    //      ChangeBooksInProjectPlan side-effect; both are deferred for PT10
+    //   1. PT9 invoked VersioningManager.AlwaysCommit here; ManageBooksService
+    //      saves the version before it calls this orchestrator. PT9 also invoked
+    //      the ChangeBooksInProjectPlan side-effect, which is deferred for PT10
     //      (tracked in deferred-functionality.md). This is the same scope
     //      boundary applied to DeleteBooksOrchestrator.
     //   2. PT9 catches per-book exceptions and shows a user-facing Alert
@@ -695,13 +696,16 @@ public static class CopyBooksOrchestrator
     /// <param name="toScrText">Destination project (written under WriteLock).</param>
     /// <param name="selectedBooks">Books to copy (canonical ordering via
     /// <see cref="BookSet"/>, Theme 5).</param>
+    /// <param name="heldLock">A lock on the project's text that the caller holds and releases. When
+    /// null, each write obtains its own.</param>
     /// <exception cref="LockNotObtainedException">The destination WriteLock
     /// cannot be obtained (INV-C01).</exception>
     public static CopyBooksResult CopyBooks(
         ScrText fromScrText,
         ScrText toScrText,
         BookSet selectedBooks,
-        bool replaceEntireBook = true
+        bool replaceEntireBook = true,
+        WriteLock? heldLock = null
     )
     {
         // LockNotObtained seam: the wire-layer UNAVAILABLE mapping is exercised
@@ -752,6 +756,7 @@ public static class CopyBooksOrchestrator
                     toScrText,
                     bookNum,
                     replaceEntireBook,
+                    heldLock,
                     domainErrorStrings
                 )
             )
@@ -810,10 +815,10 @@ public static class CopyBooksOrchestrator
     /// exception appends a descriptive entry to <paramref name="errors"/> and
     /// returns <c>false</c> (partial-success contract per Section 4.8).
     ///
-    /// <para><c>ScrText.PutText</c> obtains its own narrow per-(book,chapter)
-    /// <see cref="WriteLock"/> internally and releases it before returning, so
-    /// no outer lock is required here; the INV-C01 contract ("lock released
-    /// after copy") is satisfied by <c>PutText</c>'s own lifetime
+    /// <para>Without <paramref name="heldLock"/>, <c>ScrText.PutText</c> obtains
+    /// its own narrow per-(book,chapter) <see cref="WriteLock"/> internally and
+    /// releases it before returning; the INV-C01 contract ("lock released after
+    /// copy") is then satisfied by <c>PutText</c>'s own lifetime
     /// management.</para>
     /// </summary>
     private static bool TryCopyOneBook(
@@ -821,6 +826,7 @@ public static class CopyBooksOrchestrator
         ScrText toScrText,
         int bookNum,
         bool replaceEntireBook,
+        WriteLock? heldLock,
         List<string> errors
     )
     {
@@ -831,7 +837,7 @@ public static class CopyBooksOrchestrator
             if (replaceEntireBook)
             {
                 // SR-write-gate: exempt — reached only via the gated ManageBooksService.CopyBooksAsync/CopyCustomVersificationAsync (TODO(PT-4210): assess).
-                toScrText.PutText(bookNum, 0, false, sourceUsfm, null);
+                toScrText.PutText(bookNum, 0, false, sourceUsfm, heldLock);
                 return true;
             }
             // Merge path — "Only copy non-existing chapters": write a source
@@ -842,7 +848,14 @@ public static class CopyBooksOrchestrator
             // chapters are still skipped except when
             // the dest book is also empty (preserves the "first copy populates
             // an empty book" path).
-            return TryCopyChaptersFromSource(fromScrText, toScrText, bookNum, sourceUsfm, errors);
+            return TryCopyChaptersFromSource(
+                fromScrText,
+                toScrText,
+                bookNum,
+                sourceUsfm,
+                heldLock,
+                errors
+            );
         }
         catch (Exception ex)
         {
@@ -868,6 +881,7 @@ public static class CopyBooksOrchestrator
         ScrText toScrText,
         int bookNum,
         string sourceUsfm,
+        WriteLock? heldLock,
         List<string> errors
     )
     {
@@ -890,7 +904,7 @@ public static class CopyBooksOrchestrator
         if (!destBookExists)
         {
             // SR-write-gate: exempt — reached only via the gated ManageBooksService.CopyBooksAsync/CopyCustomVersificationAsync (TODO(PT-4210): assess).
-            toScrText.PutText(bookNum, 0, false, sourceUsfm, null);
+            toScrText.PutText(bookNum, 0, false, sourceUsfm, heldLock);
             return true;
         }
 
@@ -943,7 +957,7 @@ public static class CopyBooksOrchestrator
             try
             {
                 // SR-write-gate: exempt — reached only via the gated ManageBooksService.CopyBooksAsync/CopyCustomVersificationAsync (TODO(PT-4210): assess).
-                toScrText.PutText(bookNum, i + 1, false, chapterText, null);
+                toScrText.PutText(bookNum, i + 1, false, chapterText, heldLock);
             }
             catch (Exception ex)
             {
