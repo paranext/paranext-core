@@ -382,6 +382,27 @@ describe('Dock Layout Component', () => {
       expect(next).toEqual({ left: 20, top: 15, width: 760, height: 570 });
     });
 
+    it.each([0.95, 1])(
+      'should keep a cascaded float that asks for %s inside the layout',
+      (share) => {
+        const layout: FloatLayout = {
+          type: 'float',
+          floatSize: { width: 8000, height: 8000 },
+          maxLayoutFraction: share,
+        };
+        const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
+
+        const { left, top, width, height } = getFloatPosition(layout, floatPosition, {
+          width: 600,
+          height: 300,
+        });
+
+        expect({ left, top }).toEqual({ left: DOCK_FLOAT_OFFSET, top: DOCK_FLOAT_OFFSET });
+        expect(left + width).toBeLessThanOrEqual(600);
+        expect(top + height).toBeLessThanOrEqual(300);
+      },
+    );
+
     it('should keep the requested size when it fits within the fraction asked for', () => {
       const layout: FloatLayout = {
         type: 'float',

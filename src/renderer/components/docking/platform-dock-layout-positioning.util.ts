@@ -210,13 +210,19 @@ export function getFloatPosition(
     maxLayoutFraction && maxLayoutFraction > 0 && maxLayoutFraction <= 1
       ? maxLayoutFraction
       : undefined;
+  const getMaxLength = (layoutLength: number, defaultFraction: number) => {
+    if (!requestedFraction) return Math.floor(layoutLength * defaultFraction);
+    // A cascade starts one offset in, so a float as large as the layout would hang over its edge
+    const inset = layout.position === 'center' ? 0 : DOCK_FLOAT_OFFSET;
+    return Math.min(Math.floor(layoutLength * requestedFraction), layoutLength - inset);
+  };
   const width = Math.min(
     requestedSize.width,
-    Math.floor(layoutSize.width * (requestedFraction ?? MAX_FLOAT_WIDTH_FRACTION)),
+    getMaxLength(layoutSize.width, MAX_FLOAT_WIDTH_FRACTION),
   );
   const height = Math.min(
     requestedSize.height,
-    Math.floor(layoutSize.height * (requestedFraction ?? MAX_FLOAT_HEIGHT_FRACTION)),
+    getMaxLength(layoutSize.height, MAX_FLOAT_HEIGHT_FRACTION),
   );
 
   let { left, top } = previousPosition;
