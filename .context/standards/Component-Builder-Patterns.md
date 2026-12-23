@@ -381,8 +381,7 @@ These patterns are enforced by linting rules:
 
 | Prohibited | Allowed | Rule |
 |------------|---------|------|
-| Hardcoded colors (`tw:bg-black`, `tw:text-white`, `tw:text-red-500`, or an arbitrary color value such as `tw:bg-[#fff]`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
-| Shadow classes (`tw:shadow*`, `tw:drop-shadow*`, `tw:inset-shadow*`, `tw:text-shadow*`, with any variant; `*-shadow-none` is fine) | (Avoid in app, extension and web-view code. The strict lint config (`.eslintrc.strict.js`) flags them everywhere outside `lib/`, and CI fails on them. The platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`) | `paranext/no-tailwind-shadows` |
+| Hardcoded colors (`tw:bg-black`, `tw:text-white`, `tw:text-red-500`, an arbitrary color value such as `tw:bg-[#fff]`, or an arbitrary shadow containing a hex color or color function, such as `tw:shadow-[0_1px_2px_#000]`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
 
 **Theme tokens to use**:
 - Backgrounds: `tw:bg-background`, `tw:bg-muted`, `tw:bg-primary`, `tw:bg-secondary`
@@ -417,16 +416,16 @@ If a component owns Ctrl/⌘+wheel for a sub-region of its own, register that li
 ### Define Localized String Keys
 
 ```typescript
-// {feature}.utils.ts
-import { LocalizeKey } from 'platform-bible-utils';
+// {feature}.component.tsx
 
-export const LOCALIZED_STRINGS: LocalizeKey[] = [
+/** Localization keys used by {@link Feature}. Pass to `useLocalizedStrings`. */
+export const {FEATURE}_STRING_KEYS = Object.freeze([
   '%webView_{feature}_title%',
   '%webView_{feature}_submitButton%',
   '%webView_{feature}_cancelButton%',
   '%webView_{feature}_loadingMessage%',
   // Add ALL user-facing strings
-];
+] as const);
 ```
 
 ### Use the useLocalizedStrings Hook
@@ -434,10 +433,10 @@ export const LOCALIZED_STRINGS: LocalizeKey[] = [
 ```typescript
 import { useLocalizedStrings } from '@papi/frontend/react';
 import { useMemo } from 'react';
-import { LOCALIZED_STRINGS } from './{feature}.utils';
+import { {FEATURE}_STRING_KEYS } from './{feature}.component';
 
 global.webViewComponent = function FeatureWebView({ ... }: WebViewProps) {
-  const [localizedStrings] = useLocalizedStrings(useMemo(() => LOCALIZED_STRINGS, []));
+  const [localizedStrings] = useLocalizedStrings(useMemo(() => [...{FEATURE}_STRING_KEYS], []));
 
   return (
     <div>

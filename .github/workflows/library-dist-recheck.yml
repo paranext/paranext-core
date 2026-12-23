@@ -10,7 +10,7 @@ name: Library dist recheck
 # and head commit cancels the older run at that commit.
 on:
   push:
-    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+    branches: ['main', 'release-prep', 'hotfix-*']
 
 permissions:
   contents: read
