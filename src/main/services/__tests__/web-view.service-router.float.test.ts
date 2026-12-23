@@ -76,6 +76,10 @@ vi.mock('@main/services/window-state.service', () => ({
   isWindowClosing: () => false,
   // Driven by the window fixture, so a routed open names a window these tests actually set up
   isWindowTracked: mocks.isWindowTracked,
+  // Every window in these tests has been serving requests before (the router reads this when a
+  // window stops answering); the short shard wait comes from `isWindowReady` in `beforeEach`
+  wasWindowEverReady: () => true,
+  isWindowAbandoned: () => false,
   getFocusedWindowId: mocks.getFocusedWindowId,
   // No test here is about the cross-window raise; the app holding focus is what allows one
   isApplicationFocused: () => true,
@@ -133,6 +137,7 @@ describe('float layouts are untouched by multi-window routing', () => {
     mocks.getReadyWindowIds.mockReturnValue([]);
     mocks.getUnreachableWindowIds.mockReturnValue([]);
     mocks.getAbandonedWindowIds.mockReturnValue([]);
+    // Answering now, so a shard wait for a named window keeps its short bound
     mocks.isWindowReady.mockReturnValue(true);
     mocks.getFocusedWindowId.mockReturnValue('1');
     mocks.settingsGet.mockResolvedValue('power');

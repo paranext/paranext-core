@@ -69,6 +69,10 @@ vi.mock('@main/services/window-state.service', () => ({
   isWindowReady: mocks.isWindowReady,
   isWindowClosing: mocks.isWindowClosing,
   isWindowTracked: mocks.isWindowTracked,
+  // Every window in these tests has been serving requests before (the router reads this when a
+  // window stops answering); the short shard wait comes from `isWindowReady` in `beforeEach`
+  wasWindowEverReady: () => true,
+  isWindowAbandoned: () => false,
   getWindowCreationRank: mocks.getWindowCreationRank,
   getFocusedWindowId: mocks.getFocusedWindowId,
   isApplicationFocused: mocks.isApplicationFocused,
@@ -133,6 +137,7 @@ describe('the focus and withhold-activation guards on a move', () => {
     mocks.getReadyWindowIds.mockReturnValue([]);
     mocks.getUnreachableWindowIds.mockReturnValue([]);
     mocks.getAbandonedWindowIds.mockReturnValue([]);
+    // Answering now, so a shard wait for a named window keeps its short bound
     mocks.isWindowReady.mockReturnValue(true);
     mocks.isWindowClosing.mockReturnValue(false);
     mocks.settingsGet.mockResolvedValue('power');

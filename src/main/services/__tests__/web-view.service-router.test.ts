@@ -10,6 +10,7 @@ import {
 } from '@main/services/web-view.service-router';
 import {
   getRegisteredRouter,
+  trackSettled,
   withoutWindowShard,
   withWindows as withWindowsServingShards,
   type ShardAnnouncementListeners,
@@ -46,7 +47,8 @@ const mocks = vi.hoisted(() => {
     isWindowReady: vi.fn(),
     wasWindowEverReady: vi.fn(),
     isWindowClosing: vi.fn(),
-    isWindowTracked: vi.fn(() => true),
+    isWindowAbandoned: vi.fn<(windowId: string) => boolean>(() => false),
+    isWindowTracked: vi.fn<(windowId: string) => boolean>(() => true),
     getFocusedWindowId: vi.fn(),
     isApplicationFocused: vi.fn(),
     focusWindow: vi.fn(),
@@ -89,6 +91,7 @@ vi.mock('@main/services/window-state.service', () => ({
   isWindowReady: mocks.isWindowReady,
   wasWindowEverReady: mocks.wasWindowEverReady,
   isWindowClosing: mocks.isWindowClosing,
+  isWindowAbandoned: mocks.isWindowAbandoned,
   isWindowTracked: mocks.isWindowTracked,
   getFocusedWindowId: mocks.getFocusedWindowId,
   isApplicationFocused: mocks.isApplicationFocused,
@@ -210,6 +213,8 @@ describe('web view service router', () => {
     mocks.isWindowReady.mockReturnValue(true);
     mocks.wasWindowEverReady.mockReturnValue(true);
     mocks.isWindowClosing.mockReturnValue(false);
+    mocks.isWindowAbandoned.mockReturnValue(false);
+    mocks.isWindowTracked.mockReturnValue(true);
     mocks.getFocusedWindowId.mockReturnValue('1');
     mocks.isApplicationFocused.mockReturnValue(true);
     mocks.settingsGet.mockResolvedValue('power');
@@ -1128,6 +1133,141 @@ describe('web view service router', () => {
       );
 
       forgetWindowWithholding('2');
+    });
+
+    test('waits out the renderer start of a named window that has not finished starting', async () => {
+      // A window can be open, and named by a caller, while its renderer is still loading; it
+      // registers its services only once that is done
+      vi.useFakeTimers();
+      try {
+        const focused = windowShard([]);
+        const named = windowShard([]);
+        // Window 2 is open but has announced no shard yet; it is listed once its renderer is up
+        withWindows({ 1: focused });
+        mocks.isWindowTracked.mockImplementation((windowId: string) =>
+          ['1', '2'].includes(windowId),
+        );
+        mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
+        const router = await getRouter();
+
+        const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
+        const openingWatch = trackSettled(opening);
+
+        await vi.advanceTimersByTimeAsync(12_000);
+        withWindows({ 1: focused, 2: named });
+        // Well short of the start-up bound: what ends the wait is the announcement, not the bound
+        await vi.advanceTimersByTimeAsync(100);
+        expect(openingWatch.hasSettled()).toBe(true);
+
+        await expect(opening).resolves.toBe('opened');
+        expect(named.openWebView).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('does not open into a named window whose close is decided while it is still starting', async () => {
+      // The wait for a window that has not finished starting is long enough for its close to be
+      // decided in the meantime, and a closing window still registers before it goes
+      vi.useFakeTimers();
+      try {
+        const focused = windowShard([]);
+        const named = windowShard([]);
+        withWindows({ 1: focused });
+        mocks.isWindowTracked.mockImplementation((windowId: string) =>
+          ['1', '2'].includes(windowId),
+        );
+        mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
+        const router = await getRouter();
+
+        const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
+        opening.catch(() => undefined);
+
+        await vi.advanceTimersByTimeAsync(12_000);
+        mocks.isWindowClosing.mockImplementation((windowId: string) => windowId === '2');
+        await vi.advanceTimersByTimeAsync(100);
+        withWindows({ 1: focused, 2: named });
+        await vi.runAllTimersAsync();
+
+        await expect(opening).rejects.toThrow(/that window is closing/);
+        expect(named.openWebView).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('does not open into a named window that goes away while it is still starting', async () => {
+      // A close that completes clears the closing mark along with the window, so the window being
+      // gone has to be asked separately
+      vi.useFakeTimers();
+      try {
+        const focused = windowShard([]);
+        const named = windowShard([]);
+        withWindows({ 1: focused });
+        mocks.isWindowTracked.mockImplementation((windowId: string) =>
+          ['1', '2'].includes(windowId),
+        );
+        mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
+        const router = await getRouter();
+
+        const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
+        opening.catch(() => undefined);
+
+        await vi.advanceTimersByTimeAsync(12_000);
+        withWindows({ 1: focused, 2: named });
+        // The window announced its shard on its way out, and is gone by the time the open looks again
+        mocks.isWindowTracked.mockImplementation((windowId: string) => windowId === '1');
+        await vi.runAllTimersAsync();
+
+        await expect(opening).rejects.toThrow(/that window has closed/);
+        expect(named.openWebView).not.toHaveBeenCalled();
+        expect(focused.openWebView).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('gives a named window that is answering only the short wait for its shard', async () => {
+      // A window that was serving requests only has registration skew to wait out, so a shard that
+      // has not come within that allowance is reported rather than waited on
+      vi.useFakeTimers();
+      try {
+        const focused = windowShard([]);
+        const named = windowShard([]);
+        withWindows({ 1: focused });
+        mocks.isWindowTracked.mockImplementation((windowId: string) =>
+          ['1', '2'].includes(windowId),
+        );
+        const router = await getRouter();
+
+        const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
+        opening.catch(() => undefined);
+
+        await vi.advanceTimersByTimeAsync(6_000);
+        withWindows({ 1: focused, 2: named });
+        await vi.runAllTimersAsync();
+
+        await expect(opening).rejects.toThrow('is not available');
+        expect(named.openWebView).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('refuses a named window that was given up on without waiting for it', async () => {
+      // A window whose renderer kept dying is left down for good, so nothing will ever register in
+      // it. No fake timers here on purpose: needing them would mean the refusal waited first.
+      const focused = windowShard([]);
+      withWindows({ 1: focused });
+      mocks.isWindowTracked.mockImplementation((windowId: string) => ['1', '2'].includes(windowId));
+      mocks.isWindowReady.mockImplementation((windowId: string) => windowId !== '2');
+      mocks.isWindowAbandoned.mockImplementation((windowId: string) => windowId === '2');
+      const router = await getRouter();
+
+      await expect(
+        router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' }),
+      ).rejects.toThrow(/that window stopped working/);
+      expect(focused.openWebView).not.toHaveBeenCalled();
     });
 
     test('fails rather than guessing when the named window does not exist', async () => {
