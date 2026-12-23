@@ -138,7 +138,8 @@
       "src/renderer/components/docking/simple-layout.builder.ts",
       "src/renderer/components/docking/simple-layout.data.ts",
       "extensions/src/platform-scripture/src/main.ts",
-      "c-sharp/Projects/ParatextProjectDataProvider.cs"
+      "c-sharp/Projects/ParatextProjectDataProvider.cs",
+      "lib/platform-bible-react/src/components/shadcn-ui/popover.tsx"
     ]
   },
   "find-follows-read-only-project-simple.spec.ts": {

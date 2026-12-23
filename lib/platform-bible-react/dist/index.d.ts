@@ -3081,17 +3081,20 @@ export declare const PopoverPortalContainerProvider: ({ container, children, }: 
  * By default the content is capped to the height Radix has available on whichever side it lands
  * (`max-h-(--radix-popover-content-available-height)`) and scrolls whatever does not fit
  * (`overflow-y-auto`, plus `overflow-x-hidden` so the y-axis scroller cannot promote the x-axis to
- * `auto`). Two consequences to know about:
+ * `auto`). Three consequences to know about:
  *
  * - The content is a scroll container, so a floating child that is not portaled out gets clipped
- *   rather than overflowing. Portal nested popovers in with `PopoverPortalContainerProvider`.
+ *   rather than overflowing. Floating children must portal out to escape the scroller; Radix
+ *   content does by default, so don't render one inline.
  * - A child whose own `overflow` is not `visible` shrinks inside the capped flex column on its
  *   own, because that gives it an automatic minimum size of 0 — a `Command`/`CommandList` pair
  *   keeps its search input in place and scrolls the list with no extra classes. A child that does
  *   NOT manage its own overflow is sized by its content instead, so it holds the column open and
  *   the outer scroller here is what makes the overspill reachable.
  * - A `Popover.Arrow` sits outside the content's box, so the scroller clips it. A popover with an
- *   arrow opts out (`tw:max-h-[none] tw:overflow-visible`) and scrolls an inner wrapper instead.
+ *   arrow opts out (`tw:max-h-[none] tw:overflow-visible`; the brackets matter: `cn` doesn't treat
+ *   the unbracketed `max-h-none` as replacing the default cap, so both classes would remain) and
+ *   scrolls an inner wrapper instead.
  *
  * Pass `className` to override any of these.
  */
