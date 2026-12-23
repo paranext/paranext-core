@@ -231,7 +231,7 @@ export function ArticleRenderer({
                         aria-label={inlineImageOpenLabel}
                         data-testid={`article-image-${imageId}`}
                         onClick={() => onImageClick(imageId)}
-                        className="tw:overflow-hidden tw:rounded tw:border tw:border-border tw:bg-muted/30 tw:p-0"
+                        className="tw:overflow-hidden tw:rounded tw:border tw:border-border tw:bg-muted/30 tw:p-0 tw:focus-visible:outline-hidden tw:focus-visible:ring-2 tw:focus-visible:ring-ring"
                       >
                         {url ? (
                           <img

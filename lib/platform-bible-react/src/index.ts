@@ -380,6 +380,7 @@ export {
   isRunningInWebView,
   shouldSuppressFocusReturn,
   useDismissOnWindowBlur,
+  type DismissOnWindowBlurOptions,
 } from './hooks/use-dismiss-on-window-blur.hook';
 export { useHasContentBelow } from './hooks/use-has-content-below.hook';
 export {

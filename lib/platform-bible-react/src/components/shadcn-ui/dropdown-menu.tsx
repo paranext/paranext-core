@@ -10,6 +10,8 @@ import {
 } from '@/context/menu.context';
 // CUSTOM: Dismiss the menu when the window blurs (a click into another iframe)
 import { useDismissOnWindowBlur } from '@/hooks/use-dismiss-on-window-blur.hook';
+// CUSTOM: Hide the trigger's focus ring when a pointer close returns focus to it
+import { useQuietFocusReturn } from '@/hooks/use-quiet-focus-return.hook';
 // CUSTOM: Import readDirection for RTL support
 import { Direction, readDirection } from '@/utils/dir-helper.util';
 import { cn } from '@/utils/shadcn-ui/utils';
@@ -120,7 +122,7 @@ function DropdownMenuContent({
   style,
   children,
   // CUSTOM: Destructure ref (a regular prop in React 19) and onCloseAutoFocus so
-  // useDismissOnWindowBlur can compose them with its own
+  // useQuietFocusReturn and useDismissOnWindowBlur can compose them with their own
   ref,
   onCloseAutoFocus,
   ...props
@@ -133,7 +135,15 @@ function DropdownMenuContent({
   // root menu. The returned ref callback also forwards the caller's ref, and the returned
   // onCloseAutoFocus also keeps focus out of another frame on close and, after the OS window was
   // deactivated, returns focus to the trigger itself, while still calling the caller's handler.
-  const blurDismissProps = useDismissOnWindowBlur({ ref, onCloseAutoFocus });
+  // CUSTOM: Added useQuietFocusReturn so a menu closed with the pointer returns focus to its trigger
+  // without showing the focus ring there. It wraps the caller's onCloseAutoFocus, which still runs.
+  const quietOnCloseAutoFocus = useQuietFocusReturn(onCloseAutoFocus);
+  // CUSTOM: shouldRestoreLostFocus returns focus to the trigger after a click on empty space, which
+  // Radix skips for a non-modal menu
+  const blurDismissProps = useDismissOnWindowBlur(
+    { ref, onCloseAutoFocus: quietOnCloseAutoFocus },
+    { shouldRestoreLostFocus: true },
+  );
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content

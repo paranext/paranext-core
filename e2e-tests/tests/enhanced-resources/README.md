@@ -27,11 +27,11 @@ These tests are **not** wired into CI (`test:e2e:smoke`).
 
 ## What is here
 
-Seventeen spec files, plus `test-helpers.ts` (dock and Enhanced Resource helpers) and
+Eighteen spec files, plus `test-helpers.ts` (dock and Enhanced Resource helpers) and
 `scripture-text-grid.page.ts` (page helpers for the Text Collection grid). Each has one of two
 statuses.
 
-**Runs locally against a prepared app** (7 files). Someone runs them by hand when they change the
+**Runs locally against a prepared app** (8 files). Someone runs them by hand when they change the
 feature:
 
 - `scripture-text-grid.spec.ts`, `scripture-text-grid-verse-row.spec.ts`,
@@ -41,6 +41,9 @@ feature:
   which resources qualify.
 - `enhanced-resource-content-zoom.spec.ts` — content zoom in the Enhanced Resource window.
 - `enhanced-resources-image-render.spec.ts` — images render in an Enhanced Resource.
+- `enhanced-resources-focus-rings.spec.ts` — focus rings on the Semantic Domain Viewer's breadcrumb
+  segments and an article's inline image buttons. Its image test skips itself when none of the
+  first few encyclopedia articles has an inline image.
 
 **Parked** (10 files). The Enhanced Resources feature was built
 experimentally and is still to be finished (epic PT-2021, "Enhanced Resources"). These files are its
@@ -75,7 +78,7 @@ To bring a parked file back into use:
 
 ### What collects this suite
 
-The 7 locally-run files are collected by `playwright-cdp.config.ts`, which testIgnores `smoke`,
+The 8 locally-run files are collected by `playwright-cdp.config.ts`, which testIgnores `smoke`,
 `isolated`, `_example`, `manage-books` and `markers-checklist` but not this directory. There is no
 dedicated npm script, and nothing in CI runs it. The 10 parked files are testIgnored there
 (`PARKED_ENHANCED_RESOURCES_SPECS`), so no config collects them.
@@ -103,5 +106,5 @@ Simple-mode app fails fast with that message. Set
 The `no-silent-skips` reporter (`e2e-tests/reporters/`) fails a run in which tests are reported
 skipped that nobody asked to skip, so a run of this suite is watched by it.
 
-**Size:** 17 spec files — 171 `test(...)` declarations in all, of which 45 are `test.fixme(...)`;
-the 7 locally-run files hold 35 and no `test.fixme(...)`, the 10 parked files 136.
+**Size:** 18 spec files — 173 `test(...)` declarations in all, of which 45 are `test.fixme(...)`;
+the 8 locally-run files hold 37 and no `test.fixme(...)`, the 10 parked files 136.

@@ -1309,6 +1309,18 @@ describe('ModelTextPanel changing a model text the user chose', () => {
     // The row spans the panel edge to edge from its top, so a ring drawn outside it is clipped on
     // three sides and the focused header shows almost no indicator.
     const header = await screen.findByRole('button', { name: CHANGE_WEB });
+    expect(header).toHaveClass(
+      'tw:not-[:where([data-quiet-focus])]:focus-visible:ring-3',
+      'tw:focus-visible:ring-inset',
+    );
+  });
+
+  it('draws the focus ring inside the row on a plain label header too', async () => {
+    renderUserChosenWeb({ modelTextsState: readyState(configuredModelText('uid-web')) });
+
+    // A plain label has no `Button` classes to draw its ring, and it is a tab stop
+    const header = await screen.findByTestId('model-text-header');
+    expect(header).toHaveAttribute('tabindex', '0');
     expect(header).toHaveClass('tw:focus-visible:ring-3', 'tw:focus-visible:ring-inset');
   });
 

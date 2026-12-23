@@ -51,6 +51,12 @@ export interface ButtonProps extends React$1.ComponentProps<"button">, VariantPr
  * The Button component displays a button or a component that looks like a button. The component is
  * built and styled by Shadcn UI.
  *
+ * To restyle its focus ring or border through `className`, write the class with the variant
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:` (for example
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:ring-0`), as the Button's own focus classes
+ * are. A plain `tw:focus-visible:` class can lose to them, since tailwind-merge treats the two
+ * variants as different and keeps both.
+ *
  * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/button}
  */
 export declare function Button({ className, variant, size, asChild, ...props }: ButtonProps): import("react/jsx-runtime").JSX.Element;
@@ -4020,7 +4026,15 @@ export declare function SelectValue({ ...props }: React$1.ComponentProps<typeof 
 export type SelectTriggerProps = React$1.ComponentProps<typeof SelectPrimitive.Trigger> & {
 	size?: "sm" | "default";
 };
-/** @inheritdoc Select */
+/**
+ * The button that opens a {@link Select}.
+ *
+ * To restyle its focus ring or border through `className`, write the class with the variant
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:` (for example
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:ring-0`), as the trigger's own focus classes
+ * are. A plain `tw:focus-visible:` class can lose to them, since tailwind-merge treats the two
+ * variants as different and keeps both.
+ */
 export declare function SelectTrigger({ className, size, children, ...props }: SelectTriggerProps): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Select */
 export declare function SelectContent({ className, children, position, align, style, onCloseAutoFocus, ...props }: React$1.ComponentProps<typeof SelectPrimitive.Content>): import("react/jsx-runtime").JSX.Element;
@@ -4751,6 +4765,20 @@ type DismissOnWindowBlurProps<T extends HTMLElement> = {
 	onCloseAutoFocus?: (event: Event) => void;
 };
 /**
+ * Settings for {@link useDismissOnWindowBlur}.
+ *
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export type DismissOnWindowBlurOptions = {
+	/**
+	 * Whether to return focus to the trigger after a press outside that left focus on nothing. Radix
+	 * skips its own focus return after an outside press on a surface that is not modal, so pressing
+	 * empty space would drop focus to `<body>`. Focus is never taken from a control the user pressed.
+	 * Defaults to `false`.
+	 */
+	shouldRestoreLostFocus?: boolean;
+};
+/**
  * Treats the window losing focus as a press outside the calling surface, so an open menu or popover
  * dismisses itself.
  *
@@ -4810,13 +4838,14 @@ type DismissOnWindowBlurProps<T extends HTMLElement> = {
  * @param props The caller's `ref` and `onCloseAutoFocus` for the Radix Content. Both still work:
  *   the ref receives the element too, and the caller's handler runs first and can itself prevent
  *   the default.
+ * @param options See {@link DismissOnWindowBlurOptions}
  * @returns `ref`: ref callback to attach to the surface's content element. The element is `null`
  *   while the surface is closed, which makes the blur a no-op. Its identity is stable unless
  *   `props.ref` changes. `onCloseAutoFocus`: handler to pass to the content. Spread both onto the
  *   Radix Content.
  * @experimental This export is unstable and may change shape or disappear without notice
  */
-export declare function useDismissOnWindowBlur<T extends HTMLElement>({ ref: forwardedRef, onCloseAutoFocus: forwardedOnCloseAutoFocus, }: DismissOnWindowBlurProps<T>): {
+export declare function useDismissOnWindowBlur<T extends HTMLElement>({ ref: forwardedRef, onCloseAutoFocus: forwardedOnCloseAutoFocus }: DismissOnWindowBlurProps<T>, { shouldRestoreLostFocus }?: DismissOnWindowBlurOptions): {
 	/** Ref callback for the Radix Content; also forwards the caller's ref */
 	ref: React$1.RefCallback<T>;
 	/** Close-auto-focus handler for the Radix Content; also calls the caller's handler */

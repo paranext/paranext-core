@@ -12,6 +12,8 @@ import {
 } from '@/context/menu.context';
 // CUSTOM: Dismiss the menu when the window blurs (a click into another iframe)
 import { useDismissOnWindowBlur } from '@/hooks/use-dismiss-on-window-blur.hook';
+// CUSTOM: Hide the trigger's focus ring when a pointer close returns focus to it
+import { useQuietFocusReturn } from '@/hooks/use-quiet-focus-return.hook';
 // CUSTOM: Import the shared z-index constant so the menubar joins the same overlay tier as popover,
 // select, dropdown-menu and context-menu instead of falling back to Tailwind's tw:z-50. The tooltip
 // tier is documented as sitting above "the menubar", which is only true once the menubar is
@@ -109,7 +111,7 @@ function MenubarContent({
   // CUSTOM: Pull `style` out so the shared z-index can be applied under any caller-supplied style
   style,
   // CUSTOM: Destructure ref (a regular prop in React 19) and onCloseAutoFocus so
-  // useDismissOnWindowBlur can compose them with its own
+  // useQuietFocusReturn and useDismissOnWindowBlur can compose them with their own
   ref,
   onCloseAutoFocus,
   ...props
@@ -120,7 +122,15 @@ function MenubarContent({
   // menu. The returned ref callback also forwards the caller's ref, and the returned
   // onCloseAutoFocus also keeps focus out of another frame on close and, after the OS window was
   // deactivated, returns focus to the trigger itself, while still calling the caller's handler.
-  const blurDismissProps = useDismissOnWindowBlur({ ref, onCloseAutoFocus });
+  // CUSTOM: Added useQuietFocusReturn so a menu closed with the pointer returns focus to its trigger
+  // without showing the focus ring there. It wraps the caller's onCloseAutoFocus, which still runs.
+  const quietOnCloseAutoFocus = useQuietFocusReturn(onCloseAutoFocus);
+  // CUSTOM: shouldRestoreLostFocus returns focus to the trigger after a click on empty space, which
+  // Radix skips for a menubar
+  const blurDismissProps = useDismissOnWindowBlur(
+    { ref, onCloseAutoFocus: quietOnCloseAutoFocus },
+    { shouldRestoreLostFocus: true },
+  );
   return (
     <MenubarPortal>
       <MenubarPrimitive.Content

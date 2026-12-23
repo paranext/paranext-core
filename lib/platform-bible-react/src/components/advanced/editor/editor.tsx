@@ -81,9 +81,12 @@ export function Editor({
 
   return (
     // CUSTOM: Added `className` prop
+    // CUSTOM: Added the has-[[contenteditable=true]:focus-visible] border and ring, so keyboard
+    // focus in the text area is shown around the whole bordered editor, as input-group does. The
+    // content editable itself draws no outline, so without these the editor had no focus indicator.
     <div
       className={cn(
-        'pr-twp tw:overflow-hidden tw:rounded-lg tw:border tw:bg-background tw:shadow',
+        'pr-twp tw:overflow-hidden tw:rounded-lg tw:border tw:bg-background tw:shadow tw:has-[[contenteditable=true]:focus-visible]:border-ring tw:has-[[contenteditable=true]:focus-visible]:ring-3 tw:has-[[contenteditable=true]:focus-visible]:ring-ring/50',
         className,
       )}
     >
