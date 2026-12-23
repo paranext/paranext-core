@@ -115,8 +115,8 @@ export const WHOLESALE_COPIED_EXTENSIONS = ['evil'];
 /**
  * The trees `ParanextDataProvider.csproj` copies into the .NET publish output verbatim.
  *
- * `<Content Include="assets\**\*.*">` and `<Content Include="base-directory-assets\*.*">` put them
- * beside the executable, and `electron-builder.json5` packs the whole publish directory as
+ * `<Content Include="assets\**\*.*">` and `<Content Include="base-directory-assets\**\*.*">` put
+ * them beside the executable, and `electron-builder.json5` packs the whole publish directory as
  * `./dotnet/` - so they reach every installer by the same mechanism an extension's `assets/` does,
  * and are equally invisible to a pipeline that reads webpack manifests and npm lockfiles.
  *

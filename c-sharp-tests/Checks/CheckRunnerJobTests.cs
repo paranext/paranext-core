@@ -368,6 +368,50 @@ internal class CheckRunnerJobTests : PapiTestBase
         Assert.That(results, Is.Empty);
     }
 
+    /// <summary>
+    /// A no-break space inside each quote mark, where the Quotation rules set no space. Only a
+    /// project that allows invisible characters checks the spaces next to quote marks.
+    /// </summary>
+    private const string NoBreakSpacesInsideQuoteMarks =
+        "He said, \u201C\u00A0hello there.\u00A0\u201D Then he left.";
+
+    [Test]
+    public void UnexpectedWhitespaceNextToQuoteMarks_InvisibleCharactersAllowed_IsReported()
+    {
+        QuotationRulesTestHelper.SetValidQuotationRules(_scrText);
+        _scrText.Settings.AllowInvisibleChars = true;
+        PutBook(1, NoBreakSpacesInsideQuoteMarks);
+
+        var (final, results) = RunJob(CreateRunner(), [s_quotationCheckId], 1);
+
+        Assert.That(final.Status, Is.EqualTo(CheckJobStatus.Completed), final.Error);
+        Assert.That(final.CheckErrors, Is.Null);
+        Assert.That(
+            results.Select(r => r.MessageFormatString),
+            Is.EquivalentTo(
+                new[]
+                {
+                    "Opening quote mark followed by unexpected whitespace: U+00A0 (Other whitespace or invisible character)",
+                    "Closing quote mark preceded by unexpected whitespace: U+00A0 (Other whitespace or invisible character)",
+                }
+            )
+        );
+    }
+
+    [Test]
+    public void UnexpectedWhitespaceNextToQuoteMarks_InvisibleCharactersNotAllowed_IsNotChecked()
+    {
+        QuotationRulesTestHelper.SetValidQuotationRules(_scrText);
+        _scrText.Settings.AllowInvisibleChars = false;
+        PutBook(1, NoBreakSpacesInsideQuoteMarks);
+
+        var (final, results) = RunJob(CreateRunner(), [s_quotationCheckId], 1);
+
+        Assert.That(final.Status, Is.EqualTo(CheckJobStatus.Completed), final.Error);
+        Assert.That(final.CheckErrors, Is.Null);
+        Assert.That(results, Is.Empty);
+    }
+
     [Test]
     public void LookUpCheckSetupStatus_IsExposedAndIsCheckSetupFollowsIt()
     {

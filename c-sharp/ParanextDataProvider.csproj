@@ -178,10 +178,14 @@
       ranges. As of 18 Nov 2024, this file is copied from a Paratext 9.4 installation. See
       `Paratext/ResourceCreator/Program.cs` and `Paratext/ParatextData/GeoLocationData.cs` for more
       information on this file and how to generate it.
+
+      AutoReplace/DefaultAutoReplace.txt is the default autoreplace list ParatextData reads from
+      the application's folder. The Quotations check names the unexpected whitespace characters
+      it reports from it. If it is missing, a run that has such a character to report fails.
     -->
-    <Content Include="base-directory-assets\*.*">
+    <Content Include="base-directory-assets\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <TargetPath>%(Filename)%(Extension)</TargetPath>
+      <TargetPath>%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
     </Content>
   </ItemGroup>
 
