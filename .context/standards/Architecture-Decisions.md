@@ -8176,6 +8176,73 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   cross-check that confirm the list is complete cannot run. How the extension templates come to
   write those manifests is `adr-notices-manifest-plugin-copied-into-templates`.
 
+## adr-number-settings-save-through-typed-settings: The Number settings are one computed project setting that saves every field through ParatextData's typed settings
+
+- **Date:** 2026-12-18
+- **Status:** Proposed — `platformScripture.numberSettings` is `@experimental`. The first consumer
+  is the Checking Assistant's Number settings window.
+- **Context:** The Numbers check reads the project's Number settings: twelve Settings.xml keys,
+  two of them for a required space character. A raw `getSetting` of one of those keys returns only
+  what is stored, and throws when nothing is, since no default is registered for it. Four of them
+  (initial, medial and final punctuation, and ordinals) read as Paratext's default only until
+  `NumberSettingsHaveBeenReviewed` is set, and as empty after: ParatextData's typed project
+  settings apply that rule, a raw read does not. A raw `setSetting` writes one key and saves
+  Settings.xml once per key, so a window saving the whole set could stop half way.
+- **Decision:**
+  - The Paratext project data provider computes a hidden project setting,
+    `platformScripture.numberSettings`, beside `platformScripture.copyrightNotice`. Get reads every
+    field through `ProjectSettings`' typed Number properties, so Paratext's defaults and the
+    reviewed rule come from ParatextData and are not copied.
+  - Unlike the other computed settings it can be saved. `SetProjectSetting` checks the whole
+    object first, then writes every field through the typed setters inside its existing
+    Send/Receive write scope, with one `Settings.xml` save and one setting update event. The check
+    refuses control characters, which Paratext can read back as nothing, and characters
+    Settings.xml can't hold. If the write or the save fails, `SettingsSave.WriteAllOrNothing` puts
+    the settings in memory back as they were, so no later read or save carries what wasn't saved.
+  - A save takes spaces out of the three punctuation fields, as Paratext 9's window does.
+  - An emptied field of the four is stored as empty when the object says the settings are
+    reviewed, as Paratext 9's window stores it. When it says they aren't, the field is left
+    unstored, so the reviewed rule decides how it reads: saving a read with
+    `haveBeenReviewed: false` brings Paratext's defaults back. A space character's key is stored
+    only when a character is chosen.
+  - A side's space may be any one space character, not only the eight the window offers, so a
+    project that stores another reads it and can save it back.
+  - A save is refused on a Study Bible Additions project. Its Numbers check reads the settings of
+    the project the merged Study Bible takes its settings from, which is the base project, so
+    Number settings saved there would apply nowhere, and a later read would show rules not in
+    effect. A read there gives the base project's settings (`ScrText.SettingsScrText`),
+    whatever the project stores itself.
+  - An auxiliary resource reads any Number setting it doesn't store from its base
+    (`ProjectSettings.DelegatedText`), while its Numbers check uses its own settings. ParatextData
+    keeps no flag for Number settings (only one for Scripture reference settings), so there a save
+    stores every field, empty ones as empty, and the settings become its own. A daughter project or
+    a back translation keeps its own settings, so the rule above applies to it.
+  - Only project administrators may save it: `SetProjectSetting` refuses anyone else, through the
+    same gate as the project's language and referenced projects, so no caller can bypass the
+    window. The window still checks too, and is read-only for others. A raw `setSetting` of one of
+    the keys stays ungated, as every other key's is.
+  - `projectSettings.json` must register a default; it registers what a project with nothing
+    stored reads, and `NumberSettingsSettingTests`
+    `PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads` pins the
+    two together so the registered copy can't drift.
+- **Alternatives:**
+  - One project setting per key, each mapped to its Settings.xml name: no defaults, no reviewed
+    rule, and one save per key.
+  - A data type on a new data provider: the settings are project settings, which the project data
+    provider already serves with its write gate and update events.
+  - Always storing an emptied field as empty: it would read as empty before review too, so a save
+    with `haveBeenReviewed: false` could not bring the defaults back.
+  - Always leaving an emptied field unstored: users would see no difference once the settings are
+    reviewed, but Settings.xml would differ from what Paratext 9 stores.
+- **Consequences:**
+  - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
+  - In an auxiliary resource, an emptied field reads as empty even before review, because leaving
+    it unstored would read the base project's value.
+  - A Study Bible Additions project's Number settings are changed only in its base project. Its
+    subscribers, and those of an auxiliary resource that reads its base project's settings, get no
+    setting update when the base project's are saved.
+  - The Quotation rules can follow the same pattern when they get a window.
+
 ## adr-offered-interface-languages-allowlist: The interface languages offered to users are an explicit allowlist, not a coverage rule
 
 - **Date:** 2026-09-25

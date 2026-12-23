@@ -3309,6 +3309,152 @@ declare module 'platform-scripture' {
     | 'NotSelected'
     // Keeps autocomplete for the known values while allowing any other string
     | (string & {});
+
+  /**
+   * A space Paratext's Number settings window offers to require next to a number: em, en, simple,
+   * no-break, narrow no-break, thin, hair or ideographic space
+   *
+   * @experimental
+   */
+  export type NumberSettingsSpaceCharacter =
+    | '\u2003'
+    | '\u2002'
+    | ' '
+    | '\u00A0'
+    | '\u202F'
+    | '\u2009'
+    | '\u200A'
+    | '\u3000';
+
+  /**
+   * The project's Number settings, which tell the Numbers check how the project writes numbers: the
+   * value of the `platformScripture.numberSettings` project setting.
+   *
+   * Reading goes through ParatextData's typed project settings, so Paratext's defaults come from
+   * ParatextData. A project that stores no Number settings reads Paratext's defaults, with
+   * `haveBeenReviewed` false. Until `haveBeenReviewed` is true, an initial, medial or final
+   * punctuation field, or the ordinals field, that nothing is stored for reads as Paratext's
+   * default. Once it is true, the same field reads as empty.
+   *
+   * Saving writes every field through the same typed settings, in one write and one `Settings.xml`
+   * save, and sends one setting update:
+   *
+   * - The whole object is refused, and nothing written, if any field holds a value Paratext can't
+   *   store (for example a decimal point that isn't one character, or a control character in any
+   *   field), or while an automatic Send/Receive of the project is running. Callers must handle
+   *   that sync-blocked error. A save that fails part way, for example because `Settings.xml` can't
+   *   be written, leaves the settings as they were.
+   * - `haveBeenReviewed` is written as given.
+   * - Spaces are taken out of the initial, medial and final punctuation.
+   * - An emptied initial, medial or final punctuation field, or an emptied ordinals field, is stored
+   *   as empty when `haveBeenReviewed` is true, as Paratext 9 stores it. When it is false, the
+   *   field is left unstored, so saving a read with `haveBeenReviewed: false` brings Paratext's
+   *   defaults back for those fields.
+   * - A save is always refused on a published resource, and on a Study Bible Additions project, whose
+   *   Numbers check uses its base project's Number settings. A read there gives the base project's
+   *   settings, whatever the project stores itself.
+   * - An auxiliary resource reads any Number setting it doesn't store from its base project, so a
+   *   save there stores every field and the settings become its own. There an emptied field reads
+   *   as empty even before review.
+   * - `resetSetting` saves the registered default, which is what a project with nothing stored reads,
+   *   as ordinary values. So it is refused on a Study Bible Additions project, and on an auxiliary
+   *   resource it stores Paratext's defaults rather than going back to the base project's
+   *   settings.
+   * - The setting update comes only from the project saved. A Study Bible Additions project or an
+   *   auxiliary resource that reads its base project's Number settings sends none when the base
+   *   project's are saved, so read them again after such a save.
+   * - Only a project administrator may save it; anyone else's save is refused. A window should still
+   *   check `platform.isCurrentUserAdministrator` and be read-only for others.
+   *
+   * @experimental
+   */
+  export type NumberSettings = {
+    /**
+     * The decimal point: one character. `Settings.xml`: `NumberDecimalPoint`
+     *
+     * @experimental
+     */
+    decimalPoint: string;
+    /**
+     * The thousands separator: empty or one character. `Settings.xml`: `NumberThousandsSeparator`
+     *
+     * @experimental
+     */
+    thousandsSeparator: string;
+    /**
+     * How digits are grouped: `western` in threes (123,456,789), `indian` in threes and then twos
+     * (12,34,56,789). `Settings.xml`: `HindiUrduNumberGrouping`
+     *
+     * @experimental
+     */
+    grouping: 'western' | 'indian';
+    /**
+     * The marks that may come before a number, with no spaces between them. `Settings.xml`:
+     * `NumberInitialPunctuation`
+     *
+     * @experimental
+     */
+    initialPunctuation: string;
+    /**
+     * The marks that may come between the digits of a number, with no spaces between them.
+     * `Settings.xml`: `NumberMedialPunctuation`
+     *
+     * @experimental
+     */
+    medialPunctuation: string;
+    /**
+     * The marks that may come after a number, with no spaces between them. `Settings.xml`:
+     * `NumberFinalPunctuation`
+     *
+     * @experimental
+     */
+    finalPunctuation: string;
+    /**
+     * The space before a number: `notAllowed`, `any` space, or the one space character required.
+     * `Settings.xml` keeps which sides need a space in `NumberSpacing`, and the character in
+     * `NumberSpaceBeforeChar` only when one is chosen. Paratext's window offers the
+     * {@link NumberSettingsSpaceCharacter} spaces, but a project may store another space character:
+     * it reads as stored, and a save accepts any one space character.
+     *
+     * @experimental
+     */
+    spaceBefore:
+      | 'notAllowed'
+      | 'any'
+      | NumberSettingsSpaceCharacter
+      // Keeps autocomplete for the known values while allowing any other space character
+      | (string & {});
+    /**
+     * The space after a number, as `spaceBefore`. `Settings.xml`: `NumberSpaceAfterChar`
+     *
+     * @experimental
+     */
+    spaceAfter:
+      | 'notAllowed'
+      | 'any'
+      | NumberSettingsSpaceCharacter
+      // Keeps autocomplete for the known values while allowing any other space character
+      | (string & {});
+    /**
+     * Whether ordinals follow or come before the number. `Settings.xml`: `NumberOrdinalType`
+     *
+     * @experimental
+     */
+    ordinalType: 'suffix' | 'prefix';
+    /**
+     * The ordinals, such as `st nd rd th`, separated by spaces. `Settings.xml`: `NumberOrdinals`
+     *
+     * @experimental
+     */
+    ordinals: string;
+    /**
+     * Whether the settings have been reviewed. `Settings.xml`: `NumberSettingsHaveBeenReviewed`
+     * (`T` or `F`)
+     *
+     * @experimental
+     */
+    haveBeenReviewed: boolean;
+  };
 }
 
 declare module 'papi-shared-types' {
@@ -3348,6 +3494,7 @@ declare module 'papi-shared-types' {
     IFindHistoryDataProvider,
     CopyrightNotice,
     ParatextProjectType,
+    NumberSettings,
   } from 'platform-scripture';
 
   export interface ProjectDataProviderInterfaces {
@@ -3900,6 +4047,15 @@ declare module 'papi-shared-types' {
      * @experimental
      */
     'platformScripture.paratextBaseProjectId': string;
+
+    /**
+     * The project's Number settings, read and saved as one object through ParatextData's typed
+     * project settings, and stored in `Settings.xml` under Paratext 9's names. See
+     * {@link NumberSettings} for what a read gives and what a save writes.
+     *
+     * @experimental
+     */
+    'platformScripture.numberSettings': NumberSettings;
   }
 
   export interface NetworkEvents {

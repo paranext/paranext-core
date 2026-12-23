@@ -61,6 +61,14 @@ public sealed class ProjectSettingsNames
     public const string PB_COPYRIGHT_NOTICE = "platformScripture.copyrightNotice";
 
     /// <summary>
+    /// The project's Number settings as one object (see <c>NumberSettings</c>), read and saved
+    /// through ParatextData's typed project settings. Settings.xml keeps them under several keys,
+    /// so this is intentionally NOT included in s_platformBibleToParatextSettingsNames; each of
+    /// those keys can still be read and written on its own by its Settings.xml name.
+    /// </summary>
+    public const string PB_NUMBER_SETTINGS = "platformScripture.numberSettings";
+
+    /// <summary>
     /// The project's Paratext project type: the internal value of <c>TranslationInfo.Type</c>
     /// (e.g. "Standard", "BackTranslation", "Daughter"), except that "Resource", which
     /// ParatextData reports for a published Standard project, reads as "Standard". A computed,
