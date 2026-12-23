@@ -255,10 +255,18 @@ const RAISE_FOCUS_SYNTHESIS_BUDGET_MS = 3000;
  *    re-pointing — still runs for real, so a break anywhere in that chain still fails the wait.
  *
  * A previously minimized target is restored, so alternating focus between windows is self-healing.
+ *
+ * @param electronApp The app under test
+ * @param windowId Platform id of the window to focus
+ * @param options.minimizeOthers Whether stage 1 minimizes every other window. Defaults to `true`.
+ *   Pass `false` when the test needs the other windows to stay shown, for example as drop targets
+ *   (a minimized window is none). Without the minimizing, a compositor that needs it (Linux CI)
+ *   leaves the activation to the stage 2 fallback, so expect the full cooperation budget there.
  */
 export async function focusWindowAndWaitForRouting(
   electronApp: ElectronApplication,
   windowId: string,
+  { minimizeOthers = true }: { minimizeOthers?: boolean } = {},
 ): Promise<void> {
   const startTime = Date.now();
   await pollUntil(
@@ -267,17 +275,21 @@ export async function focusWindowAndWaitForRouting(
       await withPlatformWindow(
         electronApp,
         windowId,
-        (win, { BrowserWindow }, simulateFocusDelivery) => {
+        (win, { BrowserWindow }, { simulateFocusDelivery, shouldMinimizeOthers }) => {
           // Every other window steps aside so the compositor has one candidate to activate
-          BrowserWindow.getAllWindows().forEach((otherWindow) => {
-            if (otherWindow !== win && !otherWindow.isMinimized()) otherWindow.minimize();
-          });
+          if (shouldMinimizeOthers)
+            BrowserWindow.getAllWindows().forEach((otherWindow) => {
+              if (otherWindow !== win && !otherWindow.isMinimized()) otherWindow.minimize();
+            });
           if (win.isMinimized()) win.restore();
           win.show();
           win.focus();
           if (simulateFocusDelivery) win.emit('focus');
         },
-        shouldSimulateFocusDelivery,
+        {
+          simulateFocusDelivery: shouldSimulateFocusDelivery,
+          shouldMinimizeOthers: minimizeOthers,
+        },
       );
       return getFocusedWindowId();
     },

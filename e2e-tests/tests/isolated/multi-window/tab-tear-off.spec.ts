@@ -331,7 +331,9 @@ test.describe('tearing a tab off', () => {
     await test.step('the only tab of a window that would close without it does not tear off, and shows no label where it would not', async () => {
       if (!createdPage) throw new Error('no second window');
       const createdId = getWindowIdOfPage(createdPage);
-      await focusWindowAndWaitForRouting(electronApp, createdId);
+      // Window 1 must stay shown: the drag has to show a label over it, and a minimized window
+      // (which macOS really makes it) is no drop target.
+      await focusWindowAndWaitForRouting(electronApp, createdId, { minimizeOthers: false });
       const outsideBoth = await pointOutsideWindows(electronApp, createdId);
       const overWindow1 = await pointOverOnly(electronApp, window1Id);
       await startDrag(createdPage, newTabId);
