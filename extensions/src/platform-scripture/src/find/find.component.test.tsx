@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import '@testing-library/jest-dom';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import { SCOPE_SELECTOR_STRING_KEYS } from 'platform-bible-react';
@@ -861,6 +861,202 @@ describe('Find — permission-blocked Replace (per-result button)', () => {
 });
 
 // #endregion
+
+describe("Find — keys inside a result's menu", () => {
+  // The ⋮ menu renders in a portal outside the results list, but React still bubbles its key
+  // presses through the component tree to the list's navigation handler.
+  const SECOND_RESULT = {
+    ...FAKE_RESULT,
+    start: { verseRef: { book: 'GEN', chapterNum: 1, verseNum: 2 }, offset: 0 },
+    end: { verseRef: { book: 'GEN', chapterNum: 1, verseNum: 2 }, offset: 3 },
+  };
+
+  function renderWithTwoResults() {
+    const onFocusedResultChange = vi.fn();
+    render(
+      <Find
+        {...buildLifecycleProps({
+          searchTerm: 'God',
+          searchStatus: 'completed',
+          results: [FAKE_RESULT, SECOND_RESULT],
+          resultsByBook: new Map([
+            [
+              'GEN',
+              [
+                { result: FAKE_RESULT, originalIndex: 0 },
+                { result: SECOND_RESULT, originalIndex: 1 },
+              ],
+            ],
+          ]),
+          totalNumberOfResults: 2,
+          focusedResultIndex: 0,
+          onFocusedResultChange,
+        })}
+      />,
+    );
+    return { onFocusedResultChange };
+  }
+
+  async function openSelectedResultMenu(user: ReturnType<typeof setupUser>) {
+    const selectedCard = screen.getByRole('button', { pressed: true });
+    const menuTrigger = within(selectedCard)
+      .getAllByRole('button')
+      .find((button) => button.getAttribute('aria-haspopup') === 'menu');
+    if (!menuTrigger) throw new Error('The selected result has no menu button');
+    await user.click(menuTrigger);
+    await screen.findByRole('menu');
+  }
+
+  it.each(['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageUp', 'PageDown'])(
+    '%s inside an open result menu does not change the selected result',
+    async (key) => {
+      const user = setupUser();
+      const { onFocusedResultChange } = renderWithTwoResults();
+      await openSelectedResultMenu(user);
+      // Opening the menu may touch selection on its own; only the key press is under test.
+      onFocusedResultChange.mockClear();
+
+      await user.keyboard(`{${key}}`);
+
+      expect(onFocusedResultChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+    },
+  );
+
+  it('ArrowDown on a result card still selects the next result when no menu is open', async () => {
+    const user = setupUser();
+    const { onFocusedResultChange } = renderWithTwoResults();
+    act(() => screen.getByRole('button', { pressed: true }).focus());
+
+    await user.keyboard('{ArrowDown}');
+
+    expect(onFocusedResultChange).toHaveBeenLastCalledWith(SECOND_RESULT, 1);
+  });
+
+  it('moving focus between menu items does not re-focus the result', async () => {
+    const user = setupUser();
+    const onResultFocus = vi.fn();
+    render(
+      <Find
+        {...buildLifecycleProps({
+          searchTerm: 'God',
+          searchStatus: 'completed',
+          results: [FAKE_RESULT],
+          resultsByBook: new Map([['GEN', [{ result: FAKE_RESULT, originalIndex: 0 }]]]),
+          totalNumberOfResults: 1,
+          focusedResultIndex: 0,
+          onResultFocus,
+        })}
+      />,
+    );
+    await openSelectedResultMenu(user);
+    onResultFocus.mockClear();
+
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{ArrowDown}');
+
+    expect(document.activeElement).toHaveAttribute('role', 'menuitem');
+    expect(onResultFocus).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a menu item in replace mode does not replace the result', async () => {
+    const user = setupUser();
+    const onReplace = vi.fn();
+    render(
+      <Find
+        {...buildLifecycleProps({
+          activeMode: 'replace',
+          searchTerm: 'God',
+          searchStatus: 'completed',
+          results: [FAKE_RESULT],
+          resultsByBook: new Map([['GEN', [{ result: FAKE_RESULT, originalIndex: 0 }]]]),
+          totalNumberOfResults: 1,
+          focusedResultIndex: 0,
+          isEditable: true,
+          onReplace,
+        })}
+      />,
+    );
+    await openSelectedResultMenu(user);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveAttribute('role', 'menuitem');
+    await user.keyboard('{Enter}');
+
+    expect(onReplace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Enter', (user: ReturnType<typeof setupUser>) => user.keyboard('{Enter}')],
+    [
+      'a click',
+      (user: ReturnType<typeof setupUser>) => user.click(screen.getAllByRole('menuitem')[0]),
+    ],
+  ])(
+    'choosing a menu item with %s on an unselected result does not select it',
+    async (_method, chooseItem) => {
+      const user = setupUser();
+      const { onFocusedResultChange } = renderWithTwoResults();
+      const unselectedCard = screen
+        .getAllByRole('button', { pressed: false })
+        .find((button) => within(button).queryByText(/1:2/));
+      if (!unselectedCard) throw new Error('The unselected result card was not found');
+      // The ⋮ button on an unselected card mounts only after the card is hovered.
+      await user.hover(unselectedCard);
+      const menuTrigger = within(unselectedCard)
+        .getAllByRole('button')
+        .find((button) => button.getAttribute('aria-haspopup') === 'menu');
+      if (!menuTrigger) throw new Error('The unselected result has no menu button');
+      await user.click(menuTrigger);
+      await screen.findByRole('menu');
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toHaveAttribute('role', 'menuitem');
+      onFocusedResultChange.mockClear();
+
+      await chooseItem(user);
+
+      expect(onFocusedResultChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it('double-clicking a menu item does not open the result', async () => {
+    const user = setupUser();
+    const onResultDoubleClick = vi.fn();
+    render(
+      <Find
+        {...buildLifecycleProps({
+          searchTerm: 'God',
+          searchStatus: 'completed',
+          results: [FAKE_RESULT],
+          resultsByBook: new Map([['GEN', [{ result: FAKE_RESULT, originalIndex: 0 }]]]),
+          totalNumberOfResults: 1,
+          focusedResultIndex: 0,
+          onResultDoubleClick,
+        })}
+      />,
+    );
+    await openSelectedResultMenu(user);
+
+    // A real double-click's first click chooses the item and starts closing the menu; the menu
+    // stays mounted while it animates out, so the double-click can still land on the item. Fire the
+    // double-click alone so the menu is still open when it arrives.
+    fireEvent.doubleClick(screen.getAllByRole('menuitem')[0]);
+
+    expect(onResultDoubleClick).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys select results again after Escape closes the menu', async () => {
+    const user = setupUser();
+    const { onFocusedResultChange } = renderWithTwoResults();
+    await openSelectedResultMenu(user);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    await user.keyboard('{ArrowDown}');
+
+    expect(onFocusedResultChange).toHaveBeenLastCalledWith(SECOND_RESULT, 1);
+  });
+});
 
 describe('Find — clear search button', () => {
   it('empties the search term when clicked', async () => {

@@ -662,6 +662,41 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     command: 'platformScripture.openFind',
   },
   {
+    id: 'find-results-previous-next',
+    purpose: 'Select the previous/next result in Find',
+    category: 'Navigation',
+    // Keys pressed inside a result's ⋮ menu move through the menu instead, even though the menu is
+    // portalled out of the list and its React events still bubble through it.
+    context: "Find results list (not inside a result's ⋮ menu)",
+    keys: { macOS: '↑ / ↓', windows: '↑ / ↓', linux: '↑ / ↓' },
+    locations: ['extensions/src/platform-scripture/src/find/find.component.tsx'],
+  },
+  {
+    id: 'find-results-first-last',
+    purpose: 'Select the first/last result in Find',
+    category: 'Navigation',
+    context: "Find results list (not inside a result's ⋮ menu)",
+    keys: { macOS: '↖ / ↘', windows: 'Home / End', linux: 'Home / End' },
+    locations: ['extensions/src/platform-scripture/src/find/find.component.tsx'],
+  },
+  {
+    id: 'find-results-page-up-down',
+    purpose: 'Select the result one page up/down in Find',
+    category: 'Navigation',
+    context: "Find results list (not inside a result's ⋮ menu)",
+    keys: { macOS: '⇞ / ⇟', windows: 'Page Up / Page Down', linux: 'Page Up / Page Down' },
+    locations: ['extensions/src/platform-scripture/src/find/find.component.tsx'],
+  },
+  {
+    id: 'find-replace-selected-result',
+    purpose: 'Replace the selected result in Find',
+    category: 'Editing',
+    context:
+      'Find in Replace mode (Power mode), focus on the selected result card itself — not a button on it or an item in its ⋮ menu',
+    keys: { macOS: '⏎ / ␣', windows: 'Enter / Space', linux: 'Enter / Space' },
+    locations: ['extensions/src/platform-scripture/src/find/search-result.component.tsx'],
+  },
+  {
     id: 'scripture-insert-comment',
     purpose:
       'Insert a comment at the selection. Does nothing while the editor’s right-click menu is open',

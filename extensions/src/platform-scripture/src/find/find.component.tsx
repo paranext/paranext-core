@@ -65,6 +65,7 @@ import { LocalizedBookData, SearchTextType } from './find-types';
 import {
   FIND_AVAILABLE_SCOPES,
   isFindQueryValid,
+  isFromWithinHandlingElement,
   isScopeBlockedByExtraMaterial,
 } from './find.utils';
 import {
@@ -744,6 +745,9 @@ export function Find({
 
   const handleResultsKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
+      // Key presses in a result's portalled ⋮ menu belong to the menu, not to navigation between
+      // results.
+      if (!isFromWithinHandlingElement(e)) return;
       switch (e.key) {
         case 'ArrowUp':
           e.preventDefault();

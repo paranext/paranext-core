@@ -76,7 +76,13 @@ export function ResultsCard({
     <div
       hidden={isHidden}
       key={cardKey}
-      onClick={onSelect}
+      onClick={(event) => {
+        // The dropdown menu renders in a portal outside this card, but React still bubbles its
+        // clicks here through the component tree (Radix also turns Enter/Space on a menu item into
+        // a click). Choosing a menu item must not select the card.
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        onSelect();
+      }}
       onKeyDown={handleKeyDown}
       onMouseEnter={() => setHasBeenHovered(true)}
       // Also reveal on focus so keyboard-only users tabbing to an unselected card can reach the
