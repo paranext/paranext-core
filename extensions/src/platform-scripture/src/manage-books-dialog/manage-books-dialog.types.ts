@@ -348,6 +348,10 @@ export const MANAGE_BOOKS_DIALOG_STRING_KEYS = Object.freeze([
   '%manageBooks_delete_confirmBodyAll%',
   '%manageBooks_delete_confirmBodySharedSendReceive_2%',
   '%manageBooks_delete_confirmBodyAllShared_2%',
+  '%manageBooks_delete_confirmBodyPartialVersionHistory%',
+  '%manageBooks_delete_confirmBodyAllVersionHistory%',
+  '%manageBooks_delete_confirmBodySharedVersionHistory%',
+  '%manageBooks_delete_confirmBodyAllSharedVersionHistory%',
   '%manageBooks_delete_confirmCancel%',
   '%manageBooks_delete_confirmAccept%',
   // runDelete refreshes the destination book set before issuing the delete; if the user's

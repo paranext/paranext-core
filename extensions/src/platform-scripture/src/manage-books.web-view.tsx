@@ -855,6 +855,28 @@ global.webViewComponent = function ManageBooksWebView({
     }
   }, [manageBooksApi]);
 
+  // ===== Can deleted books be brought back? ==================================
+  // Where Send/Receive runs, a version has the book's text before the backend deletes it, or it
+  // refuses. That such a build also ships the Version history window, which brings the book back, is
+  // taken for granted: the answer doesn't say so.
+  const [canBringBooksBack, setCanBringBooksBack] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    papi.commands
+      .sendCommand('paratextBibleSendReceive.isAvailable')
+      .then((isAvailable) => {
+        if (!cancelled) setCanBringBooksBack(isAvailable === true);
+        return undefined;
+      })
+      .catch((e) => {
+        // Not known, so the prompt keeps the stricter warning until the window is opened again
+        logger.warn(`manage-books: could not ask for version history: ${getErrorMessage(e)}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // ===== isProjectShared =====================================================
   const [isSharedProject, setIsSharedProject] = useState(false);
   useEffect(() => {
@@ -1158,6 +1180,7 @@ global.webViewComponent = function ManageBooksWebView({
         onMutationResult={onMutationResult}
         onOpenEstherPicker={onOpenEstherPicker}
         isSharedProject={isSharedProject}
+        canBringBooksBack={canBringBooksBack}
         localizedStrings={localizedStrings}
         sidebarProjects={sidebarProjects}
         openTabs={projectSelectorOpenTabs}

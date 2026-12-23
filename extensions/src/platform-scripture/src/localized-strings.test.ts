@@ -202,6 +202,19 @@ it('names the file that version history cannot save, in English and Spanish', ()
   expect(localizedStrings.es[key]).toContain('{0}');
 });
 
+/** The rest of this prompt has no Spanish yet, so only the English is checked. */
+describe.each([
+  '%manageBooks_delete_confirmBodyAllSharedVersionHistory%',
+  '%manageBooks_delete_confirmBodyAllVersionHistory%',
+  '%manageBooks_delete_confirmBodyPartialVersionHistory%',
+  '%manageBooks_delete_confirmBodySharedVersionHistory%',
+])('delete prompt where a version is saved first: %s', (key) => {
+  it('says where the books can be brought back from, and not that they are gone', () => {
+    expect(localizedStrings.en[key]).toContain('Version history');
+    expect(localizedStrings.en[key]).not.toContain('cannot be undone');
+  });
+});
+
 describe('not-yet-available toolbar tooltip', () => {
   it('Spanish string differs from English', () => {
     const key = '%manageBooks_view_disabledStub_notYetAvailable_2%';
