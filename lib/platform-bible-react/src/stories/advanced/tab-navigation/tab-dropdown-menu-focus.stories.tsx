@@ -29,7 +29,8 @@ const MENU_DATA: Localized<MultiColumnMenu> = {
  * programmatic focus and so cannot distinguish.
  *
  * The stories below inject a host rule and assert the computed `outline-style`. How the ring and
- * the border of `Button` and `SelectTrigger` are drawn is covered by `quiet-focus.stories.tsx`.
+ * the border of `Button` and `SelectTrigger` are drawn is covered by
+ * `quiet-focus-return.stories.tsx`.
  */
 const meta: Meta<typeof TabDropdownMenu> = {
   title: 'Advanced/Menu/TabDropdownMenu Focus',

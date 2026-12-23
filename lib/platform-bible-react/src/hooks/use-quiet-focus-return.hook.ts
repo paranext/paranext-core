@@ -18,7 +18,8 @@ function isTextField(element: HTMLElement): boolean {
 /**
  * Builds the close-auto-focus handler that lets a menu return focus to its trigger without showing
  * the focus ring there when the user closed the menu with the pointer. After a keyboard close the
- * ring shows. The ring comes back on the next keydown; see {@link hideFocusRing}.
+ * ring shows. The ring comes back on the next keydown, or once the element loses focus; see
+ * {@link hideFocusRing}.
  *
  * It marks whichever element holds focus once the close has been handled, rather than the trigger:
  * a `Select`'s content cannot tell what its trigger is, a context menu returns focus to whatever

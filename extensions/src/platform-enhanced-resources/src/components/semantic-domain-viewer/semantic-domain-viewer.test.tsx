@@ -233,6 +233,20 @@ describe('SemanticDomainViewer', () => {
     expect(physicalItem?.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('draws a breadcrumb segment focus ring that a pointer close of its menu withholds', () => {
+    renderSdv();
+    const triggers = screen.getAllByRole('button', { name: '5.1 Speak' });
+    const trigger = triggers[triggers.length - 1];
+
+    // A raw button gets no ring from the host page, and its menu marks it `data-quiet-focus`
+    // after a pointer close, so the ring has to be conditioned on that mark
+    expect(trigger).toHaveClass(
+      'tw:focus-visible:outline-hidden',
+      'tw:not-[:where([data-quiet-focus])]:focus-visible:ring-2',
+      'tw:focus-visible:ring-ring',
+    );
+  });
+
   it('clicking a depth>=1 domain label in the tree calls onDomainChange with the new path', () => {
     const onDomainChange = vi.fn();
     renderSdv({ onDomainChange });

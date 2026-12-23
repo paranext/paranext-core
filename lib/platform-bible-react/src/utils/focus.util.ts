@@ -124,7 +124,7 @@ export function getLastInteractionModality() {
  * `Button` and `SelectTrigger` apply their focus ring and border only without this attribute,
  * through the variant `tw:not-[:where([data-quiet-focus])]:`. The name is spelled out there because
  * Tailwind scans class strings statically and cannot read one from a constant. Change one and you
- * must change the others; `quiet-focus.stories.tsx` is what catches it if you don't.
+ * must change the others; `quiet-focus-return.stories.tsx` is what catches it if you don't.
  *
  * Withholding the focus styles, rather than overriding them with others, leaves the element drawn
  * exactly as it is without focus, including a border or an invalid-state ring of its own.
@@ -146,7 +146,9 @@ function handleQuietFocusEnd({ currentTarget }: Event) {
  * Sets {@link QUIET_FOCUS_ATTRIBUTE}, which turns off the ring and the border, and clears `outline`
  * inline. The inline part covers a host document that draws an outline on `:focus-visible` itself:
  * Tailwind emits its utilities inside `@layer utilities`, and an **unlayered** rule beats every
- * layered rule whatever its specificity, so no class could override it. An outline whose final
+ * layered rule whatever its specificity, so no class could override it. This repo's own editor
+ * stylesheets carry no such rule (`_editor-overrides.scss.test.ts` guards that), but another
+ * extension's may; `tab-dropdown-menu-focus.stories.tsx` covers the case. An outline whose final
  * color is `transparent` matters too: `Button` carries `tw:transition-all`, so the outline animates
  * and paints a visible line on its way there. Removing the outline style paints nothing.
  *

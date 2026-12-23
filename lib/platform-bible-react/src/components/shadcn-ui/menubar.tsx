@@ -111,7 +111,7 @@ function MenubarContent({
   // CUSTOM: Pull `style` out so the shared z-index can be applied under any caller-supplied style
   style,
   // CUSTOM: Destructure ref (a regular prop in React 19) and onCloseAutoFocus so
-  // useDismissOnWindowBlur can compose them with its own
+  // useQuietFocusReturn and useDismissOnWindowBlur can compose them with their own
   ref,
   onCloseAutoFocus,
   ...props

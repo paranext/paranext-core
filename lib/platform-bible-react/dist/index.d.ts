@@ -51,6 +51,12 @@ export interface ButtonProps extends React$1.ComponentProps<"button">, VariantPr
  * The Button component displays a button or a component that looks like a button. The component is
  * built and styled by Shadcn UI.
  *
+ * To restyle its focus ring or border through `className`, write the class with the variant
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:` (for example
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:ring-0`), as the Button's own focus classes
+ * are. A plain `tw:focus-visible:` class can lose to them, since tailwind-merge treats the two
+ * variants as different and keeps both.
+ *
  * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/button}
  */
 export declare function Button({ className, variant, size, asChild, ...props }: ButtonProps): import("react/jsx-runtime").JSX.Element;
@@ -4020,7 +4026,15 @@ export declare function SelectValue({ ...props }: React$1.ComponentProps<typeof 
 export type SelectTriggerProps = React$1.ComponentProps<typeof SelectPrimitive.Trigger> & {
 	size?: "sm" | "default";
 };
-/** @inheritdoc Select */
+/**
+ * The button that opens a {@link Select}.
+ *
+ * To restyle its focus ring or border through `className`, write the class with the variant
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:` (for example
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:ring-0`), as the trigger's own focus classes
+ * are. A plain `tw:focus-visible:` class can lose to them, since tailwind-merge treats the two
+ * variants as different and keeps both.
+ */
 export declare function SelectTrigger({ className, size, children, ...props }: SelectTriggerProps): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Select */
 export declare function SelectContent({ className, children, position, align, style, onCloseAutoFocus, ...props }: React$1.ComponentProps<typeof SelectPrimitive.Content>): import("react/jsx-runtime").JSX.Element;
@@ -4744,13 +4758,23 @@ export declare function isRunningInWebView(): boolean;
  * @experimental This export is unstable and may change shape or disappear without notice
  */
 export declare function shouldSuppressFocusReturn(doc: Document, isInWebView: boolean): boolean;
-type DismissOnWindowBlurProps<T extends HTMLElement> = {
+/**
+ * The Radix Content props {@link useDismissOnWindowBlur} composes with the caller's.
+ *
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export type DismissOnWindowBlurProps<T extends HTMLElement> = {
 	/** The caller's own ref for the content element (function or object), if any */
 	ref?: React$1.Ref<T>;
 	/** The caller's own close-auto-focus handler, if any */
 	onCloseAutoFocus?: (event: Event) => void;
 };
-type DismissOnWindowBlurOptions = {
+/**
+ * Settings for {@link useDismissOnWindowBlur}.
+ *
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export type DismissOnWindowBlurOptions = {
 	/**
 	 * Whether to return focus to the trigger after a press outside that left focus on nothing. Radix
 	 * skips its own focus return after an outside press on a surface that is not modal, so pressing

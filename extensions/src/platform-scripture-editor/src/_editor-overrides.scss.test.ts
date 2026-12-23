@@ -16,27 +16,85 @@ const ENHANCED_RESOURCES_EDITOR_OVERRIDES_SCSS_PATH = join(
   '../../platform-enhanced-resources/src/_editor-overrides.scss',
 );
 
+/** Removes each `:not(...)` group, however deeply its parentheses nest */
+function withoutNotGroups(selector: string): string {
+  let result = '';
+  let index = 0;
+  while (index < selector.length) {
+    if (selector.startsWith(':not(', index)) {
+      let depth = 0;
+      index += ':not'.length;
+      do {
+        if (selector[index] === '(') depth += 1;
+        else if (selector[index] === ')') depth -= 1;
+        index += 1;
+      } while (depth > 0 && index < selector.length);
+    } else {
+      result += selector[index];
+      index += 1;
+    }
+  }
+  return result;
+}
+
+/** The last compound selector, splitting on combinators outside parentheses only */
+function lastCompound(selector: string): string {
+  let depth = 0;
+  let start = 0;
+  [...selector].forEach((character, index) => {
+    if (character === '(') depth += 1;
+    else if (character === ')') depth -= 1;
+    else if (depth === 0 && /[\s>+~]/.test(character)) start = index + 1;
+  });
+  return selector.slice(start);
+}
+
 /**
- * The selectors in a stylesheet that style focus on whatever element holds it, because the compound
- * selector carrying `:focus` or `:focus-visible` names no element, class, id or attribute outside a
- * `:not()`. Selectors for a pseudo-element, such as `:focus ::selection`, do not draw on the
- * focused element and are left out.
+ * The compound selectors a subject can stand for once its `:is(...)` and `:where(...)` wrappers are
+ * opened, so `:is(:focus-visible)` and `:where(:focus, :focus-visible)` are judged by what they
+ * hold. Only an innermost wrapper is opened at each step, which covers the nesting found in
+ * practice.
  */
-function selectorsStylingAnyFocusedElement(stylesheetPath: string): string[] {
+function subjectAlternatives(subject: string): string[] {
+  const wrapper = /:(?:is|where)\(([^()]*)\)/.exec(subject);
+  if (!wrapper) return [subject];
+  return wrapper[1]
+    .split(',')
+    .flatMap((inner) =>
+      subjectAlternatives(
+        `${subject.slice(0, wrapper.index)}${inner.trim()}${subject.slice(wrapper.index + wrapper[0].length)}`,
+      ),
+    );
+}
+
+/**
+ * The selectors in compiled CSS that style focus on whatever element holds it, because the compound
+ * selector carrying `:focus` or `:focus-visible` names no element, class, id or attribute outside a
+ * `:not()`, including through an `:is()` or `:where()` wrapper. Selectors for a pseudo-element,
+ * such as `:focus ::selection`, do not draw on the focused element and are left out.
+ *
+ * Not caught: a rule scoped to an element type (`button:focus-visible`), which is left out on
+ * purpose since it styles one kind of control, and focus styles set outside these stylesheets, for
+ * example in CSS-in-JS.
+ */
+function selectorsStylingAnyFocusedElementInCss(css: string): string[] {
   const selectors: string[] = [];
-  postcss.parse(compile(stylesheetPath).css).walkRules((rule) => {
+  postcss.parse(css).walkRules((rule) => {
     rule.selectors.forEach((selector) => {
       if (selector.includes('::')) return;
-      const subject =
-        selector
-          .replace(/:not\([^)]*\)/g, '')
-          .trim()
-          .split(/[\s>+~]+/)
-          .pop() ?? '';
-      if (/^\*?(:focus(-visible)?)+$/.test(subject)) selectors.push(selector);
+      const subject = lastCompound(withoutNotGroups(selector).trim());
+      if (
+        subjectAlternatives(subject).some((compound) => /^\*?(:focus(-visible)?)+$/.test(compound))
+      )
+        selectors.push(selector);
     });
   });
   return selectors;
+}
+
+/** {@link selectorsStylingAnyFocusedElementInCss} for a stylesheet on disk, compiled with Sass */
+function selectorsStylingAnyFocusedElement(stylesheetPath: string): string[] {
+  return selectorsStylingAnyFocusedElementInCss(compile(stylesheetPath).css);
 }
 
 /** The top-level `::selection` rule (the unfocused selection), as sorted `prop: value` strings. */
@@ -87,6 +145,31 @@ describe('_editor-overrides.scss', () => {
     ['Enhanced Resources', ENHANCED_RESOURCES_EDITOR_OVERRIDES_SCSS_PATH],
   ])('leaves focus rings to each component in %s', (_name, stylesheetPath) => {
     expect(selectorsStylingAnyFocusedElement(stylesheetPath)).toEqual([]);
+  });
+
+  it.each([
+    ':focus-visible',
+    '*:focus',
+    ':focus-visible:not(.editor-input, .marker-menu-search)',
+    ':focus-visible:not(:is(.a, .b))',
+    ':is(:focus-visible)',
+    ':where(:focus, :focus-visible)',
+    '.editor :where(:focus-visible)',
+  ])('treats %s as a rule that styles every focused element', (selector) => {
+    expect(
+      selectorsStylingAnyFocusedElementInCss(`${selector} { outline: 2px solid red; }`),
+    ).toEqual([selector]);
+  });
+
+  it.each([
+    '.editor-input:focus-visible',
+    ':is(.a, .b):focus-visible',
+    'button:focus-visible',
+    ':focus ::selection',
+  ])('leaves %s alone, since it names what it styles', (selector) => {
+    expect(
+      selectorsStylingAnyFocusedElementInCss(`${selector} { outline: 2px solid red; }`),
+    ).toEqual([]);
   });
 
   // In every built-in theme `--secondary` equals or nearly equals `--muted`, the Simple tint on

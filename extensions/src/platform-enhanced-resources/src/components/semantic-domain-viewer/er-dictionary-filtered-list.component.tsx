@@ -513,8 +513,10 @@ function SegmentDropdown({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          // The ring is withheld while `data-quiet-focus` is set: `DropdownMenu` sets it on this
+          // trigger when the user closed the menu with the pointer, so no ring is left behind
           className={cn(
-            'tw:shrink-0 tw:cursor-pointer tw:rounded tw:text-sm tw:hover:bg-muted',
+            'tw:shrink-0 tw:cursor-pointer tw:rounded tw:text-sm tw:hover:bg-muted tw:focus-visible:outline-hidden tw:not-[:where([data-quiet-focus])]:focus-visible:ring-2 tw:focus-visible:ring-ring',
             isEllipsis ? 'tw:flex tw:items-center tw:px-1 tw:py-1' : 'tw:px-1.5 tw:py-1',
             isLast && !isEllipsis && 'tw:font-bold',
           )}

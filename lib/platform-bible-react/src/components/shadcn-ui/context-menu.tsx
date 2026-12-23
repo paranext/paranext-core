@@ -65,7 +65,7 @@ function ContextMenuContent({
   // CUSTOM: Destructure style so we can merge the shared z-index constant into it
   style,
   // CUSTOM: Destructure ref (a regular prop in React 19) and onCloseAutoFocus so
-  // useDismissOnWindowBlur can compose them with its own
+  // useQuietFocusReturn and useDismissOnWindowBlur can compose them with their own
   ref,
   onCloseAutoFocus,
   ...props

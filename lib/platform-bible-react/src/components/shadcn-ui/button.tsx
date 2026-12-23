@@ -23,21 +23,32 @@ const buttonVariants = cva(
   // and ring-3, so neither shows while the button carries data-quiet-focus. That attribute marks
   // focus returned by a menu the user closed with the pointer (see hideFocusRing in focus.util.ts).
   // ':where' keeps the specificity of a plain focus-visible, so aria-invalid and dark styles still win.
-  'pr-twp tw:group/button tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-transparent tw:bg-clip-padding tw:text-sm tw:font-medium tw:whitespace-nowrap tw:transition-all tw:outline-none tw:select-none tw:not-[:where([data-quiet-focus])]:focus-visible:border-ring tw:not-[:where([data-quiet-focus])]:focus-visible:ring-3 tw:focus-visible:ring-ring/50 tw:active:not-aria-[haspopup]:transform-[translateY(1px)] tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-3 tw:aria-invalid:ring-destructive/20 tw:dark:aria-invalid:border-destructive/50 tw:dark:aria-invalid:ring-destructive/40 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
+  // CUSTOM: Put the focus-visible ring color 'ring-ring/50' behind the same data-quiet-focus
+  // condition, so a quiet-focused button keeps the ring color a caller gave it (for example
+  // 'tw:ring-blue-500') instead of switching to the focus color. The specificity and emission order
+  // are unchanged, so aria-invalid's ring color still wins under keyboard focus.
+  'pr-twp tw:group/button tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-transparent tw:bg-clip-padding tw:text-sm tw:font-medium tw:whitespace-nowrap tw:transition-all tw:outline-none tw:select-none tw:not-[:where([data-quiet-focus])]:focus-visible:border-ring tw:not-[:where([data-quiet-focus])]:focus-visible:ring-3 tw:not-[:where([data-quiet-focus])]:focus-visible:ring-ring/50 tw:active:not-aria-[haspopup]:transform-[translateY(1px)] tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-3 tw:aria-invalid:ring-destructive/20 tw:dark:aria-invalid:border-destructive/50 tw:dark:aria-invalid:ring-destructive/40 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
   {
     variants: {
       variant: {
         default: 'tw:bg-primary tw:text-primary-foreground tw:[a]:hover:bg-primary/80',
+        // CUSTOM: Added 'tw:dark:not-[:where([data-quiet-focus])]:focus-visible:border-ring'. The
+        // variant's own 'tw:dark:border-input' is as specific as the base focus border and comes
+        // later, so in the dark theme keyboard focus never drew the ring-colored border. The 'dark:'
+        // copy is one class more specific than 'tw:dark:border-input', so it wins even where the app
+        // emits that utility again later; it keeps the data-quiet-focus condition, and
+        // 'tw:dark:aria-invalid:border-destructive/50' (as specific, emitted after it) still wins.
         outline:
-          'tw:border-border tw:bg-background tw:hover:bg-muted tw:hover:text-foreground tw:aria-expanded:bg-muted tw:aria-expanded:text-foreground tw:dark:border-input tw:dark:bg-input/30 tw:dark:hover:bg-input/50',
+          'tw:border-border tw:bg-background tw:hover:bg-muted tw:hover:text-foreground tw:aria-expanded:bg-muted tw:aria-expanded:text-foreground tw:dark:border-input tw:dark:not-[:where([data-quiet-focus])]:focus-visible:border-ring tw:dark:bg-input/30 tw:dark:hover:bg-input/50',
         secondary:
           'tw:bg-secondary tw:text-secondary-foreground tw:hover:bg-secondary/80 tw:aria-expanded:bg-secondary tw:aria-expanded:text-secondary-foreground',
         ghost:
           'tw:hover:bg-muted tw:hover:text-foreground tw:aria-expanded:bg-muted tw:aria-expanded:text-foreground tw:dark:hover:bg-muted/50',
-        // CUSTOM: Added the same data-quiet-focus condition to the focus-visible border as the base
-        // classes above have
+        // CUSTOM: Added the same data-quiet-focus condition to the focus-visible border and ring
+        // colors as the base classes above have, so they replace the base ones in tailwind-merge and
+        // leave a caller's ring color alone while the button is quiet-focused
         destructive:
-          'tw:bg-destructive/10 tw:text-destructive tw:hover:bg-destructive/20 tw:not-[:where([data-quiet-focus])]:focus-visible:border-destructive/40 tw:focus-visible:ring-destructive/20 tw:dark:bg-destructive/20 tw:dark:hover:bg-destructive/30 tw:dark:focus-visible:ring-destructive/40',
+          'tw:bg-destructive/10 tw:text-destructive tw:hover:bg-destructive/20 tw:not-[:where([data-quiet-focus])]:focus-visible:border-destructive/40 tw:not-[:where([data-quiet-focus])]:focus-visible:ring-destructive/20 tw:dark:bg-destructive/20 tw:dark:hover:bg-destructive/30 tw:dark:not-[:where([data-quiet-focus])]:focus-visible:ring-destructive/40',
         link: 'tw:text-primary tw:underline-offset-4 tw:hover:underline',
         // CUSTOM: Added 'subtle' variant — no background, muted color at rest, foreground on hover.
         // Use when a button should visually recede into the layout by default.
@@ -86,9 +97,17 @@ export interface ButtonProps
  * The Button component displays a button or a component that looks like a button. The component is
  * built and styled by Shadcn UI.
  *
+ * To restyle its focus ring or border through `className`, write the class with the variant
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:` (for example
+ * `tw:not-[:where([data-quiet-focus])]:focus-visible:ring-0`), as the Button's own focus classes
+ * are. A plain `tw:focus-visible:` class can lose to them, since tailwind-merge treats the two
+ * variants as different and keeps both.
+ *
  * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/button}
  */
 // CUSTOM: Added TSDoc comment with link to upstream shadcn/ui documentation.
+// CUSTOM: Documented the focus-ring override variant, because the data-quiet-focus condition on
+// the focus classes below means a plain focus-visible override can lose to them
 function Button({
   className,
   variant = 'default',

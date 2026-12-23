@@ -7090,7 +7090,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-menu-close-focus-restores-without-the-ring: A pointer-closed menu returns focus to its trigger without showing the focus ring
 
 - **Date:** 2026-09-16
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-22 — every shared menu, not only the tab menu, now returns
+  focus without the ring (alternative (d) below)
 - **Context:** Radix returns focus to the trigger whenever a menu closes. The tab menu's trigger is a
   `Button`, which styles focus with `tw:focus-visible:border-ring` and `tw:focus-visible:ring-3`, so
   after a pointer-driven close the ring sat on the trigger while the pointer was somewhere else —
@@ -7161,8 +7162,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     which dropped focus to `<body>`. Those two now return focus to the trigger when the press left
     focus on nothing, and leave it alone when the user pressed another control.
 
-  `Popover` is not included. The ring is now asserted in a browser as well:
-  `quiet-focus.stories.tsx` compares the computed ring and border once the trigger's transitions have
+  The editor stylesheets no longer style `:focus-visible` on every element (PT-3904), so the
+  Scripture editor case named in the decision above is gone; the inline `outline` clear stays as a
+  guard against any host document that still does.
+
+  `Popover` is not included, and the book/chapter picker's trigger, a `Popover` with a search box,
+  was measured in the running app not to need it: after a pointer pick the returned focus is not
+  `:focus-visible`, because Chromium judges it by the last real input, not by the search box that
+  held focus. The ring is now asserted in a browser as well:
+  `quiet-focus-return.stories.tsx` compares the computed ring and border once the trigger's transitions have
   ended. Reading them earlier is why the ring seemed never to paint in the Storybook harness.
 - **Source:** PT-4535, after the ring was measured in the running app and two earlier mechanisms were
   found not to work in the shipped runtime.

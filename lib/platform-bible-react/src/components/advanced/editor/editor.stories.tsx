@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { useState } from 'react';
 import { SerializedEditorState } from 'lexical';
 import { Editor } from './editor';
@@ -92,5 +92,36 @@ export const WithHtmlContent: StoryObj = {
         </div>
       </div>
     );
+  },
+};
+
+/** Keyboard focus in the text area draws the ring around the whole bordered editor */
+export const FocusRingOnContainer: Story = {
+  tags: ['test'],
+  args: { placeholder: 'Start typing...' },
+  play: async ({ canvasElement }) => {
+    const textArea = within(canvasElement).getByRole('textbox');
+    const container = canvasElement.querySelector<HTMLElement>('.pr-twp.tw\\:rounded-lg');
+    if (!container) throw new Error('Expected the bordered editor container');
+    const settledBoxShadow = async () => {
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      await Promise.all(container.getAnimations().map((animation) => animation.finished));
+      return getComputedStyle(container).boxShadow;
+    };
+
+    await expect(await settledBoxShadow()).not.toContain('0px 0px 0px 3px');
+
+    // The formatting toolbar comes before the text area in tab order
+    const tabUntilTextArea = async (stepsLeft: number): Promise<void> => {
+      if (stepsLeft === 0 || document.activeElement === textArea) return;
+      await userEvent.tab();
+      await tabUntilTextArea(stepsLeft - 1);
+    };
+    await tabUntilTextArea(10);
+    await expect(textArea).toHaveFocus();
+    await expect(textArea.matches(':focus-visible')).toBe(true);
+    await expect(await settledBoxShadow()).toContain('0px 0px 0px 3px');
   },
 };
