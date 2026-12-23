@@ -1,3 +1,8 @@
+---
+description: "Run the parallel pr-reviewer-* agent panel (security, scope, ux, contracts, tests, architecture, clarity) over a GitHub PR and post the consolidated findings to it as inline review comments; --dry-run writes a local report instead. For a review with the author before a PR exists, use /review-paratext."
+argument-hint: "[PR-number] [--reviewers <list>] [--repo <owner/name>] [--dev] [--dry-run]"
+---
+
 # Review PR
 
 Review the PR: **$ARGUMENTS**
@@ -112,7 +117,7 @@ Set `PANEL` to the resolved reviewer list. Log: "Reviewer panel: {PANEL} (defaul
 
 ## Step 5: Spawn Reviewer Agents — IN PARALLEL
 
-**CRITICAL**: Launch ALL selected agents in a **single message with multiple Agent tool calls**. This runs them concurrently. Fan out over the changed files — each agent reads only the file categories relevant to its perspective.
+Launch the selected agents in one message, one Agent tool call each, so they run concurrently. Fan out over the changed files — each agent reads only the file categories relevant to its perspective.
 
 ### Context Block
 
@@ -128,7 +133,7 @@ Instructions:
 - Review changed files from the working tree (read the actual files, not just the diff)
 - Review the code IN CONTEXT — check cross-references, call sites, and consistency with the surrounding codebase
 - Return findings as a JSON array using the Finding Schema below
-- IMPORTANT: For every finding, you MUST provide a "line" number pointing to the most relevant line in the file where the reviewer's attention should be drawn. Read the file to find the right line. Findings without "line" will not be posted as inline comments on the PR — they will only appear in the summary, which reviewers are less likely to see.
+- For every finding, give a "line" number pointing to the most relevant line in the file where the reviewer's attention should be drawn. Read the file to find the right line. Findings without "line" will not be posted as inline comments on the PR — they will only appear in the summary, which reviewers are less likely to see.
 
 Finding Schema:
 Each finding must be a JSON object with these fields:

@@ -1,3 +1,8 @@
+---
+description: "Draft the extended description for GitHub's Squash and merge box from a PR's commits, dropping per-commit AI trailers and fixup noise and consolidating attribution. Read-only: prints the draft and merges nothing."
+argument-hint: "[PR-number] [--repo <owner/name>]"
+---
+
 # Squash Message
 
 Generate a cleaned-up squash-merge commit message: **$ARGUMENTS**

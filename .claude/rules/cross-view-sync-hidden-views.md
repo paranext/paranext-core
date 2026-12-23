@@ -61,6 +61,3 @@ activation, which in Simple mode (one visible tab per stack) is the *common* cas
 If the hidden case involves a catch-up mechanism, back it with a test — mount the sync while
 hidden, trigger the change, flip visibility, and assert the pending catch-up fires. Documented
 intent doesn't survive a refactor; a test does.
-
-Origin story: PT-4080's Comments-tab scroll sync shipped visible-only; activating the tab after
-navigating showed a stale scroll position until the next verse move.

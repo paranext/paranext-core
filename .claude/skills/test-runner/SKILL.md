@@ -126,14 +126,18 @@ dotnet test c-sharp-tests/ --collect:"XPlat Code Coverage"
 | **CDP (connect to running app)** | `e2e-tests/playwright-cdp.config.ts` | During development, app already running |
 | **Standalone (launches own Electron)** | `e2e-tests/playwright.config.ts` | CI, standalone testing |
 
-### CDP Mode (Recommended during development)
+### CDP Mode (attach to a running app)
+
+This config ignores `smoke/`, `isolated/` and every parked suite, so it runs only the attach-based
+specs: `attached/` and the local-only part of `enhanced-resources/` (`e2e-tests/CLAUDE.md` lists
+which suites are parked). Feature tests live in `isolated/` and run in Standalone Mode below.
 
 ```bash
-# Run all E2E tests against running app
+# Run the attach-based suites against the running app
 npx playwright test --config=e2e-tests/playwright-cdp.config.ts
 
-# Run specific test file
-npx playwright test e2e-tests/tests/{feature}/{feature}.spec.ts --config=e2e-tests/playwright-cdp.config.ts
+# Run one attach-based spec
+npx playwright test e2e-tests/tests/attached/{name}.spec.ts --config=e2e-tests/playwright-cdp.config.ts
 ```
 
 Prerequisite: App running with `--remote-debugging-port=9223` (the `app-runner` skill enables this).
@@ -141,7 +145,8 @@ Prerequisite: App running with `--remote-debugging-port=9223` (the `app-runner` 
 ### Standalone Mode (CI)
 
 ```bash
-npm stop  # Port 8876 must be free
+npm stop  # Port 8876 must be free. Kills every electron and dotnet process on the machine, another
+          # session's or worktree's app included: see "Killing a run" in e2e-tests/CLAUDE.md first
 npm run test:e2e:smoke                 # the CI smoke project
 npm run test:e2e:isolated all          # the whole isolated Electron suite, one command
 npm run test:e2e:isolated <subset>     # one subdirectory (per test or per worker). The bare form
