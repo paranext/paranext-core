@@ -4,7 +4,15 @@ import fkill from 'fkill';
 import { indexOf, lastIndexOf, includes } from 'platform-bible-utils';
 
 // All processes with any of these terms in the command line will be killed
-const searchTerms = ['electronmon', 'esbuild', 'nodemon', 'vite', 'webpack', 'extension-host'];
+const searchTerms = [
+  'electronmon',
+  'esbuild',
+  'nodemon',
+  'vite',
+  'webpack',
+  'extension-host',
+  'watch-libraries',
+];
 
 // Paths to exclude - processes with these in their path will not be killed
 const excludePaths = [

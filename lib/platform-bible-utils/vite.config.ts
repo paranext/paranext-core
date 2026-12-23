@@ -2,6 +2,7 @@ import path from 'path';
 import { defineConfig } from 'vitest/config';
 import packageInfo from './package.json';
 import rootPackageInfo from '../../package.json';
+import { recordWrittenFiles } from '../../.erb/scripts/library-watch/record-written-files.vite-plugin';
 
 // peerDependencies might not be in package.json, but that's fine. Just account for that
 const packageInfoFull: typeof packageInfo & {
@@ -20,6 +21,8 @@ const externalPackages = [
 
 const config = defineConfig({
   base: './',
+  // Lists what each build wrote, for the library watcher that `npm start` runs; inert otherwise
+  plugins: [recordWrittenFiles()],
   build: {
     // Source maps are generated on every build but gitignored: they are single-line files that
     // would conflict on every change. Never toggle this by environment; the committed scripts must
