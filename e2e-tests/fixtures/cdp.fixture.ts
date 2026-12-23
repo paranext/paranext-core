@@ -258,9 +258,11 @@ export const test = base.extend<CdpFixtures>({
     await assertDeclaredWindowSize(
       page,
       requiredWindowSize,
-      `Start the app at that size, e.g. MAIN_ARGS="--remote-debugging-port=9223 --window-size ` +
-        `${requiredWindowSize.width}x${requiredWindowSize.height}" npm start — or just ./.erb/scripts/refresh.sh, ` +
-        `which does exactly that. --maximize is a no-op under a bare Xvfb, since nothing is there to ` +
+      `Start the app at that size, e.g. PT_ALLOW_LARGER_THAN_SCREEN=true MAIN_ARGS="--remote-debugging-port=9223 --window-size ` +
+        `${requiredWindowSize.width}x${requiredWindowSize.height}" npm start — or, under Xvfb, just ./.erb/scripts/refresh.sh, ` +
+        `which does exactly that. Without PT_ALLOW_LARGER_THAN_SCREEN=true, macOS cuts the window to the ` +
+        `screen's work area, and refresh.sh maximizes to that area there, so on a Mac laptop start the app ` +
+        `with the command above. --maximize is a no-op under a bare Xvfb, since nothing is there to ` +
         `honour it, and the size must be its own argv token: --window-size=WxH never matches, ` +
         `because the flag is looked up by exact token (src/node/utils/command-line.util.ts:104).`,
     );
