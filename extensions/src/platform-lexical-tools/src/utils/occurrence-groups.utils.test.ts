@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupOccurrences } from './occurrence-groups.utils';
+import { groupOccurrences, groupVerseRanges } from './occurrence-groups.utils';
 
 const occ = (book: string, chapter: number, verse: number, noteCaller?: string) => ({
   book,
@@ -70,5 +70,53 @@ describe('groupOccurrences', () => {
 
   it('returns nothing for no occurrences', () => {
     expect(groupOccurrences([])).toEqual([]);
+  });
+});
+
+describe('groupVerseRanges', () => {
+  const range = (first: ReturnType<typeof occ>, last?: ReturnType<typeof occ>) =>
+    last ? { first, last } : { first };
+
+  it('lists one book and chapter once, joining ranges that overlap or follow on', () => {
+    expect(
+      groupVerseRanges([
+        range(occ('GEN', 1, 1), occ('GEN', 1, 3)),
+        range(occ('GEN', 1, 2)),
+        range(occ('GEN', 1, 4), occ('GEN', 1, 5)),
+        range(occ('GEN', 1, 9)),
+        range(occ('GEN', 1, 9)),
+        range(occ('GEN', 2, 4)),
+        range(occ('EXO', 3, 1), occ('EXO', 3, 1)),
+      ]),
+    ).toEqual([
+      {
+        book: 'GEN',
+        chapters: [
+          {
+            chapter: 1,
+            runs: [
+              { first: occ('GEN', 1, 1), last: occ('GEN', 1, 5) },
+              { first: occ('GEN', 1, 9) },
+            ],
+          },
+          { chapter: 2, runs: [{ first: occ('GEN', 2, 4) }] },
+        ],
+      },
+      { book: 'EXO', chapters: [{ chapter: 3, runs: [{ first: occ('EXO', 3, 1) }] }] },
+    ]);
+  });
+
+  it('keeps a range that ends in another chapter as one run, not joined by what follows', () => {
+    expect(
+      groupVerseRanges([range(occ('GEN', 1, 31), occ('GEN', 2, 3)), range(occ('GEN', 2, 4))]),
+    ).toEqual([
+      {
+        book: 'GEN',
+        chapters: [
+          { chapter: 1, runs: [{ first: occ('GEN', 1, 31), last: occ('GEN', 2, 3) }] },
+          { chapter: 2, runs: [{ first: occ('GEN', 2, 4) }] },
+        ],
+      },
+    ]);
   });
 });

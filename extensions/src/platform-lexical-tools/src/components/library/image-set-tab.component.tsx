@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type {
   ImageDetails,
   ImageGroups,
@@ -6,12 +6,13 @@ import type {
   ImageSummary,
   LibraryOccurrence,
 } from 'platform-lexical-tools';
-import { SerializedVerseRef } from '@sillsdev/scripture';
+import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import { Button, Skeleton } from 'platform-bible-react';
-import { LanguageStrings } from 'platform-bible-utils';
+import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
 import { libraryString, LibraryStringName } from '../../utils/library-ui.utils';
 import { wordIdToOccurrence } from '../../utils/article-markup.utils';
-import { formatRange, toVerseRef } from '../../utils/verse-range.utils';
+import { toVerseRef } from '../../utils/verse-range.utils';
+import { groupVerseRanges } from '../../utils/occurrence-groups.utils';
 import { GROUP_PREVIEW_COUNT } from './encyclopedia-tab.component';
 
 const GROUPS: { group: keyof ImageGroups; heading: LibraryStringName }[] = [
@@ -22,6 +23,86 @@ const GROUPS: { group: keyof ImageGroups; heading: LibraryStringName }[] = [
 ];
 
 const LINK_CLASS = 'tw:cursor-pointer tw:text-primary tw:underline-offset-2 tw:hover:underline';
+
+/** A reference that opens its verse, showing `label` and named by the full reference */
+function VerseLink({
+  occurrence,
+  label,
+  onSelect,
+}: {
+  occurrence: LibraryOccurrence;
+  label: string;
+  onSelect: (verseRef: SerializedVerseRef) => void;
+}) {
+  const verseRef = toVerseRef(occurrence);
+  return (
+    <button
+      type="button"
+      className={LINK_CLASS}
+      aria-label={formatScrRef(verseRef, 'English')}
+      onClick={() => onSelect(verseRef)}
+    >
+      {label}
+    </button>
+  );
+}
+
+/**
+ * The verses an image is linked to, as compact as the dictionary's occurrences ("Genesis 1:1–5, 9;
+ * 2:4; Exodus 3:1"): each book and chapter named once, overlapping and following ranges joined.
+ * Each end of a range opens its verse.
+ */
+function ReferenceList({
+  references,
+  onSelectVerse,
+}: {
+  references: ImageDetails['references'];
+  onSelectVerse: (verseRef: SerializedVerseRef) => void;
+}) {
+  const ranges = references.flatMap(({ first, last }) => {
+    const firstVerse = wordIdToOccurrence(first);
+    const lastVerse = wordIdToOccurrence(last);
+    return firstVerse && lastVerse ? [{ first: firstVerse, last: lastVerse }] : [];
+  });
+  return groupVerseRanges(ranges).map((book, bookIndex) => (
+    // Keyed by its first verse: a book or chapter can come back after another
+    <Fragment
+      key={`${book.book} ${book.chapters[0].chapter}:${book.chapters[0].runs[0].first.verse}`}
+    >
+      {bookIndex > 0 && '; '}
+      {book.chapters.map((chapter, chapterIndex) => (
+        <Fragment key={`${chapter.chapter}:${chapter.runs[0].first.verse}`}>
+          {chapterIndex > 0 && '; '}
+          {chapter.runs.map((run, runIndex) => {
+            let firstLabel = `${run.first.verse}`;
+            if (runIndex === 0) firstLabel = `${chapter.chapter}:${firstLabel}`;
+            if (runIndex === 0 && chapterIndex === 0)
+              firstLabel = `${Canon.bookIdToEnglishName(book.book)} ${firstLabel}`;
+            const { last } = run;
+            let lastLabel = '';
+            if (last && last.book !== book.book)
+              lastLabel = formatScrRef(toVerseRef(last), 'English');
+            else if (last && last.chapter !== chapter.chapter)
+              lastLabel = `${last.chapter}:${last.verse}`;
+            else if (last) lastLabel = `${last.verse}`;
+            return (
+              <Fragment key={run.first.verse}>
+                {runIndex > 0 && ', '}
+                <VerseLink occurrence={run.first} label={firstLabel} onSelect={onSelectVerse} />
+                {last && (
+                  <>
+                    –
+                    <VerseLink occurrence={last} label={lastLabel} onSelect={onSelectVerse} />
+                  </>
+                )}
+              </Fragment>
+            );
+          })}
+        </Fragment>
+      ))}
+    </Fragment>
+  ));
+}
 
 function Thumbnail({
   summary,
@@ -148,15 +229,9 @@ export function ImageDetailsView({
   onSelectVerse,
 }: ImageDetailsViewProps) {
   const [hasFailed, setHasFailed] = useState(false);
-  // One link per verse or range: several of the image's words in one verse make one link
-  const verses = new Map<string, LibraryOccurrence>();
-  image.references.forEach(({ first, last }) => {
-    const firstVerse = wordIdToOccurrence(first);
-    const lastVerse = wordIdToOccurrence(last);
-    if (!firstVerse || !lastVerse) return;
-    const label = formatRange(firstVerse, lastVerse);
-    if (!verses.has(label)) verses.set(label, firstVerse);
-  });
+  const hasReferences = image.references.some(
+    ({ first, last }) => wordIdToOccurrence(first) && wordIdToOccurrence(last),
+  );
   return (
     <article lang={image.language} className="tw:flex tw:flex-col tw:gap-2 tw:p-3">
       <figure className="tw:flex tw:flex-col tw:items-center tw:gap-1">
@@ -204,24 +279,13 @@ export function ImageDetailsView({
             <dd>{image.tags}</dd>
           </>
         )}
-        {verses.size > 0 && (
+        {hasReferences && (
           <>
             <dt className="tw:text-muted-foreground">
               {libraryString(localizedStrings, 'images_references')}
             </dt>
             <dd>
-              {[...verses].map(([label, first], index) => (
-                <span key={label}>
-                  {index > 0 && '; '}
-                  <button
-                    type="button"
-                    className={LINK_CLASS}
-                    onClick={() => onSelectVerse(toVerseRef(first))}
-                  >
-                    {label}
-                  </button>
-                </span>
-              ))}
+              <ReferenceList references={image.references} onSelectVerse={onSelectVerse} />
             </dd>
           </>
         )}

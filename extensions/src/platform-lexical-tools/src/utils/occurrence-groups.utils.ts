@@ -38,3 +38,49 @@ export function groupOccurrences(occurrences: LibraryOccurrence[]): OccurrenceBo
   });
   return books;
 }
+
+/** Whether `a` comes before `b` in the same book */
+function isBefore(a: LibraryOccurrence, b: LibraryOccurrence): boolean {
+  return a.chapter < b.chapter || (a.chapter === b.chapter && a.verse < b.verse);
+}
+
+/**
+ * Groups verse ranges for the same compact reference list as {@link groupOccurrences}: a range that
+ * overlaps the run before it, or starts on the verse after it, joins that run. A range that ends in
+ * another chapter or book keeps its end as is and is not joined by the ranges after it. The order
+ * of the ranges is kept.
+ */
+export function groupVerseRanges(
+  ranges: { first: LibraryOccurrence; last?: LibraryOccurrence }[],
+): OccurrenceBook[] {
+  const books: OccurrenceBook[] = [];
+  ranges.forEach(({ first, last: rangeLast }) => {
+    const last = rangeLast ?? first;
+    let book = books.at(-1);
+    if (book?.book !== first.book) {
+      book = { book: first.book, chapters: [] };
+      books.push(book);
+    }
+    let chapter = book.chapters.at(-1);
+    if (chapter?.chapter !== first.chapter) {
+      chapter = { chapter: first.chapter, runs: [] };
+      book.chapters.push(chapter);
+    }
+    const run = chapter.runs.at(-1);
+    const end = run?.last ?? run?.first;
+    const isInChapter = last.book === first.book && last.chapter === first.chapter;
+    const endIsInChapter = end && end.book === first.book && end.chapter === first.chapter;
+    if (
+      run &&
+      end &&
+      endIsInChapter &&
+      first.verse <= end.verse + 1 &&
+      first.verse >= run.first.verse
+    ) {
+      if (last.book !== first.book || isBefore(end, last)) run.last = last;
+      return;
+    }
+    chapter.runs.push(isInChapter && last.verse === first.verse ? { first } : { first, last });
+  });
+  return books;
+}

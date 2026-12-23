@@ -1271,13 +1271,22 @@ describe('Library', () => {
       expect(screen.getByText('CC0, Pixabay')).toBeInTheDocument();
       expect(screen.getByText('περιστερά')).toBeInTheDocument();
 
-      // Two words of one verse make one link; a range shows its ends
+      // Compact as the dictionary's occurrences: two words of one verse make one link, and the
+      // book and chapter are named once
+      const references = screen.getByText('Bible references').nextElementSibling;
+      expect(references).toHaveTextContent('Genesis 8:8, 10–11');
       expect(screen.getAllByRole('button', { name: 'Genesis 8:8' })).toHaveLength(1);
-      fireEvent.click(screen.getByRole('button', { name: 'Genesis 8:10–11' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Genesis 8:10' }));
       expect(props.onSelectOccurrence).toHaveBeenCalledWith({
         book: 'GEN',
         chapterNum: 8,
         verseNum: 10,
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Genesis 8:11' }));
+      expect(props.onSelectOccurrence).toHaveBeenLastCalledWith({
+        book: 'GEN',
+        chapterNum: 8,
+        verseNum: 11,
       });
 
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
