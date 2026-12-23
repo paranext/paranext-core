@@ -200,7 +200,7 @@ export function useCharacterMarkerState({
   // half is O(1) by design, so recomputing every render costs nothing and buys correctness.
   let isMixed: boolean;
   if (coverage) {
-    // Shared with the menu's remove-row decision so this label and that row cannot disagree about
+    // Shared with the menu's remove-row decision. See `isMixedCoverage` for how the two relate on
     // the same selection.
     isMixed = isMixedCoverage(coverage);
   } else {

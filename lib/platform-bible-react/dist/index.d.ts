@@ -138,8 +138,9 @@ export type BookChapterControlProps = {
 	/**
 	 * Optional callback returning the number of verses for a given book and chapter. When provided,
 	 * the control enables verse selection: clicking a chapter transitions to a verse selection
-	 * sub-screen, and typing a reference with a chapter:verse separator shows a verse grid. When
-	 * omitted, the control selects `verseNum: 1` after a chapter is chosen (current behavior).
+	 * sub-screen, and typing a chapter and verse (`MAT 1:1`, `MAT 1 1`, or any other punctuation
+	 * between them) shows a verse grid. When omitted, the control selects `verseNum: 1` after a
+	 * chapter is chosen (current behavior).
 	 */
 	getEndVerse?: (bookId: string, chapterNum: number) => number;
 	/**
@@ -154,7 +155,8 @@ export type BookChapterControlProps = {
 	 * typed input resolves to a valid top-match reference, that match is submitted and the key is
 	 * consumed (not inserted into the input). Intended for flows where a "separator" keystroke
 	 * implies completion — e.g. a range picker that uses space or `-` to confirm the start of a range
-	 * and advance to the end.
+	 * and advance to the end. A punctuation mark listed here is not read as the separator between a
+	 * chapter and verse.
 	 */
 	submitKeys?: readonly string[];
 	/**

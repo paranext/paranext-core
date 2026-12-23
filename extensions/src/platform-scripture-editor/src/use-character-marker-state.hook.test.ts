@@ -345,12 +345,13 @@ describe('useCharacterMarkerState — disabled rows', () => {
   // `insertMarker` nests rather than replaces. These assert that the inert rows are also marked
   // unavailable, so a click is refused visibly instead of being silently swallowed.
 
-  it('disables every marker row while a marker is applied and no change operation was supplied', () => {
+  it('disables every row but the glossary markers while a marker is applied and cannot be changed', () => {
     const { result } = renderHook(() => useCharacterMarkerState(options()));
 
     const markerRows = result.current.markerMenuItems.filter((item) => item.marker);
-    expect(markerRows.length).toBeGreaterThan(0);
-    expect(markerRows.every((item) => item.isDisabled)).toBe(true);
+    const enabledMarkers = markerRows.filter((item) => !item.isDisabled).map((item) => item.marker);
+    expect(markerRows.length).toBeGreaterThan(enabledMarkers.length);
+    expect(enabledMarkers).toEqual(['w', 'wa', 'wg', 'wh']);
   });
 
   it('disables only the applied marker once a change operation is supplied', () => {

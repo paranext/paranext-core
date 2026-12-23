@@ -65,7 +65,7 @@ import {
   computeTargetGridItem,
   fetchEndChapter,
   groupBooksBySection,
-  hasChapterVerseSeparator,
+  getChapterVerseSeparator,
   isBookBefore,
   isChapterBefore,
   isVerseBefore,
@@ -250,10 +250,12 @@ export function BookChapterControl({
     localizedBookNames,
   ]);
 
-  // Get the current top match
+  const chapterVerseSeparator = getChapterVerseSeparator(inputValue);
+
   const topMatch = useMemo(
-    () => calculateTopMatch(inputValue, reachableBooks, localizedBookNames),
-    [inputValue, reachableBooks, localizedBookNames],
+    // In a range picker, where `-` ends the start reference, `GEN 1-5` must not read as Genesis 1:5
+    () => calculateTopMatch(inputValue, reachableBooks, localizedBookNames, submitKeys),
+    [inputValue, reachableBooks, localizedBookNames, submitKeys],
   );
 
   // The reference the top-match row shows, and the one selecting that row submits. Both read this
@@ -576,18 +578,12 @@ export function BookChapterControl({
     };
   }, []);
 
-  // Whether the current input contains a chapter-verse separator (colon)
-  const hasVerseSeparatorInInput = useMemo(
-    () => hasChapterVerseSeparator(inputValue),
-    [inputValue],
-  );
-
   // Whether we should show a verse grid for the current top match
   const shouldShowVerseGridForTopMatch = useMemo(() => {
     if (!getEndVerse || !topMatch || !topMatch.chapterNum) return false;
-    if (!hasVerseSeparatorInInput) return false;
+    if (!chapterVerseSeparator && topMatch.verseNum === undefined) return false;
     return getEndVerse(topMatch.book, topMatch.chapterNum) > 0;
-  }, [getEndVerse, topMatch, hasVerseSeparatorInInput]);
+  }, [getEndVerse, topMatch, chapterVerseSeparator]);
 
   // Only offer the expansion while browsing: searching already spans every reachable book, so the
   // control would sit there doing nothing.
@@ -936,7 +932,7 @@ export function BookChapterControl({
       // and a fix cannot land in only one grid.
       //
       // Select by the grid that is actually rendered, not by view mode: the books view shows a
-      // VERSE preview grid whenever the query carries a chapter-verse separator, and driving that
+      // VERSE preview grid whenever the query goes on past the chapter number, and driving that
       // with chapter arithmetic writes a value no verse cell can match, blanking the highlight.
       const grid = (() => {
         const versePreviewInBooksView =
@@ -1701,7 +1697,7 @@ export function BookChapterControl({
                       </CommandGroup>
                     )}
 
-                    {/* Verse selector - when chapter-verse separator is present in the input */}
+                    {/* Verse selector - when the input goes on past the chapter number */}
                     {topMatch &&
                       shouldShowVerseGridForTopMatch &&
                       topMatch.chapterNum &&
@@ -1724,7 +1720,7 @@ export function BookChapterControl({
                         />
                       )}
 
-                    {/* Chapter Selector - Show when we have a top match without a verse separator */}
+                    {/* Chapter Selector - Show when we have a top match but no verse grid to show */}
                     {topMatch &&
                       !shouldShowVerseGridForTopMatch &&
                       fetchEndChapter(topMatch.book) > 1 && (

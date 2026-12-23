@@ -4,6 +4,7 @@ import {
   computeTargetGridItem,
   fetchEndChapter,
   calculateTopMatch,
+  getChapterVerseSeparator,
   deriveBookChapterControlBookLists,
   GRID_COLUMNS,
   SCRIPTURE_REGEX_PATTERNS,
@@ -238,6 +239,128 @@ describe('book-chapter-control.utils', () => {
           chapterNum: 1,
           verseNum: undefined,
         });
+      });
+
+      test.each(['MAT 1.2', 'MAT 1 2', 'mat 1 . 2', 'MAT  1   2', 'Matthew 1.2'])(
+        'Parses the Paratext 9 format "%s"',
+        (query) => {
+          expect(calculateTopMatch(query, ['GEN', 'MAT', 'JHN', '1JN'])).toEqual({
+            book: 'MAT',
+            chapterNum: 1,
+            verseNum: 2,
+          });
+        },
+      );
+
+      test('Parses a numbered book followed by a chapter and verse', () => {
+        const books = ['JHN', '1JN', '2JN'];
+        expect(calculateTopMatch('1 John 2 3', books)).toEqual({
+          book: '1JN',
+          chapterNum: 2,
+          verseNum: 3,
+        });
+        expect(calculateTopMatch('1 John 2', books)).toEqual({
+          book: '1JN',
+          chapterNum: 2,
+          verseNum: undefined,
+        });
+      });
+
+      test('Reads the last number as a chapter when the book name ends in a number', () => {
+        const names = new Map([
+          ['1CO', { localizedId: '1KO', localizedName: 'Korintus 1' }],
+          ['2CO', { localizedId: '2KO', localizedName: 'Korintus 2' }],
+        ]);
+        expect(calculateTopMatch('Korintus 1 5', ['1CO', '2CO'], names)).toEqual({
+          book: '1CO',
+          chapterNum: 5,
+          verseNum: undefined,
+        });
+        expect(calculateTopMatch('Korintus 1 5 6', ['1CO', '2CO'], names)).toEqual({
+          book: '1CO',
+          chapterNum: 5,
+          verseNum: 6,
+        });
+      });
+
+      test.each(['-', '\u2013', ',', ';', '/', '_', '+', '\u060C', '\uFF1A'])(
+        'Accepts "%s" between the chapter and verse',
+        (separator) => {
+          expect(calculateTopMatch(`MAT 1${separator}2`, ['GEN', 'MAT', 'JHN'])).toEqual({
+            book: 'MAT',
+            chapterNum: 1,
+            verseNum: 2,
+          });
+        },
+      );
+
+      test.each(['MAT 1--2', 'MAT 1-2-3', 'MAT 1a2'])('Does not match "%s"', (query) => {
+        expect(calculateTopMatch(query, ['GEN', 'MAT', 'JHN'])).toBeUndefined();
+      });
+
+      test('Prefers an exact book name over a partial match that includes the chapter', () => {
+        // PS3 is named "Psalms 152-155", which contains "Psalms 1"
+        expect(calculateTopMatch('Psalms 1 12', ['PSA', 'PS2', 'PS3'])).toEqual({
+          book: 'PSA',
+          chapterNum: 1,
+          verseNum: 12,
+        });
+      });
+
+      test.each([
+        ['Psalms 1', { book: 'PSA', chapterNum: 1, verseNum: undefined }],
+        ['Psalm 151', { book: 'PS2', chapterNum: undefined, verseNum: undefined }],
+        // Could be any of the three
+        ['Psalm 1 12', undefined],
+        ['51 3', undefined],
+      ])('Reads "%s" when several books are named Psalm', (query, expected) => {
+        expect(calculateTopMatch(query, ['PSA', 'PS2', 'PS3'])).toEqual(expected);
+      });
+
+      test.each(['Psalms 1 2-3', 'Psalms 1 2:3'])(
+        'Does not take the chapter in "%s" as part of a book name',
+        (query) => {
+          expect(calculateTopMatch(query, ['PSA', 'PS2', 'PS3'])).toBeUndefined();
+        },
+      );
+
+      test('Does not separate chapter and verse at a reserved separator', () => {
+        expect(calculateTopMatch('GEN 1-5', ['GEN'], undefined, ['-'])).toBeUndefined();
+        expect(calculateTopMatch('GEN 1.5', ['GEN'], undefined, ['-'])).toEqual({
+          book: 'GEN',
+          chapterNum: 1,
+          verseNum: 5,
+        });
+      });
+
+      test('Finds a book whose name contains a reserved separator', () => {
+        expect(
+          calculateTopMatch('Psalms 152-155', ['PSA', 'PS2', 'PS3'], undefined, [' ', '-']),
+        ).toEqual({ book: 'PS3', chapterNum: undefined, verseNum: undefined });
+      });
+
+      test('Parses a localized book name that contains a period', () => {
+        const names = new Map([
+          ['GEN', { localizedId: '1MO', localizedName: '1. Mose' }],
+          ['EXO', { localizedId: '2MO', localizedName: '2. Mose' }],
+        ]);
+        expect(calculateTopMatch('1. Mose 3.4', ['GEN', 'EXO'], names)).toEqual({
+          book: 'GEN',
+          chapterNum: 3,
+          verseNum: 4,
+        });
+      });
+
+      test.each([
+        ['MAT 1:', ':'],
+        ['MAT 1.', '.'],
+        ['MAT 1.2', '.'],
+        ['MAT 1 - 2', '-'],
+        ['MAT 1', undefined],
+        ['Korintus 1 5', undefined],
+        ['1. Mose 3', undefined],
+      ])('Finds the separator after the chapter number in "%s"', (query, separator) => {
+        expect(getChapterVerseSeparator(query)).toBe(separator);
       });
 
       test('Caps chapter number with verse', () => {

@@ -180,6 +180,17 @@ describe('computeCharacterMarkerCoverage', () => {
     expect(coverage.markerStates.wj).toBe('all');
     expect(coverage.markerStates.nd).toBe('partial');
     expect(coverage.hasUncovered).toBe(false);
+    expect(coverage.hasNestedMarkers).toBe(true);
+  });
+
+  it('reports a caret inside two markers as nested', () => {
+    const path = '$.content[2].content[1].content[0].content[0]';
+    const coverage = computeCharacterMarkerCoverage(USJ_NESTED, {
+      start: { jsonPath: path, offset: 1 },
+    });
+
+    expect(coverage.markerStates).toEqual({ wj: 'all', nd: 'all' });
+    expect(coverage.hasNestedMarkers).toBe(true);
   });
 
   it('excludes note content from coverage even though `ft` is a character marker', () => {
@@ -202,7 +213,7 @@ describe('computeCharacterMarkerCoverage', () => {
       end: { jsonPath: '$.content[2].content[2].content[0].content[0]', offset: 2 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: false });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: false, hasNestedMarkers: false });
   });
 
   it('ignores the non-character markers a selection spans', () => {
@@ -306,10 +317,11 @@ describe('computeCharacterMarkerCoverage', () => {
     expect(computeCharacterMarkerCoverage(USJ_PARTIAL_BD, undefined)).toEqual({
       markerStates: {},
       hasUncovered: false,
+      hasNestedMarkers: false,
     });
     expect(
       computeCharacterMarkerCoverage(USJ_PARTIAL_BD, { start: { jsonPath: '$.nope[9]' } }),
-    ).toEqual({ markerStates: {}, hasUncovered: false });
+    ).toEqual({ markerStates: {}, hasUncovered: false, hasNestedMarkers: false });
     expect(
       computeCharacterMarkerCoverage(
         { type: 'USJ', version: '3.0', content: [] },
@@ -317,7 +329,7 @@ describe('computeCharacterMarkerCoverage', () => {
           start: { jsonPath: KOLO },
         },
       ),
-    ).toEqual({ markerStates: {}, hasUncovered: false });
+    ).toEqual({ markerStates: {}, hasUncovered: false, hasNestedMarkers: false });
   });
 });
 
@@ -417,7 +429,11 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: '$.content[3].content[1].content[0]', offset: 4 },
     });
 
-    expect(coverage).toEqual({ markerStates: { nd: 'all' }, hasUncovered: false });
+    expect(coverage).toEqual({
+      markerStates: { nd: 'all' },
+      hasUncovered: false,
+      hasNestedMarkers: false,
+    });
   });
 
   it('measures nothing for a caret at an empty paragraph', () => {
@@ -425,7 +441,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       start: { jsonPath: "$.content[2]['marker']", propertyOffset: 1 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: false });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: false, hasNestedMarkers: false });
   });
 
   it("treats an end at a verse's number as the gap in front of that verse", () => {
@@ -434,7 +450,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: "$.content[2].content[2]['number']", propertyOffset: 1 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true, hasNestedMarkers: false });
   });
 
   it("excludes the next paragraph when the end names that paragraph's object", () => {
@@ -443,7 +459,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: '$.content[3]' },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true, hasNestedMarkers: false });
   });
 
   it("excludes the next paragraph's first marker when the end names its opener", () => {
@@ -452,7 +468,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: '$.content[3].content[0]' },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true, hasNestedMarkers: false });
   });
 
   it("begins after the marker's content for a start at its closing marker", () => {
@@ -462,7 +478,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: REST, offset: 3 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true, hasNestedMarkers: false });
   });
 
   it("begins after the marker's content for a start at an attribute", () => {
@@ -471,7 +487,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: REST, offset: 3 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true, hasNestedMarkers: false });
   });
 
   it("includes the marker's content for an end at its closing marker", () => {
@@ -480,7 +496,11 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       end: { jsonPath: '$.content[2].content[2]', closingMarkerOffset: 3 },
     });
 
-    expect(coverage).toEqual({ markerStates: { bd: 'all' }, hasUncovered: false });
+    expect(coverage).toEqual({
+      markerStates: { bd: 'all' },
+      hasUncovered: false,
+      hasNestedMarkers: false,
+    });
   });
 
   it("stops at the marker's content for an end at its closing marker when it starts before it", () => {
@@ -490,7 +510,11 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
     });
 
     // 'kolo ' (5) + 'Mulu' (4); ' rest' stays out.
-    expect(coverage).toEqual({ markerStates: { bd: 'partial' }, hasUncovered: true });
+    expect(coverage).toEqual({
+      markerStates: { bd: 'partial' },
+      hasUncovered: true,
+      hasNestedMarkers: false,
+    });
   });
 
   it('measures nothing for a caret just after a closing marker with nothing selected', () => {
@@ -498,7 +522,7 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       start: { jsonPath: '$.content[2].content[2]', closingMarkerOffset: 3 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: false });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: false, hasNestedMarkers: false });
   });
 
   it('keeps the second of two identical separator strings distinct from the first', () => {
@@ -506,6 +530,6 @@ describe('computeCharacterMarkerCoverage — non-text locations', () => {
       start: { jsonPath: '$.content[2].content[4]', offset: 1 },
     });
 
-    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true });
+    expect(coverage).toEqual({ markerStates: {}, hasUncovered: true, hasNestedMarkers: false });
   });
 });

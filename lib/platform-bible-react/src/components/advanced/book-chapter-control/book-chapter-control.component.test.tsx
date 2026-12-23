@@ -401,6 +401,45 @@ describe('BookChapterControl — Space on the empty search input', () => {
     });
     expect(handleSubmit).toHaveBeenCalledWith({ book: 'MAT', chapterNum: 5, verseNum: 3 });
   });
+
+  test.each([
+    ['a submit key after a full reference submits it', [' ', '-'], 'MAT 5:3-', [3]],
+    [
+      'another punctuation mark still separates chapter and verse',
+      [' ', '-'],
+      'MAT 5,3{Enter}',
+      [3],
+    ],
+    [
+      'a submit key straight after the chapter is not a separator',
+      [' ', '-'],
+      'MAT 5-3{Enter}',
+      [],
+    ],
+    [
+      'a dash separates chapter and verse when it is not a submit key',
+      undefined,
+      'MAT 5-3{Enter}',
+      [3],
+    ],
+  ])('%s', async (_, submitKeys, typed, submittedVerses) => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const handleSubmit = vi.fn();
+    render(
+      <BookChapterControl
+        scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
+        handleSubmit={handleSubmit}
+        submitKeys={submitKeys}
+      />,
+    );
+
+    await openBooksView(user);
+    await user.keyboard(typed);
+
+    expect(handleSubmit.mock.calls.map(([scrRef]) => scrRef)).toEqual(
+      submittedVerses.map((verseNum) => ({ book: 'MAT', chapterNum: 5, verseNum })),
+    );
+  });
 });
 
 describe('BookChapterControl trigger shrink ladder', () => {
@@ -515,24 +554,27 @@ describe('BookChapterControl additional books', () => {
     expect(await screen.findByRole('option', { name: /Revelation 1:1/ })).toBeInTheDocument();
   });
 
-  test('a typed reference to an additional book submits', async () => {
-    const handleSubmit = vi.fn();
-    render(
-      <BookChapterControl
-        scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
-        handleSubmit={handleSubmit}
-        getActiveBookIds={getProjectBooks}
-        getAdditionalBookIds={getExtraBooks}
-      />,
-    );
+  test.each(['rev 3:4{Enter}', 'rev 3.4{Enter}', 'rev 3 4{Enter}'])(
+    'a reference to an additional book typed as "%s" submits',
+    async (typed) => {
+      const handleSubmit = vi.fn();
+      render(
+        <BookChapterControl
+          scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
+          handleSubmit={handleSubmit}
+          getActiveBookIds={getProjectBooks}
+          getAdditionalBookIds={getExtraBooks}
+        />,
+      );
 
-    await userEvent.click(getTrigger());
-    await userEvent.type(getSearchInput(), 'rev 3:4{Enter}');
+      await userEvent.click(getTrigger());
+      await userEvent.type(getSearchInput(), typed);
 
-    await waitFor(() =>
-      expect(handleSubmit).toHaveBeenCalledWith({ book: 'REV', chapterNum: 3, verseNum: 4 }),
-    );
-  });
+      await waitFor(() =>
+        expect(handleSubmit).toHaveBeenCalledWith({ book: 'REV', chapterNum: 3, verseNum: 4 }),
+      );
+    },
+  );
 
   test('a book outside the project renders dimmed with a spoken reason', async () => {
     render(
@@ -1226,6 +1268,26 @@ describe('BookChapterControl top-match preview', () => {
     await waitFor(() =>
       expect(screen.getByRole('option', { name: '2' })).toHaveAttribute('data-selected', 'true'),
     );
+  });
+
+  test.each([
+    ['Matt 12 5', '30'],
+    ['Matt 12.', '30'],
+    ['Matt 12', '28'],
+  ])('typing "%s" shows a grid that ends at %s', async (typed, lastCell) => {
+    // Matthew has 28 chapters, so 30 cells are verses and 28 are chapters
+    const user = userEvent.setup();
+    render(
+      <BookChapterControl
+        scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 1 }}
+        handleSubmit={vi.fn()}
+        getEndVerse={() => 30}
+      />,
+    );
+    await user.click(screen.getByRole('combobox'));
+    await user.keyboard(typed);
+    const cells = await screen.findAllByRole('option', { name: /^\d+$/ });
+    expect(cells[cells.length - 1]).toHaveTextContent(lastCell);
   });
 
   test('activating the top-match row submits the highlighted chapter, not the parsed one', async () => {
