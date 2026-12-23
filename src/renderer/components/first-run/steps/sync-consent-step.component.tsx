@@ -19,8 +19,17 @@ const KEYS: LocalizeKey[] = [
   '%firstRun_button_back%',
   '%firstRun_step_syncProgress_heading%',
   '%firstRun_step_syncConsent_internetBlocked%',
+  '%firstRun_step_syncConsent_syncFailed%',
   '%firstRun_step_syncConsent_untilFirstSync%',
 ];
+
+/** What the step's error alert shows after a sync fails. */
+type SyncError = {
+  /** What happened and what the user can do next. */
+  title: string;
+  /** The error itself, when it adds something the title does not say. */
+  description?: string;
+};
 
 // Demo/UX mode: resolve immediately without touching the real S/R backend so the wizard
 // is fully click-through-able end-to-end (see first-run-store.ts isDemoMode).
@@ -36,9 +45,10 @@ const defaultSyncFn = (): Promise<void> =>
 /**
  * Sync consent wizard step. Renders its own footer: Back on the left, and "Don't sync yet" beside
  * the primary "Sync" on the right, so declining reads as a peer choice rather than an afterthought.
- * "Sync" runs `paratextBibleSendReceive.syncProjects` then calls `onNext`. "Don't sync yet" calls
- * the shell-supplied `onDeclineSync`, which withholds automatic sync for the rest of the session
- * and finishes the wizard.
+ * "Sync" runs `paratextBibleSendReceive.syncProjects` then calls `onNext`. If the sync fails, the
+ * step stays put and says what to do next, with the error beneath, and Sync can be tried again.
+ * "Don't sync yet" calls the shell-supplied `onDeclineSync`, which withholds automatic sync for the
+ * rest of the session and finishes the wizard.
  *
  * On mount the step calls `setCanDeclineSync(true)` so the shell supplies `onDeclineSync`,
  * `setCanProceed(undefined)` to hide the shell's generic Next/Finish, and
@@ -64,7 +74,7 @@ function SyncConsentStep({
 }: FirstRunStepProps & { onSync?: () => Promise<void> }) {
   const [strings] = useLocalizedStrings(KEYS);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<SyncError | undefined>(undefined);
 
   // useEffect (async) is fine here — a brief delay before "Don't sync yet" appears is harmless.
   useEffect(() => {
@@ -77,7 +87,7 @@ function SyncConsentStep({
   }, [setCanProceed, setManagesOwnFooter]);
 
   const handleSync = async () => {
-    setError('');
+    setError(undefined);
     setCanDeclineSync?.(false); // withdraw the decline while the sync is in flight
     setIsSyncing(true);
     try {
@@ -90,8 +100,11 @@ function SyncConsentStep({
       // fail again.
       setError(
         isErrorMessageAboutParatextBlockingInternetAccess(e)
-          ? strings['%firstRun_step_syncConsent_internetBlocked%']
-          : getErrorMessage(e),
+          ? { title: strings['%firstRun_step_syncConsent_internetBlocked%'] }
+          : {
+              title: strings['%firstRun_step_syncConsent_syncFailed%'],
+              description: getErrorMessage(e),
+            },
       );
       setCanDeclineSync?.(true); // restore it so the user can still decline after a failed sync
     } finally {
@@ -102,7 +115,8 @@ function SyncConsentStep({
   return (
     <WizardStepForm
       heading={strings['%firstRun_step_syncConsent_heading%']}
-      error={error}
+      error={error?.title}
+      errorDescription={error?.description}
       backButton={
         onBack && (
           <Button variant="outline" onClick={onBack} disabled={isBusy}>

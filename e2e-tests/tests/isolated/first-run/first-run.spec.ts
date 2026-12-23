@@ -231,26 +231,18 @@ test.describe('First-run wizard', () => {
       expect((await readSavedInternetSettings()).permittedInternetUse).toBe('Enabled');
     });
 
-    await test.step('Sync progress step shows "Syncing your projects" and its own Finish button', async () => {
+    await test.step('Sync shows "Sync complete" with Finish enabled', async () => {
       await frPage.clickSaveAndRestart(); // Identify → Sync consent (demo: calls onNext())
       // SyncConsentStep hides Next and shows its own "Sync" primary button. In demo mode,
       // clicking "Sync" resolves the defaultSyncFn immediately without a real backend call.
       await frPage.clickSync(); // Sync consent → Sync progress
 
-      // The syncing heading confirms the step rendered correctly.
-      await expect(
-        frPage.dialog.getByRole('heading', { name: /syncing your projects/i }),
-      ).toBeVisible({ timeout: 10_000 });
-
-      // Deliberately NOT asserting Finish's disabled state: it is a mid-flight state racing two
-      // clocks this test cannot control — the step's own 30 s no-events recovery timer (which
-      // enables Finish as a fallback), and the dev build's placeholder startup sync, whose real
-      // isSyncing true→false cycle enables Finish legitimately within seconds. The
-      // disabled-until-complete gating is pinned deterministically in
-      // sync-progress.component.test.tsx; what e2e adds is the step actually rendering in the
-      // running app with its own primary button.
+      // The step is reached only after the wizard's own sync resolved, so it is complete at once.
+      await expect(frPage.dialog.getByRole('heading', { name: /sync complete/i })).toBeVisible({
+        timeout: 10_000,
+      });
       const finishBtn = frPage.dialog.getByRole('button', { name: 'Finish' });
-      await expect(finishBtn).toBeVisible({ timeout: 5_000 });
+      await expect(finishBtn).toBeEnabled({ timeout: 5_000 });
     });
 
     await test.step('"Don\'t sync yet" on Sync consent closes the wizard', async () => {
@@ -442,9 +434,9 @@ test.describe('First-run sync consent gate', () => {
   }) => {
     await reachSyncConsentAfterUnrestricted(mainPage, electronApp, async ({ frPage }) => {
       await frPage.clickSync(); // Sync consent → Sync progress
-      await expect(
-        frPage.dialog.getByRole('heading', { name: /syncing your projects/i }),
-      ).toBeVisible({ timeout: 10_000 });
+      await expect(frPage.dialog.getByRole('heading', { name: /sync complete/i })).toBeVisible({
+        timeout: 10_000,
+      });
 
       // Demo mode resolves the Sync button without sending the command, so the sync it starts is
       // not observable here. What is: this choice must not record the session deferral that "Don't

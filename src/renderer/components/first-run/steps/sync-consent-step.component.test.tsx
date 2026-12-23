@@ -24,6 +24,7 @@ vi.mock('@renderer/hooks/papi-hooks', () => ({
       '%firstRun_button_back%': 'Back',
       '%firstRun_step_syncProgress_heading%': 'Syncing your projects.',
       '%firstRun_step_syncConsent_internetBlocked%': 'Internet access is disabled, translated',
+      '%firstRun_step_syncConsent_syncFailed%': 'Sync didn’t finish, translated',
       '%firstRun_step_syncConsent_untilFirstSync%':
         'This step will show when you start the app until a sync succeeds.',
     };
@@ -202,6 +203,38 @@ describe('SyncConsentStep', () => {
     expect(screen.getByRole('button', { name: /^sync$/i })).not.toBeDisabled();
   });
 
+  it('shows the sync-failed guidance as the alert title with the raw error beneath it', async () => {
+    const onSync = makeOnSync(() => Promise.reject(new Error('network error')));
+    render(<SyncConsentStep onNext={vi.fn()} onSync={onSync} />);
+    await userEvent.click(screen.getByRole('button', { name: /^sync$/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Sync didn’t finish, translated');
+    expect(alert).toHaveTextContent('network error');
+  });
+
+  it('shows the sync-failed guidance for a rejection that is not an Error', async () => {
+    const onSync = vi.fn().mockRejectedValueOnce('boom');
+    render(<SyncConsentStep onNext={vi.fn()} onSync={onSync} />);
+    await userEvent.click(screen.getByRole('button', { name: /^sync$/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Sync didn’t finish, translated');
+    expect(alert).toHaveTextContent('boom');
+  });
+
+  it('clears the guidance and advances when a retry succeeds', async () => {
+    const onNext = vi.fn();
+    const onSync = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce(undefined);
+    render(<SyncConsentStep onNext={onNext} onSync={onSync} />);
+    await userEvent.click(screen.getByRole('button', { name: /^sync$/i }));
+    await screen.findByRole('alert');
+    await userEvent.click(screen.getByRole('button', { name: /^sync$/i }));
+    await waitFor(() => expect(onNext).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   // Positive control for the first-run sync consent gate: the sync the user explicitly clicks here
   // is the ONE sync allowed before consent is recorded, so exercise the component's real default
   // sync path (no injected `onSync`). Without this, an over-correction that stopped the wizard's own
@@ -234,6 +267,7 @@ describe('SyncConsentStep', () => {
 
     expect(await screen.findByText('Internet access is disabled, translated')).toBeInTheDocument();
     expect(screen.queryByText(/INTERNET_SERVICES_BLOCKED/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sync didn’t finish, translated')).not.toBeInTheDocument();
     // "Don't sync yet" stays available so the user can finish setup and change the setting afterward.
     expect(setCanDeclineSync).toHaveBeenLastCalledWith(true);
   });

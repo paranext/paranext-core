@@ -117,7 +117,7 @@ function ProjectList({
 }) {
   return (
     // Tailwind's reset strips list semantics in Safari; role="list" re-establishes
-    // them for VoiceOver, as `first-run/steps/sync-progress.component.tsx` documents.
+    // them for VoiceOver.
     // eslint-disable-next-line jsx-a11y/no-redundant-roles
     <ul role="list" data-testid={testId} aria-labelledby={labelledBy} className="tw:text-sm">
       {projects.map((project) => (

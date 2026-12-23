@@ -13087,7 +13087,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
      parameter on `syncProjects` would give without a deep sync of the project being left
      (PT-4902).
   3. *`first-run/steps/sync-progress.component.tsx`* could read the outcome rather than rely on its
-     recovery timeout alone, but still needs the timeout for a build that cannot say.
+     recovery timeout alone, but still needs the timeout for a build that cannot say. Closed
+     2026-12-22: the step no longer listens to sync events or keeps a timeout; the wizard advances
+     to it only when its own `syncProjects` call resolves (PT-5051).
   4. *"Has this user ever synced"* (PT-4327) — the outcome lasts one backend process, so answering
      that across restarts still needs persistence.
 
