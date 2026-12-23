@@ -52,6 +52,8 @@ const configuration: webpack.Configuration = {
     },
     compression: 'gzip',
   },
+  // Patched packages are checked by content, not version: see `patchedPackagePaths`
+  snapshot: { unmanagedPaths: webpackPaths.patchedPackagePaths },
 
   plugins: [
     new BundleAnalyzerPlugin({

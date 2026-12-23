@@ -6,8 +6,26 @@ import { vi } from 'vitest';
 import {
   findUnappliedPatches,
   packageNameFromPatchFile,
+  patchedPackageNames,
   symlinkCandidatePaths,
 } from './check-patches-applied.util';
+
+describe('patchedPackageNames', () => {
+  it('names each patched package once, stacked patches included', () => {
+    expect(
+      patchedPackageNames([
+        '/repo/patches/rc-dock+3.3.2.patch',
+        '/repo/patches/@radix-ui+react-focus-scope+1.1.7.patch',
+        '/repo/patches/app-builder-lib+26.18.1+001+first.patch',
+        '/repo/patches/app-builder-lib+26.18.1+002+second.patch',
+      ]),
+    ).toEqual(['rc-dock', '@radix-ui/react-focus-scope', 'app-builder-lib']);
+  });
+
+  it('reads the file name from a Windows path', () => {
+    expect(patchedPackageNames(['C:\\repo\\patches\\rc-dock+3.3.2.patch'])).toEqual(['rc-dock']);
+  });
+});
 
 describe('packageNameFromPatchFile', () => {
   it('restores a scoped package name', () => {

@@ -47,6 +47,8 @@ const configuration: webpack.Configuration = {
     compression: 'gzip',
     maxMemoryGenerations: 5,
   },
+  // Patched packages are checked by content, not version: see `patchedPackagePaths`
+  snapshot: { unmanagedPaths: webpackPaths.patchedPackagePaths },
 
   module: {
     rules: [

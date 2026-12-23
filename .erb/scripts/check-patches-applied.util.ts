@@ -1,6 +1,8 @@
 /**
- * Pure core of `check-patches-applied.ts`. Plain TypeScript with no imports so it loads under bare
- * `node` (type stripping) during an install, where only the standard library is safe.
+ * Pure core of `check-patches-applied.ts`, also loaded by `.erb/configs/webpack.paths.ts`. Plain
+ * TypeScript with no imports so it loads under bare `node` (type stripping) during an install,
+ * where only the standard library is safe, and through Node's own `require` when Vitest loads the
+ * webpack paths.
  */
 
 /** The slice of `child_process.spawnSync`'s result this check reads. */
@@ -19,6 +21,19 @@ export function packageNameFromPatchFile(patchFile: string): string {
   const base = patchFile.replace(/\.patch$/, '');
   const parts = base.split('+');
   return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
+}
+
+/**
+ * Each package the patch files target, once, in the order first seen. Stacked patches
+ * (`name+1.0.0+001+x.patch`, `…+002+y.patch`) name the same package.
+ *
+ * @param patchFiles Paths of patch files; only each file's name is read, so either separator works
+ */
+export function patchedPackageNames(patchFiles: string[]): string[] {
+  const names = patchFiles.map((patchFile) =>
+    packageNameFromPatchFile(patchFile.split(/[\\/]/).pop() ?? patchFile),
+  );
+  return [...new Set(names)];
 }
 
 /**
