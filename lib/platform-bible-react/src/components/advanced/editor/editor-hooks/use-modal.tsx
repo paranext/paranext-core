@@ -11,15 +11,19 @@ import { ReactNode, useCallback, useMemo, useState } from 'react';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/shadcn-ui/dialog';
 
+// CUSTOM: Added the optional closeButtonLabel argument to showModal. The modal's close button uses
+// it as its screen-reader name and tooltip, so the caller that supplies the (localized) title can
+// localize that button too; DialogContent's own default is English.
 export function useEditorModal(): [
   ReactNode | undefined,
-  (title: string, showModal: (onClose: () => void) => ReactNode) => void,
+  (title: string, showModal: (onClose: () => void) => ReactNode, closeButtonLabel?: string) => void,
 ] {
   const [modalContent, setModalContent] = useState<
     | {
         closeOnClickOutside: boolean;
         content: ReactNode;
         title: string;
+        closeButtonLabel: string | undefined;
       }
     | undefined
   >(undefined);
@@ -32,10 +36,10 @@ export function useEditorModal(): [
     if (modalContent === undefined) {
       return undefined;
     }
-    const { title, content } = modalContent;
+    const { title, content, closeButtonLabel } = modalContent;
     return (
       <Dialog open onOpenChange={onClose}>
-        <DialogContent>
+        <DialogContent closeButtonLabel={closeButtonLabel}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
@@ -49,12 +53,14 @@ export function useEditorModal(): [
     (
       title: string,
       getContent: (onClose: () => void) => ReactNode,
+      closeButtonLabel?: string,
       closeOnClickOutside = false,
     ) => {
       setModalContent({
         closeOnClickOutside,
         content: getContent(onClose),
         title,
+        closeButtonLabel,
       });
     },
     [onClose],

@@ -44,7 +44,10 @@ export function ImportConflictPrompt({
         if (!v) onCancel();
       }}
     >
-      <DialogContent className="tw:max-w-md">
+      <DialogContent
+        className="tw:max-w-md"
+        closeButtonLabel={t('%manageBooks_dialog_close%', 'Close')}
+      >
         <div className="tw:flex tw:flex-col tw:gap-4">
           <DialogHeader>
             <DialogTitle>

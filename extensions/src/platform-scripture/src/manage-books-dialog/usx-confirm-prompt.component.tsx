@@ -41,7 +41,11 @@ export function UsxConfirmPrompt({
         if (!v) onCancel();
       }}
     >
-      <DialogContent className="tw:max-w-md" role="alertdialog">
+      <DialogContent
+        className="tw:max-w-md"
+        role="alertdialog"
+        closeButtonLabel={t('%manageBooks_dialog_close%', 'Close')}
+      >
         <div className="tw:flex tw:flex-col tw:gap-4">
           <DialogHeader>
             <DialogTitle>

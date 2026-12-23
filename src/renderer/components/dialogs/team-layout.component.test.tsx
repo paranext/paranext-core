@@ -393,30 +393,28 @@ describe('TeamLayoutDialogContent', () => {
     fireEvent.click(screen.getByText('%shareLayoutDialog_manageScriptureResources_label%'));
     expect(screen.getByRole('button', { name: 'NLT' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText('%shareLayoutDialog_closePicker_label%'));
+    fireEvent.click(screen.getByRole('button', { name: '%shareLayoutDialog_closePicker_label%' }));
     expect(screen.queryByRole('button', { name: 'NLT' })).not.toBeInTheDocument();
   });
 
-  // `DialogContent` builds in a close button whose screen-reader label is a hardcoded English
-  // "Close" no consumer can translate, so every picker here opts out of it. Without this, dropping
-  // `showCloseButton={false}` on the Manage pickers ships two stacked close buttons and that
-  // untranslated label, and every other test in this file still passes.
-  it.each(PICKER_OPENERS)(
-    'gives the %s the localized close button rather than the built-in one',
-    (_name, open) => {
-      renderContent();
+  // `DialogContent` names its close button "Close" unless the caller passes `closeButtonLabel`, and
+  // that default is a hardcoded English string. Asserting the absence of it is the load-bearing
+  // half: a picker that forgets the prop still has a working close button, so testing only that it
+  // closes would pass.
+  it.each(PICKER_OPENERS)('gives the %s a localized close button', (_name, open) => {
+    renderContent();
 
-      open();
+    open();
 
-      expect(screen.getByLabelText('%shareLayoutDialog_closePicker_label%')).toBeInTheDocument();
-      // Matched on the slot rather than on the name 'Close': that name is the untranslatable
-      // string this assertion exists to keep out, so localizing it would turn the name lookup
-      // green against a dialog still shipping two stacked close buttons. Scoped to the picker's
-      // own content, because the host dialog ships the built-in close button this picker opts
-      // out of.
-      expect(getPickerContent().querySelector('[data-slot="dialog-close"]')).toBeNull();
-    },
-  );
+    expect(
+      screen.getByRole('button', { name: '%shareLayoutDialog_closePicker_label%' }),
+    ).toBeInTheDocument();
+    // Scoped to the picker's own content: the host dialog ships a close button too, and it takes
+    // the English default, so an unscoped lookup would fail on a correctly labelled picker.
+    expect(
+      within(getPickerContent()).queryByRole('button', { name: 'Close' }),
+    ).not.toBeInTheDocument();
+  });
 
   // Manage opens a second modal that sits OVER this dialog, rather than a popover anchored to its
   // trigger: a popover reads as a menu hanging off the dialog rather than the separate task it is,
@@ -518,7 +516,9 @@ describe('TeamLayoutDialogContent', () => {
     // asserting the fallback branch against a state that never reaches it.
     expect(searchBox).toBeDisabled();
 
-    const closeButton = screen.getByLabelText('%shareLayoutDialog_closePicker_label%');
+    const closeButton = screen.getByRole('button', {
+      name: '%shareLayoutDialog_closePicker_label%',
+    });
     expect(closeButton).not.toHaveFocus();
     expect(getPickerContent()).toHaveFocus();
   });
@@ -545,7 +545,7 @@ describe('TeamLayoutDialogContent', () => {
     // set in the first place".
     expect(hostContent).toHaveAttribute('aria-hidden', 'true');
 
-    fireEvent.click(screen.getByLabelText('%shareLayoutDialog_closePicker_label%'));
+    fireEvent.click(screen.getByRole('button', { name: '%shareLayoutDialog_closePicker_label%' }));
 
     // The host is reachable again, and still modal in its own right.
     expect(hostContent).not.toHaveAttribute('aria-hidden');
@@ -806,7 +806,7 @@ describe('TeamLayoutDialogContent', () => {
     fireEvent.click(screen.getByText('%shareLayoutDialog_manageScriptureResources_label%'));
     expect(screen.getByTestId('resource-picker-scrim')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText('%shareLayoutDialog_closePicker_label%'));
+    fireEvent.click(screen.getByRole('button', { name: '%shareLayoutDialog_closePicker_label%' }));
     expect(screen.queryByTestId('resource-picker-scrim')).not.toBeInTheDocument();
   });
 

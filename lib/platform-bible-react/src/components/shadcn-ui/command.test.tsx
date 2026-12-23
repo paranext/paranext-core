@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import {
   Command,
+  CommandDialog,
   CommandEmpty,
   CommandInput,
   CommandItem,
@@ -221,5 +222,19 @@ describe('CommandItem check', () => {
   it('hides the check from assistive technology, since it is decorative', () => {
     renderRows();
     expect(checkOf(rowOf('Checked'))).toHaveAttribute('aria-hidden', 'true');
+  });
+});
+
+describe('CommandDialog', () => {
+  it('names its close button with the closeButtonLabel it is given', () => {
+    render(
+      <CommandDialog open showCloseButton closeButtonLabel="Cerrar">
+        <Command>
+          <CommandList />
+        </Command>
+      </CommandDialog>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
   });
 });

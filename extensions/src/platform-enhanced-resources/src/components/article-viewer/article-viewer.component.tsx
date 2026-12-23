@@ -17,6 +17,7 @@ import {
 /** Object containing all keys used for localization in this component. */
 export const ARTICLE_VIEWER_STRING_KEYS = Object.freeze([
   '%enhancedResources_articleViewer_title%',
+  '%enhancedResources_articleViewer_close%',
   ...ARTICLE_RENDERER_STRING_KEYS,
 ] as const);
 
@@ -87,12 +88,14 @@ export function ArticleViewer({
     localizedStringsWithLoadingState[0][key] ?? key;
 
   const titleFallback = String(getLocalizedString('%enhancedResources_articleViewer_title%'));
+  const closeLabel = String(getLocalizedString('%enhancedResources_articleViewer_close%'));
   const headingText = articleData?.title ?? articleId ?? titleFallback;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="article-viewer"
+        closeButtonLabel={closeLabel}
         className="tw:flex tw:max-h-[90vh] tw:w-[90vw] tw:max-w-4xl tw:flex-col tw:overflow-hidden"
       >
         <DialogTitle className="tw:truncate" data-testid="article-viewer-title">

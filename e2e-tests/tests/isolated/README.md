@@ -69,6 +69,9 @@ run").
 - `content-zoom-live-sharing/` (one Electron per test) — content zoom shared live between open tabs of one project, and a Settings-default change moving only the panes that follow it
 - `content-zoom-restart/` (no fixture; calls `launchElectronApp` itself to relaunch) — content zoom surviving an app restart
 - `content-zoom-tools/` (one Electron per test) — content zoom in Find, the inventories and Checks
+- `dialog-close-button/` (one Electron per test) — the X button of a dialog's corner, named by the
+  dialog's localized close label, showing it as a tooltip on hover but not on open, and closing the
+  dialog: Manage books' delete confirmation, Marker Settings, and the Enhanced Resources guide
 - `docking/` (one Electron per test) — tests for dropping dragged tabs onto a tab bar's empty space, for tab-row stability while a drag starts, for closing a tab with a middle click on its header, for Simple mode never docking, merging or moving anything by a drag, for Home refilling a docked area emptied by moving its last tab into a float, and for floats opening with their tab header in reach
 - `find/` (one Electron per worker) — tests for the find/replace flow
 - `first-run/` (one Electron per test) — tests for the first-run wizard
