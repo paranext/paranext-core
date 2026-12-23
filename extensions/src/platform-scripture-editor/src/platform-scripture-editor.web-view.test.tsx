@@ -37,6 +37,7 @@ const {
   chapterUsjSave,
   notificationsSend,
   editorProps,
+  pendingRowEdit,
 } = vi.hoisted(() => {
   /** An empty, typed slot a test fills in. */
   const slot = <T,>(): { current: T | undefined } => ({ current: undefined });
@@ -79,6 +80,11 @@ const {
     notificationsSend: vi.fn(() => Promise.resolve('notification-id')),
     /** The props the stubbed editor was last rendered with. */
     editorProps: slot<Record<string, unknown>>(),
+    /**
+     * What the stubbed footnotes-pane row editor holds that it has not put into the chapter yet:
+     * the text, as the real one holds it until typing pauses.
+     */
+    pendingRowEdit: slot<string>(),
   };
 });
 
@@ -144,6 +150,8 @@ vi.mock('@papi/frontend', () => {
   const service: unknown = new Proxy(() => Promise.resolve(undefined), {
     get: (_target, property) => (property === 'then' ? undefined : service),
   });
+  /** A network event that never fires; subscribing returns its unsubscriber. */
+  const networkEvent = () => () => true;
   const papi: unknown = new Proxy(
     {},
     {
@@ -157,6 +165,8 @@ vi.mock('@papi/frontend', () => {
             {},
             { get: (_t, method) => (method === 'send' ? notificationsSend : service) },
           );
+        // A network event is subscribed to by calling it, so it must be a function, not a promise.
+        if (property === 'network') return { getNetworkEvent: () => networkEvent };
         return service;
       },
     },
@@ -191,6 +201,11 @@ vi.mock('@papi/frontend/react', () => ({
   useRecentScriptureRefs: () => ({ recentScriptureRefs: [], addRecentScriptureRef: vi.fn() }),
 }));
 
+/** A note op as the editor hands one out and takes one back, holding `text`. */
+const noteOpWith = (text: string) => ({
+  insert: { note: { style: 'f', caller: '+', contents: { ops: [{ insert: text }] } } },
+});
+
 vi.mock('platform-bible-react', async (importOriginal) => {
   const original = await importOriginal<typeof import('platform-bible-react')>();
   return {
@@ -202,6 +217,38 @@ vi.mock('platform-bible-react', async (importOriginal) => {
       toolbarProps.current = projectMenuData;
       return <original.TabToolbar projectMenuData={projectMenuData} {...props} />;
     },
+    // Stands in for the note editor, which jsdom cannot type in. Like the real one in its inline
+    // mode, it puts what it holds into the chapter when asked to and when it unmounts.
+    FootnoteEditor: React.forwardRef(
+      (
+        {
+          noteKey,
+          parentEditorRef,
+        }: Pick<
+          React.ComponentProps<typeof original.FootnoteEditor>,
+          'noteKey' | 'parentEditorRef'
+        >,
+        ref,
+      ) => {
+        const flushPendingEdits = React.useCallback(() => {
+          const text = pendingRowEdit.current;
+          pendingRowEdit.current = undefined;
+          if (text !== undefined && noteKey)
+            parentEditorRef?.current?.replaceEmbedUpdate(noteKey, [noteOpWith(text)]);
+        }, [noteKey, parentEditorRef]);
+        // The ref needs to start out with null for it to work as an element ref
+        // eslint-disable-next-line no-null/no-null
+        const noteTextRef = React.useRef<HTMLDivElement>(null);
+        React.useImperativeHandle(ref, () => ({
+          flushPendingEdits,
+          focus: () => noteTextRef.current?.focus(),
+          containsFocus: () =>
+            !!noteTextRef.current && noteTextRef.current === document.activeElement,
+        }));
+        React.useLayoutEffect(() => flushPendingEdits, [flushPendingEdits]);
+        return <div ref={noteTextRef} data-testid="note-row-editor" tabIndex={-1} />;
+      },
+    ),
   };
 });
 
@@ -292,6 +339,7 @@ function getEditorWebView(): React.ComponentType<WebViewProps> {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
+  pendingRowEdit.current = undefined;
   mockUseProjectData.mockClear();
   mockNotifyEditActionBlocked.mockClear();
   chapterUsjValue.current = undefined;
@@ -1046,11 +1094,12 @@ describe('Scripture editor resource wiring', () => {
   });
 });
 
+const EDITS_REPLACED_KEY = '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%';
+/** Longer than the editor's save debounce, so a pending save has fired after it. */
+const LONGER_THAN_SAVE_DEBOUNCE_MS = 800;
+
 describe('Scripture editor when its latest edits cannot be saved', () => {
   const EDITS_LOST_KEY = '%webView_platformScriptureEditor_error_editsLost_format%';
-  const EDITS_REPLACED_KEY = '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%';
-  /** Longer than the editor's save debounce, so a pending save has fired after it. */
-  const LONGER_THAN_SAVE_DEBOUNCE_MS = 800;
 
   // The save debounce and the ownership window are timer and clock driven; faking them runs a
   // debounce out without waiting for it. Promises and microtasks stay real.
@@ -1876,5 +1925,234 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
     expect(lostEditsNotices()).toEqual([
       expect.objectContaining({ message: 'Not saved: GEN 1', webViewId: undefined }),
     ]);
+  });
+});
+
+describe('Scripture editor when editing is paused while the user types in a footnotes-pane row', () => {
+  const SYNC_BLOCKED_KEY = '%webView_platformScriptureEditor_error_syncEditBlocked_2%';
+  const STORED_NOTE = 'A note';
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    mockUseLocalizedStrings.mockImplementation(
+      localizeWith({
+        ...TRANSLATIONS,
+        [SYNC_BLOCKED_KEY]: 'Editing is paused',
+        [EDITS_REPLACED_KEY]: 'Changed outside',
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function chapterWithNote(noteText: string, verseText = 'In the beginning') {
+    return {
+      type: 'USJ',
+      version: '3.1',
+      content: [
+        { type: 'book', marker: 'id', code: 'GEN' },
+        { type: 'chapter', marker: 'c', number: '1' },
+        {
+          type: 'para',
+          marker: 'p',
+          content: [
+            { type: 'verse', marker: 'v', number: '1' },
+            verseText,
+            { type: 'note', marker: 'f', caller: '+', content: [noteText] },
+          ],
+        },
+      ],
+    };
+  }
+
+  /**
+   * Opens GEN 1 with its one footnote open in the footnotes pane's row editor. The backend accepts
+   * each save unless `refuseSaves` is set.
+   */
+  async function setUpWithRowOpen() {
+    const attempts: unknown[] = [];
+    const backend = { stored: chapterWithNote('An earlier note'), refuseSaves: false, attempts };
+    chapterUsjFor.current = () => [backend.stored, false];
+    chapterUsjSave.current = async (_chapterNum, usj) => {
+      backend.attempts.push(usj);
+      if (backend.refuseSaves) throw new Error('Cannot write to project (SR_EDIT_BLOCKED)');
+      return true;
+    };
+
+    // Like the real editor, each change to a note gives it a new key and is reported through the
+    // `onUsjChange` of the latest render, if it has one.
+    let editorUsj: unknown;
+    let noteText = STORED_NOTE;
+    let keyNumber = 1;
+    const noteKey = () => `note-${keyNumber}`;
+    const replaceEmbedUpdate = (key: string, ops: ReturnType<typeof noteOpWith>[]) => {
+      if (key !== noteKey()) return;
+      noteText = ops[0].insert.note.contents.ops[0].insert;
+      keyNumber += 1;
+      editorUsj = chapterWithNote(noteText);
+      // The stubbed editor hands its props through; `onUsjChange` is the web view's handler.
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const onUsjChange = editorProps.current?.onUsjChange as
+        | ((usj: unknown, ops: unknown[], source: string, insertedNodeKey: string) => void)
+        | undefined;
+      onUsjChange?.(editorUsj, [{ retain: 1 }, ops[0], { delete: 1 }], 'remote', noteKey());
+    };
+    const editorMethods: Record<string, (...args: never[]) => unknown> = {
+      getUsj: () => editorUsj,
+      setUsj: (usj: unknown) => {
+        editorUsj = usj;
+      },
+      isFocused: () => false,
+      getNoteKey: () => noteKey(),
+      getNoteIndex: (key: string) => (key === noteKey() ? 0 : undefined),
+      getNoteOps: (keyOrIndex: string | number) =>
+        keyOrIndex === 0 || keyOrIndex === noteKey() ? [noteOpWith(noteText)] : undefined,
+      getElementByKey: () => undefined,
+      replaceEmbedUpdate,
+    };
+    editorHandle.current = new Proxy(
+      {},
+      { get: (_target, property) => editorMethods[String(property)] ?? vi.fn() },
+    );
+
+    const state: Record<string, unknown> = { isReadOnly: false, footnotesPaneVisible: true };
+    const EditorWebView = getEditorWebView();
+    const props = makeProps('', state);
+    let result: ReturnType<typeof render> | undefined;
+    await act(async () => {
+      result = render(<EditorWebView {...props} />);
+    });
+    const rerender = async () => {
+      await act(async () => {
+        result?.rerender(<EditorWebView {...props} />);
+      });
+    };
+    // The chapter there at the first render counts as already in the editor, so the stubbed editor is
+    // handed its document by the next delivery.
+    const deliver = async (usj: ReturnType<typeof chapterWithNote>) => {
+      backend.stored = usj;
+      await rerender();
+    };
+    await deliver(chapterWithNote(STORED_NOTE));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option'));
+    });
+    // Positive control: the row is open for editing.
+    expect(screen.getByTestId('note-row-editor')).toBeInTheDocument();
+
+    const wait = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+
+    return {
+      backend,
+      editorUsj: () => editorUsj,
+      pauseEditing: async () => {
+        state.isSyncBlocked = true;
+        await rerender();
+      },
+      deliver,
+      /** An edit the row editor puts into the chapter itself, once typing has paused. */
+      putRowEditIntoChapter: (text: string) => replaceEmbedUpdate(noteKey(), [noteOpWith(text)]),
+      wait,
+      waitForSaveDebounce: () => wait(LONGER_THAN_SAVE_DEBOUNCE_MS),
+    };
+  }
+
+  function noticeMessages() {
+    return notificationsSend.mock.calls.map(([notice]: unknown[]) =>
+      notice instanceof Object && 'message' in notice ? notice.message : undefined,
+    );
+  }
+
+  it('sends what the row still holds, and says it was not saved when the backend refuses it', async () => {
+    const editor = await setUpWithRowOpen();
+    editor.backend.refuseSaves = true;
+    pendingRowEdit.current = 'A note, and more';
+
+    await editor.pauseEditing();
+    await editor.waitForSaveDebounce();
+
+    // Positive control: the pause ended the row's editing session.
+    expect(screen.queryByTestId('note-row-editor')).not.toBeInTheDocument();
+    expect(editor.backend.attempts).toEqual([chapterWithNote('A note, and more')]);
+    expect(noticeMessages()).toEqual(['Editing is paused']);
+    // A refused edit does not stay on screen as if it were stored.
+    expect(editor.editorUsj()).toEqual(chapterWithNote(STORED_NOTE));
+    // With the session over, a read-only editor reports no changes again.
+    expect(editorProps.current?.onUsjChange).toBeUndefined();
+  });
+
+  // The usual case: closing the session takes the focus out of the row, and that sends the save.
+  it('sends what the row still holds at once when the user is in the row', async () => {
+    const editor = await setUpWithRowOpen();
+    editor.backend.refuseSaves = true;
+    act(() => screen.getByTestId('note-row-editor').focus());
+    expect(screen.getByTestId('note-row-editor')).toHaveFocus();
+    pendingRowEdit.current = 'A note, and more';
+
+    await editor.pauseEditing();
+
+    // No time has passed, so this is not the save that waits for typing to rest.
+    expect(editor.backend.attempts).toEqual([chapterWithNote('A note, and more')]);
+    expect(noticeMessages()).toEqual(['Editing is paused']);
+
+    await editor.waitForSaveDebounce();
+    expect(editor.backend.attempts).toHaveLength(1);
+    expect(noticeMessages()).toHaveLength(1);
+    expect(editorProps.current?.onUsjChange).toBeUndefined();
+  });
+
+  it('says an edit already put into the chapter, its save still waiting, was not saved', async () => {
+    const editor = await setUpWithRowOpen();
+    editor.backend.refuseSaves = true;
+    act(() => editor.putRowEditIntoChapter('A note, and more'));
+    // Inside the gap between the edit reaching the chapter and its save going out.
+    await editor.wait(200);
+    expect(editor.backend.attempts).toHaveLength(0);
+
+    await editor.pauseEditing();
+    await editor.waitForSaveDebounce();
+
+    expect(editor.backend.attempts).toEqual([chapterWithNote('A note, and more')]);
+    expect(noticeMessages()).toEqual(['Editing is paused']);
+  });
+
+  it('saves what the row still holds when the backend still accepts it', async () => {
+    const editor = await setUpWithRowOpen();
+    pendingRowEdit.current = 'A note, and more';
+
+    await editor.pauseEditing();
+    await editor.waitForSaveDebounce();
+
+    expect(editor.backend.attempts).toEqual([chapterWithNote('A note, and more')]);
+    expect(noticeMessages()).toHaveLength(0);
+  });
+
+  it('says what the row still held was not saved when the merged chapter arrives first', async () => {
+    const editor = await setUpWithRowOpen();
+    pendingRowEdit.current = 'A note, and more';
+
+    await editor.pauseEditing();
+    await editor.deliver(chapterWithNote(STORED_NOTE, 'In the beginning, merged'));
+    await editor.waitForSaveDebounce();
+
+    expect(editor.backend.attempts).toHaveLength(0);
+    expect(noticeMessages()).toEqual(['Changed outside']);
+  });
+
+  it('sends nothing and says nothing when the row holds nothing new', async () => {
+    const editor = await setUpWithRowOpen();
+
+    await editor.pauseEditing();
+    await editor.waitForSaveDebounce();
+
+    expect(screen.queryByTestId('note-row-editor')).not.toBeInTheDocument();
+    expect(editor.backend.attempts).toHaveLength(0);
+    expect(noticeMessages()).toHaveLength(0);
   });
 });
