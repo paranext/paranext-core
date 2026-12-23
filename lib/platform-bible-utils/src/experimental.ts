@@ -12,6 +12,7 @@ export {
   ALL_BOOK_IDS,
   BOOKS_PRESENT_DEFAULT,
   DEFAULT_SCROLL_GROUP_LOCALIZED_STRINGS,
+  formatScrRefWithOptionalParts,
   getBookIdsFromBooksPresent,
   getBooksPresentFromBookIds,
 } from './scripture/scripture-util';

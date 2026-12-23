@@ -55,6 +55,46 @@ export declare function getBooksPresentFromBookIds(bookIds: readonly string[]): 
 export declare const DEFAULT_SCROLL_GROUP_LOCALIZED_STRINGS: {
 	[x: string]: string;
 };
+/** Formatting options for formatScrRef */
+export type FormatScrRefOptions = {
+	/**
+	 * Either 'id' (the default) to format using the "standard" (as defined by SIL/UBS) 3-letter book
+	 * ID, 'English' to format using the English book name spelled out, or some other string (e.g., a
+	 * localized book name, vernacular abbreviation, FCBH book id, etc.) to use.
+	 */
+	optionOrLocalizedBookName?: "id" | "English" | string;
+	/** The character(s) used to separate the chapter number from the verse number. */
+	chapterVerseSeparator?: string;
+	/** The character(s) used to separate the book from the chapter number. */
+	bookChapterSeparator?: string;
+};
+/**
+ * Formats a Scripture reference, leaving out the parts it doesn't have: an empty book name, a
+ * negative chapter (which leaves out the verse too) or a negative verse.
+ *
+ * TODO: handle positive verse number, when chapter is negative, like `Romans -1:5`
+ *
+ * TODO: handle books without chapters, like `Jude 5`
+ *
+ * @example
+ *
+ * ```ts
+ * formatScrRefWithOptionalParts(
+ *   { book: 'GEN', chapterNum: 1, verseNum: -1 },
+ *   { optionOrLocalizedBookName: 'English' },
+ * ); // 'Genesis 1'
+ * formatScrRefWithOptionalParts({ book: 'GEN', chapterNum: 1, verseNum: 2 }); // 'GEN 1:2'
+ * ```
+ *
+ * @param scrRef The Scripture reference to format.
+ * @param options Optional FormatScrRefOptions to format the scripture reference. By default the
+ *   book is its 3-letter ID, the book and chapter are separated by a single space, and the chapter
+ *   and verse by a colon (:).
+ * @returns The formatted reference: the book, chapter and verse, or the parts of them that are
+ *   present. A verse is only ever shown after its chapter. Empty if no part is present.
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export declare function formatScrRefWithOptionalParts(scrRef: SerializedVerseRef, options?: FormatScrRefOptions): string;
 /**
  * The operations that drive an already-open palette from outside it — the shared driver contract
  * between every palette host and consumer. Consumers reference it by name (`platform-bible-react`'s

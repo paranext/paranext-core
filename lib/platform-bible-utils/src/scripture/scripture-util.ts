@@ -568,17 +568,30 @@ export function formatChapterAndVerseWithOptionalParts(
 }
 
 /**
- * Formats a Scripture reference. Empty book, negative chapter or verse results in omitting that
- * part.
+ * Formats a Scripture reference, leaving out the parts it doesn't have: an empty book name, a
+ * negative chapter (which leaves out the verse too) or a negative verse.
  *
  * TODO: handle positive verse number, when chapter is negative, like `Romans -1:5`
  *
  * TODO: handle books without chapters, like `Jude 5`
  *
+ * @example
+ *
+ * ```ts
+ * formatScrRefWithOptionalParts(
+ *   { book: 'GEN', chapterNum: 1, verseNum: -1 },
+ *   { optionOrLocalizedBookName: 'English' },
+ * ); // 'Genesis 1'
+ * formatScrRefWithOptionalParts({ book: 'GEN', chapterNum: 1, verseNum: 2 }); // 'GEN 1:2'
+ * ```
+ *
  * @param scrRef The Scripture reference to format.
- * @param FormatScrRefOptions Optional FormatScrRefOptions to format the scripture reference
- * @returns The formatted reference. This may be only parts like only book or only chapter or only
- *   verse or a combination.
+ * @param options Optional FormatScrRefOptions to format the scripture reference. By default the
+ *   book is its 3-letter ID, the book and chapter are separated by a single space, and the chapter
+ *   and verse by a colon (:).
+ * @returns The formatted reference: the book, chapter and verse, or the parts of them that are
+ *   present. A verse is only ever shown after its chapter. Empty if no part is present.
+ * @experimental This export is unstable and may change shape or disappear without notice
  */
 export function formatScrRefWithOptionalParts(
   scrRef: SerializedVerseRef,

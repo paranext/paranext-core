@@ -7,7 +7,8 @@ import {
   TableRow,
 } from '@/components/shadcn-ui/table';
 import { SerializedVerseRef } from '@sillsdev/scripture';
-import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
+import { LanguageStrings } from 'platform-bible-utils';
+import { formatScrRefWithOptionalParts } from 'platform-bible-utils/experimental';
 import { ReactNode, useMemo } from 'react';
 import { useContentZoomTextProps } from '@/context/content-zoom-text.context';
 import { InventoryItemOccurrence } from './inventory-utils';
@@ -43,6 +44,21 @@ function formatTextWithBold(text: string): ReactNode[] {
   }
 
   return parts.length > 0 ? parts : [text];
+}
+
+/**
+ * Get the reference to go to for an occurrence. A verse number that can't be read is stored as -1,
+ * so go to verse 0 of its chapter instead. The unreadable verse text in `verse` is left out, since
+ * a receiver that reads it would get verse -1 back.
+ *
+ * @param reference Reference of the occurrence
+ * @returns The reference to go to
+ */
+function getReferenceToGoTo(reference: SerializedVerseRef): SerializedVerseRef {
+  if (reference.verseNum >= 0) return reference;
+  const referenceToGoTo = { ...reference, verseNum: 0 };
+  delete referenceToGoTo.verse;
+  return referenceToGoTo;
 }
 
 /** Props for the OccurrencesTable component */
@@ -112,10 +128,14 @@ export function OccurrencesTable({
                 occurrence.reference.verseNum
               }-${occurrence.text}`}
               onClick={() => {
-                setScriptureReference(occurrence.reference);
+                setScriptureReference(getReferenceToGoTo(occurrence.reference));
               }}
             >
-              <TableCell>{formatScrRef(occurrence.reference, 'English')}</TableCell>
+              <TableCell>
+                {formatScrRefWithOptionalParts(occurrence.reference, {
+                  optionOrLocalizedBookName: 'English',
+                })}
+              </TableCell>
               <TableCell
                 className={classNameForText}
                 data-platform-content-zoom-root={zoomTextProps['data-platform-content-zoom-root']}
