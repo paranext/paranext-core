@@ -3,6 +3,7 @@ import { parseArgs } from 'util';
 import { type GitHubGet } from './changes';
 import { isRecord } from './format';
 import { type ExistingIssue, FLAKY_LABEL, INCIDENT_LABEL } from './issues';
+import { type HealthReport } from './report';
 import { type RunRecord } from './run-record';
 
 /**
@@ -153,6 +154,40 @@ export function readReports(
   });
   if (reports.length === 0) throw new Error(`None of the ${files.length} report(s) could be read`);
   return reports;
+}
+
+/**
+ * Whether `value` has the top-level shape of a report this version writes. The fields are not
+ * checked one by one: a report is this tooling's own output, and what goes wrong in practice is a
+ * report saved by an older version.
+ */
+function isHealthReport(value: unknown): value is HealthReport {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === 'string' &&
+    isRecord(value.health) &&
+    Array.isArray(value.health.runs) &&
+    Array.isArray(value.health.tests) &&
+    Array.isArray(value.health.newlyFlaky) &&
+    Array.isArray(value.incidents) &&
+    Array.isArray(value.flaky) &&
+    Array.isArray(value.parked) &&
+    isRecord(value.totals)
+  );
+}
+
+/**
+ * The report read from `file`, checked to have the shape this version writes.
+ *
+ * @throws When it does not, saying to build the report again.
+ */
+export function toHealthReport(value: unknown, file: string): HealthReport {
+  if (!isHealthReport(value)) {
+    throw new Error(
+      `${file} is not a report this version of the tooling can read, perhaps one saved by an older version. Build it again with \`cli.ts report\`.`,
+    );
+  }
+  return value;
 }
 
 /**

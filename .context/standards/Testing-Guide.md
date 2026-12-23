@@ -1515,6 +1515,49 @@ they do not depend on the machine's Paratext registration.
 | Timeout               | Operation takes too long        | Increase timeout or add waits       |
 | Fixture issue         | Wrong fixture for test type     | Switch to correct fixture           |
 
+### Working with E2E Tests
+
+E2E tests are part of building a feature, not a separate activity. Four moments, each with
+someone who acts on a red result. The words used here (nightly run, core set, suspect, flaky,
+switched off, build cycle, cooldown, bug-fix developer) are defined under "Terms" in
+[`e2e-tests/health/README.md`](../../e2e-tests/health/README.md#terms).
+
+| When | What | Who starts it | Who acts on a red result |
+| --- | --- | --- | --- |
+| While building | A new feature comes with new E2E tests, if relevant. Variations belong in unit and component tests. | The developer | The developer |
+| Before opening a pull request | Run the E2E tests that cover the change, as part of checking your own work. `/review-paratext` lists them (it runs `e2e-tests/e2e-recommendations.ts`); `e2e-tests/CLAUDE.md` says how to run them. Say in the pull request description which ones you ran. | The developer | The developer |
+| On the pull request | CI runs the smoke tests and the core set ("E2E core"). The core set is a small selection: a green check does not mean the tests for your area pass. | CI | The pull request's author |
+| Every night | CI runs every isolated spec on `main`. `e2e-health.yml` then works out which tests are failing, flaky or switched off, and which changes could have broken them (`e2e-tests/health/README.md`). | CI | The author of the change that broke the test |
+
+The rules that go with it:
+
+- **You broke it, you fix it.** If fixing is not feasible, change or revert what broke it. Only as
+  a last resort, switch the test off with `test.fixme` or `test.fail`, always naming a Jira ticket
+  in its reason, to get it fixed.
+- **A test fails because your change is intended:** update the test in the same pull request.
+- **A test fails and it is not yours:** check whether it also fails in the nightly run on `main`.
+  If it does, say so in your pull request and go ahead; for a test in the core set, see the last
+  rule.
+- **A flaky test is a defect**, in the test or in the product, not something to re-run. Find the
+  cause, and never raise a retry count to hide it.
+- **A switched-off test says why.** `test.fixme` and `test.fail` mean the test or the product is
+  broken, and their reason names a Jira ticket. `test.skip` is only for a test that cannot run in
+  this environment (no registration on the runner, say), and needs a reason but no ticket.
+  Switched-off tests are looked at again during each cooldown.
+- **A bug fix comes with the lowest-level test that reproduces the bug.**
+- **E2E tests are part of a feature's scope.** When time runs short in a build cycle, cut scope
+  rather than leave the tests for cooldown.
+- **Cooldown is when failing, flaky and switched-off tests get fixed**: those still left by then. A
+  test you broke does not wait for cooldown; it is yours to fix straight away.
+- **When no change stands out as the cause of a failure**, the bug-fix developer picks it up, or
+  finds someone who will. The author of a suspect change always comes first.
+- **When the "E2E core" check is red on every pull request at once**, the failing test is fixed,
+  or switched off with `test.fixme` naming a Jira ticket, the same working day: by whoever made
+  the breaking change, otherwise by the bug-fix developer. This can happen without any change in
+  this repository, for example when the Scripture editor package changes: CI builds it from the
+  `platform-yalc` branch of the `scripture-editors` repository (see `dev-packages.json`), which
+  keeps moving.
+
 ---
 
 ## Known Platform Constraints

@@ -1,14 +1,35 @@
 /**
  * The short text summary of a health report, for a chat channel: what changed since the last run
- * first, then what still needs someone.
+ * first, then what still needs someone. It is posted only after a run that calls for action.
  */
-import { MS_PER_DAY, day, daysBetween, shortSha, specName as specNameOf } from './format';
+import {
+  MS_PER_DAY,
+  code,
+  day,
+  daysBetween,
+  shortSha,
+  specName as specNameOf,
+  testLabel,
+} from './format';
 import { type HealthReport, PARKED_TOO_LONG_DAYS, needsTicket } from './report';
 import { specFileOfKey } from './run-record';
 import { isCloseSuspect } from './suspects';
 
 const MAX_LISTED = 5;
 const specName = (key: string) => specNameOf(specFileOfKey(key));
+
+/**
+ * Whether the newest run calls for a message: some tests are failing, or a test became flaky with
+ * it. A failure is announced every night until it is fixed, as a reminder; a flaky test only on the
+ * night it became flaky. Switched-off tests that need a decision never call for a message on their
+ * own: they are listed when there is a message anyway.
+ */
+export const needsAction = (report: HealthReport): boolean =>
+  report.incidents.length > 0 || report.health.newlyFlaky.length > 0;
+
+/** The digest when the newest run calls for action, otherwise an empty string: nothing to post. */
+export const renderDigestIfNeeded = (report: HealthReport, boardUrl?: string): string =>
+  needsAction(report) ? renderDigest(report, boardUrl) : '';
 
 /**
  * @param boardUrl Where the board is served, when it is.
@@ -19,7 +40,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
   const newest = health.runs[health.runs.length - 1];
   const total = totals.passing + totals.failing + totals.flaky + totals.parked;
   const lines = [
-    `**${health.suite}** ${newest ? day(newest.startedAt) : ''}: ${totals.passing} of ${total} passing, ${totals.failing} failing, ${totals.flaky} flaky, ${totals.parked} parked`,
+    `**${health.suite}** ${newest ? day(newest.startedAt) : ''}: ${totals.passing} of ${total} passing, ${totals.failing} failing, ${totals.flaky} flaky, ${totals.parked} switched off`,
   ];
   const fresh = report.incidents.filter(
     (incident) => incident.failingSince.runId === newest?.runId,
@@ -72,6 +93,14 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
       '',
       `**Flaky**: ${report.flaky.length} test(s) in ${specs.slice(0, MAX_LISTED).join(', ')}${specs.length > MAX_LISTED ? ', …' : ''}`,
     );
+    // The tests that caused the message, so nobody has to work out which of the flaky ones are new
+    const { newlyFlaky } = report.health;
+    if (newlyFlaky.length > 0) {
+      lines.push('Flaky since this run:');
+      newlyFlaky.slice(0, MAX_LISTED).forEach((key) => lines.push(`- ${code(testLabel(key))}`));
+      if (newlyFlaky.length > MAX_LISTED)
+        lines.push(`- and ${newlyFlaky.length - MAX_LISTED} more`);
+    }
   }
   const noTicket = report.parked.filter(needsTicket);
   const tooLong = report.parked.filter(
@@ -83,7 +112,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
   if (noTicket.length > 0 || tooLong.length > 0) {
     lines.push(
       '',
-      `**Parked tests that need a decision**: ${noTicket.length} without a ticket, ${tooLong.length} parked ${PARKED_TOO_LONG_DAYS} days or longer`,
+      `**Switched-off tests that need a decision**: ${noTicket.length} without a ticket, ${tooLong.length} switched off ${PARKED_TOO_LONG_DAYS} days or longer`,
     );
   }
   if (boardUrl) lines.push('', boardUrl);

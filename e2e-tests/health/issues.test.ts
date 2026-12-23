@@ -248,6 +248,25 @@ describe('planIssues over time', () => {
     ]);
   });
 
+  it('says "switched off", not "parked", when a flaky issue closes because its test is', async () => {
+    const flaky = [
+      run(1, 'a'.repeat(40), { [FIND]: 'passed' }),
+      run(2, 'b'.repeat(40), { [FIND]: 'flaky' }),
+    ];
+    const existing = asExisting(planIssues(await report(flaky), []));
+    const switchedOff = run(3, 'c'.repeat(40), {
+      [FIND]: {
+        outcome: 'parked',
+        durationMs: 0,
+        parking: { kind: 'fixme', reason: 'PT-9: flaky', ticket: 'PT-9' },
+      },
+    });
+    const [action] = planIssues(await report([...flaky, switchedOff]), existing);
+    if (action?.kind !== 'close') throw new Error('expected a close');
+    expect(action.comment).toBe('This test is switched off now. Closing.');
+    expect(action.comment).not.toMatch(/parked/i);
+  });
+
   it('keeps mentions and references in titles and errors from becoming live', async () => {
     const noisy = '@playwright/test fixes #123';
     const key = `isolated/find/find.spec.ts › handles ${noisy}`;
@@ -359,7 +378,7 @@ describe('the digest and the board', () => {
   it('leads the digest with what broke in the newest run and where to look', async () => {
     const digest = renderDigest(await report(history, [FIND_CHANGE]), 'https://board.example');
     expect(digest).toContain(
-      '**e2e-nightly** 2026-01-02: 0 of 5 passing, 1 failing, 1 flaky, 3 parked',
+      '**e2e-nightly** 2026-01-02: 0 of 5 passing, 1 failing, 1 flaky, 3 switched off',
     );
     expect(digest).toContain(
       '**New since the last run**\n- 1 test(s) in find.spec.ts; look first at #12',

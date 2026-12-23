@@ -243,3 +243,36 @@ describe('groupIncidents', () => {
     expect(groupIncidents(analyzeSuite(history))).toEqual([]);
   });
 });
+
+describe('analyzeSuite, newly flaky tests', () => {
+  const newlyFlaky = (pattern: string) => analyzeSuite(historyOf(KEY, pattern)).newlyFlaky;
+
+  it('names a test that became flaky with the newest run', () => {
+    expect(newlyFlaky('PPK')).toEqual([KEY]);
+  });
+
+  it('does not name a test that was already flaky the run before', () => {
+    expect(newlyFlaky('PKP')).toEqual([]);
+  });
+
+  it('does not name a test that is not flaky', () => {
+    expect(newlyFlaky('PPF')).toEqual([]);
+  });
+
+  it('does not name a failing test that passes on a retry, since it is already tracked', () => {
+    expect(newlyFlaky('PPFFFK')).toEqual([]);
+  });
+
+  it('names every flaky test when there is no run before the newest', () => {
+    expect(newlyFlaky('K')).toEqual([KEY]);
+  });
+
+  it('leaves out every attempt of the newest run when judging the run before', () => {
+    const history = [
+      run(1, 'a', { [KEY]: 'passed' }),
+      run(2, 'b', { [KEY]: 'failed' }),
+      run(2, 'b', { [KEY]: 'passed' }, { runAttempt: 2 }),
+    ];
+    expect(analyzeSuite(history).newlyFlaky).toEqual([KEY]);
+  });
+});
