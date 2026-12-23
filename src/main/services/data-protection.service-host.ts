@@ -1,3 +1,4 @@
+import { liftRequestTimeouts } from '@main/services/request-timeout-lift.util';
 import {
   dataProtectionServiceNetworkObjectName,
   IDataProtectionService,
@@ -94,8 +95,32 @@ const dataProtectionService: IDataProtectionService = {
   decryptString,
 };
 
+/**
+ * Whether a call to each method has to be allowed to outlive the default request timeout.
+ *
+ * On macOS, `safeStorage` keeps its key in the keychain, and reading it can open a password prompt
+ * that does not return until the user answers it. Any bound on these calls is therefore a bound on
+ * how long the user may take to answer. `isEncryptionAvailable` reaches the keychain too: on Linux
+ * it probes with an encrypt.
+ *
+ * Exhaustive on purpose: a method added to {@link IDataProtectionService} is a compile error naming
+ * it here, so it cannot silently keep the default timeout. A method that should keep the default
+ * belongs here as `false`.
+ */
+const IS_METHOD_TIMEOUT_LIFTED = {
+  encryptString: true,
+  decryptString: true,
+  isEncryptionAvailable: true,
+} as const satisfies Record<keyof IDataProtectionService, boolean>;
+
 /** Register the network object that backs this service */
 export async function startDataProtectionService(): Promise<void> {
+  // Before registering, so no caller can reach a method while it is still on the default timeout
+  liftRequestTimeouts(
+    dataProtectionServiceNetworkObjectName,
+    IS_METHOD_TIMEOUT_LIFTED,
+    'data protection calls may time out before the user answers the keychain prompt',
+  );
   await networkObjectService.set<IDataProtectionService>(
     dataProtectionServiceNetworkObjectName,
     dataProtectionService,

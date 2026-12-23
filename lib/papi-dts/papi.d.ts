@@ -15630,6 +15630,10 @@ declare module 'shared/models/data-protection.service-model' {
      * network connection. Please note that using this service passes the unencrypted string between
      * local processes using the PAPI WebSocket.
      *
+     * On macOS this call can wait for the user to answer a keychain password prompt, for as long as
+     * they take. Don't await it inside an extension's `activate()`: start the work after activation
+     * returns, or the extension can fail to start.
+     *
      * @param text String to encrypt
      * @returns Encrypted string. Use `papi.dataProtection.decryptString` to decrypt
      */
@@ -15652,6 +15656,10 @@ declare module 'shared/models/data-protection.service-model' {
      * network connection. Please note that using this service passes the unencrypted string between
      * local processes using the PAPI WebSocket.
      *
+     * On macOS this call can wait for the user to answer a keychain password prompt, for as long as
+     * they take. Don't await it inside an extension's `activate()`: start the work after activation
+     * returns, or the extension can fail to start.
+     *
      * @param encryptedText String to decrypt. This string should have been encrypted by
      *   `papi.dataProtection.encryptString`
      * @returns Decrypted string
@@ -15667,6 +15675,11 @@ declare module 'shared/models/data-protection.service-model' {
      * data to be stored securely in local files. It is not intended to protect data passed over a
      * network connection. Please note that using this service passes the unencrypted string between
      * local processes using the PAPI WebSocket.
+     *
+     * This call can reach the system's key store (the macOS keychain, or on Linux a keyring that it
+     * probes with an encrypt), which can wait for the user to answer a password prompt, for as long
+     * as they take. Don't await it inside an extension's `activate()`: start the work after
+     * activation returns, or the extension can fail to start.
      *
      * @returns `true` if encryption is currently available; `false` otherwise
      */
