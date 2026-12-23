@@ -5413,6 +5413,15 @@ declare module 'shared/models/docking-framework.model' {
     floatSize?: FloatSize;
     /** Where to display the floating window. Defaults to `cascade` */
     position?: FloatPosition;
+    /**
+     * The largest share of the dock layout's width and height the window may take when it opens,
+     * above 0 and up to 1. A larger `floatSize` is cut down to it. Defaults to 0.8 of the width and
+     * 0.85 of the height, which suits dialogs; ask for more only for a window that needs the whole
+     * screen.
+     *
+     * @experimental This property is unstable and may change or disappear without notice
+     */
+    maxLayoutFraction?: number;
   }
   export type PanelDirection =
     | 'left'

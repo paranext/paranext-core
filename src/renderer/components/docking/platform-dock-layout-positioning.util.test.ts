@@ -368,6 +368,49 @@ describe('Dock Layout Component', () => {
       expect(next).toEqual({ left: 80, top: 45, width: 640, height: 510 });
     });
 
+    it('should let a float ask for more of the layout than the default fractions', () => {
+      const layout: FloatLayout = {
+        type: 'float',
+        position: 'center',
+        floatSize: { width: 8000, height: 8000 },
+        maxLayoutFraction: 0.95,
+      };
+      const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
+
+      const next = getFloatPosition(layout, floatPosition, { width: 800, height: 600 });
+
+      expect(next).toEqual({ left: 20, top: 15, width: 760, height: 570 });
+    });
+
+    it('should keep the requested size when it fits within the fraction asked for', () => {
+      const layout: FloatLayout = {
+        type: 'float',
+        floatSize: { width: 700, height: 560 },
+        maxLayoutFraction: 0.95,
+      };
+      const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
+
+      const next = getFloatPosition(layout, floatPosition, { width: 800, height: 600 });
+
+      expect(next).toMatchObject({ width: 700, height: 560 });
+    });
+
+    it.each([1.5, 0, -1, NaN, Infinity])(
+      'should use the default fractions when the fraction asked for is %s',
+      (maxLayoutFraction) => {
+        const layout: FloatLayout = {
+          type: 'float',
+          floatSize: { width: 8000, height: 8000 },
+          maxLayoutFraction,
+        };
+        const floatPosition: FloatPosition = { left: 0, top: 0, width: 0, height: 0 };
+
+        const next = getFloatPosition(layout, floatPosition, { width: 800, height: 600 });
+
+        expect(next).toMatchObject({ width: 640, height: 510 });
+      },
+    );
+
     it('should not alter floats that already fit within the clamp fraction', () => {
       const layout: FloatLayout = {
         type: 'float',
