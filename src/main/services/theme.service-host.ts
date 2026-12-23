@@ -839,13 +839,16 @@ class ThemeDataProviderEngine
   }
 
   async dispose(): Promise<boolean> {
+    // Set before awaiting the unsubscribers so an all-themes subscription resolving mid-disposal
+    // unsubscribes itself instead of being stored after the list that would drop it has run
+    this.#isDisposed = true;
+
     const success = await this.unsubscribeEventListeners.runAllUnsubscribers();
 
     if (!this.#allThemeFamiliesByIdAsyncVariable.hasSettled) {
       this.#allThemeFamiliesByIdAsyncVariable.rejectWithReason('Theme service host disposing');
     }
 
-    this.#isDisposed = true;
     return success;
   }
 
