@@ -62,12 +62,6 @@ const COMPOSING_OPERATOR = /(===?|!==?|\?\?|\|\||&&|\$\{|\.join\(|\.concat\(| \+
  * than hiding it.
  */
 const EXEMPT: { file: string; contains: string; reason: string }[] = [
-  // ---- Fields named `*fullName` that are not a project's name ----
-  {
-    file: 'lib/platform-bible-react/src/components/advanced/book-chapter-control/book-chapter-control.utils.ts',
-    contains: 'matchingBookIdForFullName && availableBooks.includes',
-    reason: "a BOOK's full English name resolved to a book id — no project name is involved",
-  },
   // ---- Search haystacks: fields concatenated or scanned for matching, never rendered ----
   {
     file: 'src/renderer/components/projects/project-picker.component.tsx',
