@@ -2718,7 +2718,7 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `@radix-ui/react-visually-hidden` | 1.2.3 | MIT |
 | `@sillsdev/scripture` | 2.1.0 | MIT |
 | `@tabler/icons-react` | 3.41.1 | MIT |
-| `@tailwindcss/typography` | 0.5.16 | MIT |
+| `@tailwindcss/typography` | 0.5.20 | MIT |
 | `@tanstack/react-table` | 8.21.3 | MIT |
 | `@tanstack/table-core` | 8.21.3 | MIT |
 | `@usersnap/browser` | 1.0.2 | MIT |
@@ -2813,7 +2813,7 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `safe-buffer` | 5.1.2 | MIT |
 | `scheduler` | 0.27.0 | MIT |
 | `setimmediate` | 1.0.5 | MIT |
-| `shadcn` | 4.3.0 | MIT |
+| `shadcn` | 4.24.1 | MIT |
 | `shallowequal` | 1.1.0 | MIT |
 | `signal-exit` | 4.1.0 | ISC |
 | `sonner` | 1.7.4 | MIT |
@@ -3519,7 +3519,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 9. @tailwindcss/typography@0.5.16, tailwindcss@4.2.2
+### 9. @tailwindcss/typography@0.5.20, tailwindcss@4.2.2
 
 ```text
 MIT License
@@ -7392,7 +7392,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 78. shadcn@4.3.0
+### 78. shadcn@4.24.1
 
 ```text
 MIT License
