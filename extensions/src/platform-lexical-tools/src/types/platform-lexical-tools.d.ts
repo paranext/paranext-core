@@ -753,8 +753,8 @@ declare module 'platform-lexical-tools' {
   };
 
   /**
-   * A semantic or core domain of a meaning. An SDBH event domain names the lexical domain it
-   * applies to as its parent: "Engage" of "Relatives".
+   * A semantic or core domain of a meaning. An SDBH lexical domain may name, as its parent, the
+   * source domain the meaning is taken from: "Groups" from "People", "Happen" from "Move".
    */
   export type LibraryDomain = {
     code: string;

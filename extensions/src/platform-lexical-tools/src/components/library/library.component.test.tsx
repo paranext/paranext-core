@@ -472,7 +472,7 @@ describe('Library', () => {
     expect(screen.getByText('בנה').closest('div')).toHaveTextContent('בנה, בן');
   });
 
-  it('names the domain an event domain applies to after it, each a link to its entries', async () => {
+  it("names a domain's source domain only in its tooltip, before it", async () => {
     const [fatherMeaning, ...otherMeanings] = FATHER.forms[0].meanings;
     const father: LibraryEntry = {
       ...FATHER,
@@ -484,10 +484,10 @@ describe('Library', () => {
               ...fatherMeaning,
               domains: [
                 {
-                  code: '002004001',
-                  label: 'Engage',
-                  parentLabel: 'Relatives',
-                  parentCode: '001001003012',
+                  code: '001001003004',
+                  label: 'Groups',
+                  parentLabel: 'People',
+                  parentCode: '001001003',
                 },
               ],
               coreDomains: [],
@@ -499,20 +499,14 @@ describe('Library', () => {
     };
     const { props } = renderLibrary({ getEntry: vi.fn(async () => father) });
 
-    const engage = await screen.findByRole('button', { name: 'Engage' });
-    expect(engage.parentElement).toHaveTextContent(/^Engage > Relatives$/);
-    fireEvent.click(engage);
+    const groups = await screen.findByRole('button', { name: 'Groups' });
+    expect(groups.parentElement).toHaveTextContent(/^Groups$/);
+    expect(groups.title).toMatch(/^People > Groups\n/);
+    expect(screen.queryByRole('button', { name: 'People' })).not.toBeInTheDocument();
+    fireEvent.click(groups);
     await waitFor(() =>
       expect(props.getDomainMeanings).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'lexical', code: '002004001', label: 'Engage' }),
-      ),
-    );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Relatives' }));
-    await waitFor(() =>
-      expect(props.getDomainMeanings).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'lexical', code: '001001003012', label: 'Relatives' }),
+        expect.objectContaining({ kind: 'lexical', code: '001001003004', label: 'Groups' }),
       ),
     );
   });

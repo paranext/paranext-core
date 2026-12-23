@@ -326,9 +326,6 @@ function DomainLinks({
   const tooltip = libraryString(localizedStrings, 'domainLinkTooltip', {
     kind: libraryString(localizedStrings, DOMAIN_KIND_NAMES[kind]),
   });
-  const lexicalTooltip = libraryString(localizedStrings, 'domainLinkTooltip', {
-    kind: libraryString(localizedStrings, DOMAIN_KIND_NAMES.lexical),
-  });
   // A lexical domain above another of the meaning's domains is already shown as that one's path
   const shown =
     kind === 'lexical'
@@ -349,31 +346,15 @@ function DomainLinks({
           <button
             type="button"
             className={`tw:cursor-pointer tw:underline-offset-2 tw:hover:underline ${DOMAIN_KIND_CLASSES[kind]}`}
-            title={tooltip}
+            // The source domain SDBH took the meaning from is named only in the tooltip, before the
+            // domain: "People > Groups"
+            title={
+              domain.parentLabel ? `${domain.parentLabel} > ${domain.label}\n${tooltip}` : tooltip
+            }
             onClick={() => onDomainClick({ lexicon, kind, code: domain.code, label: domain.label })}
           >
             {domain.label}
           </button>
-          {/* The lexical domain an SDBH event domain applies to: "Engage > Relatives" */}
-          {domain.parentLabel && ' > '}
-          {domain.parentLabel && domain.parentCode && (
-            <button
-              type="button"
-              className={`tw:cursor-pointer tw:underline-offset-2 tw:hover:underline ${DOMAIN_KIND_CLASSES.lexical}`}
-              title={lexicalTooltip}
-              onClick={() =>
-                onDomainClick({
-                  lexicon,
-                  kind: 'lexical',
-                  code: domain.parentCode ?? '',
-                  label: domain.parentLabel ?? '',
-                })
-              }
-            >
-              {domain.parentLabel}
-            </button>
-          )}
-          {domain.parentLabel && !domain.parentCode && domain.parentLabel}
         </span>
       ))}
     </>
