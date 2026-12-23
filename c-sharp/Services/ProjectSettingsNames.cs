@@ -53,6 +53,14 @@ public sealed class ProjectSettingsNames
     public const string PB_IS_CURRENT_USER_ADMINISTRATOR = "platform.isCurrentUserAdministrator";
 
     /// <summary>
+    /// The project's Quotation rules (see <c>QuotationRules</c>): one object read from and written
+    /// to several Settings.xml keys through Paratext's typed project settings. Intentionally NOT
+    /// included in s_platformBibleToParatextSettingsNames because no one Paratext setting name maps
+    /// to it.
+    /// </summary>
+    public const string PB_QUOTATION_RULES = "platformScripture.quotationRules";
+
+    /// <summary>
     /// The copyright notice to show when the project is opened (see <c>CopyrightNotice</c>). This
     /// is a computed, read-only setting derived from the project's Copyright, full name and DBL id.
     /// Intentionally NOT included in s_platformBibleToParatextSettingsNames because no Paratext

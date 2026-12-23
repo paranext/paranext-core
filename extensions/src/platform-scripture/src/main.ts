@@ -55,6 +55,7 @@ import {
   RECENTLY_OPENED_PROJECTS_STORAGE_KEY,
 } from './recently-opened-projects.service';
 import { refuseIfProjectUnsupported } from './project-open-blocked.util';
+import { quotationRulesValidator } from './quotation-rules.utils';
 import { resourceReferenceListValidator } from './resource-reference-list.utils';
 
 const characterInventoryWebViewType = 'platformScripture.characterInventory';
@@ -795,6 +796,10 @@ export async function activate(context: ExecutionActivationContext) {
     'platformScripture.referencedProjectsAndResources',
     resourceReferenceListValidator,
   );
+  const quotationRulesPromise = papi.projectSettings.registerValidator(
+    'platformScripture.quotationRules',
+    quotationRulesValidator,
+  );
   const sharedLayoutDefaultTabPromise = papi.projectSettings.registerValidator(
     'platformScripture.sharedLayoutDefaultTab',
     sharedLayoutDefaultTabValidator,
@@ -1115,6 +1120,7 @@ export async function activate(context: ExecutionActivationContext) {
     await invalidPunctuationPromise,
     await modelTextsPromise,
     await referencedProjectsAndResourcesPromise,
+    await quotationRulesPromise,
     await sharedLayoutDefaultTabPromise,
     await openPunctuationInventoryPromise,
     await punctuationInventoryWebViewProviderPromise,
