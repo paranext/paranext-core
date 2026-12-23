@@ -652,7 +652,7 @@ function ScriptureTextGridProjectView({
               <TooltipContent>{viewOptionsLabel}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <PopoverContent className="tw:max-h-[70vh] tw:overflow-y-auto">
+          <PopoverContent>
             <ResourceCollectionOptions
               viewMode={viewMode}
               onViewModeChange={setViewMode}

@@ -231,7 +231,10 @@ export function OverlayPopoverPresentational({
         // width, padding and layout instead. `tw:p-0` strips the shared class's `tw:p-2.5` padding
         // only; the shared `tw:w-72` survives the class merge and is overridden by the inline
         // `width: 'auto'` in `style` below — removing that would bring the fixed width back.
-        className="tw:p-0"
+        // `tw:max-h-[none] tw:overflow-visible` drop the shared height cap and scroller: the inner
+        // wrapper owns the caller's caps and the scrolling, and a scrolling PopoverContent would
+        // clip the arrow, which sits outside its box.
+        className="tw:max-h-[none] tw:overflow-visible tw:p-0"
         side={side}
         align="start"
         sideOffset={showArrow ? 8 : 4}

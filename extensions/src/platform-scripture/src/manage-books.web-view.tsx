@@ -44,7 +44,10 @@ import {
   notifyProjectOpenBlocked,
   NotifyProjectOpenBlockedDependencies,
 } from 'platform-bible-utils';
-import { getBookIdsFromBooksPresent } from 'platform-bible-utils/experimental';
+import {
+  BOOKS_PRESENT_DEFAULT,
+  getBookIdsFromBooksPresent,
+} from 'platform-bible-utils/experimental';
 import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
 import { useProjectRecencyMap } from './hooks/use-project-recency-map';
 import {
@@ -73,7 +76,6 @@ import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-block
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from './scripture-editor-web-view-type.const';
 
 const NETWORK_OBJECT_ID = 'platformScripture.manageBooks';
-const BOOKS_PRESENT_DEFAULT = '0'.repeat(123);
 
 const PROJECT_OPEN_BLOCKED_NOTIFY_DEPENDENCIES: NotifyProjectOpenBlockedDependencies = {
   getLocalizedStrings: (localizeKeys) => papi.localization.getLocalizedStrings({ localizeKeys }),

@@ -297,6 +297,23 @@ describe('OverlayCommandPalettePresentational', () => {
       fireEvent.pointerDown(document.body);
       expect(onDismiss).toHaveBeenCalled();
     });
+
+    it('drops the shared height cap and scroller so PopoverContent does not clip the arrow', () => {
+      render(
+        <OverlayCommandPalettePresentational
+          items={sampleItems}
+          position={{ x: 100, y: 200 }}
+          onSelect={vi.fn()}
+          onDismiss={vi.fn()}
+        />,
+      );
+
+      // The arrow sits outside PopoverContent's box; the `Command` inside scrolls its own list.
+      const content = document.querySelector('[data-overlay-command-palette]');
+      expect(content).toHaveClass('tw:max-h-[none]', 'tw:overflow-visible');
+      expect(content).not.toHaveClass('tw:overflow-y-auto');
+      expect(content).not.toHaveClass('tw:overflow-x-hidden');
+    });
   });
 
   describe('search filtering', () => {

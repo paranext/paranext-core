@@ -409,3 +409,48 @@ describe('PopoverContent focus after dismissal', () => {
     expect(document.activeElement).toBe(screen.getByText('open'));
   });
 });
+
+function renderOpenPopoverClassName(className?: string) {
+  render(
+    <Popover open>
+      <PopoverTrigger>Open</PopoverTrigger>
+      <PopoverContent className={className}>Content</PopoverContent>
+    </Popover>,
+  );
+
+  const content = document.querySelector('[data-slot="popover-content"]');
+  if (!content) throw new Error('Popover content did not render');
+  return content.className;
+}
+
+describe('PopoverContent height cap', () => {
+  // jsdom computes no Tailwind CSS and gives Radix no viewport to collide with, so these pin the
+  // class strings a `shadcn apply` would revert. Without the cap a popover that flips above its
+  // trigger overruns the top of a web view's iframe and is clipped away with no way to scroll to
+  // it, so the cap and its scroller have to ship together by default. The manual check for the
+  // flip-above case is the `Advanced/Select Books Picker` story `Constrained Height Flips Upward`.
+
+  it('caps its height to the space Radix has available', () => {
+    expect(renderOpenPopoverClassName()).toContain(
+      'tw:max-h-(--radix-popover-content-available-height)',
+    );
+  });
+
+  it('scrolls vertically so capped content stays reachable', () => {
+    expect(renderOpenPopoverClassName()).toContain('tw:overflow-y-auto');
+  });
+
+  it('hides horizontal overflow so the y-axis scroller cannot promote the x-axis to `auto`', () => {
+    expect(renderOpenPopoverClassName()).toContain('tw:overflow-x-hidden');
+  });
+
+  it('lets a call site override the defaults', () => {
+    const className = renderOpenPopoverClassName('tw:max-h-[none] tw:overflow-visible');
+
+    expect(className).toContain('tw:max-h-[none]');
+    expect(className).not.toContain('tw:max-h-(--radix-popover-content-available-height)');
+    expect(className).toContain('tw:overflow-visible');
+    expect(className).not.toContain('tw:overflow-y-auto');
+    expect(className).not.toContain('tw:overflow-x-hidden');
+  });
+});

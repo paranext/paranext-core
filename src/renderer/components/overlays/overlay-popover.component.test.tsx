@@ -330,6 +330,22 @@ describe('OverlayPopoverPresentational', () => {
       expect(inner?.contains(otherChildren[0])).toBe(false);
     });
 
+    it('drops the shared height cap and scroller so PopoverContent does not clip the arrow', () => {
+      render(
+        <OverlayPopoverPresentational
+          content={{ type: 'text', body: 'Just a body' }}
+          position={position}
+          onDismiss={vi.fn()}
+        />,
+      );
+
+      // The arrow sits outside PopoverContent's box; the inner wrapper owns the caps and scrolling.
+      const content = document.querySelector('[data-overlay-popover]');
+      expect(content).toHaveClass('tw:max-h-[none]', 'tw:overflow-visible');
+      expect(content).not.toHaveClass('tw:overflow-y-auto');
+      expect(content).not.toHaveClass('tw:overflow-x-hidden');
+    });
+
     it('sizes the anchor to the trigger as the pane measured it', () => {
       render(
         <OverlayPopoverPresentational

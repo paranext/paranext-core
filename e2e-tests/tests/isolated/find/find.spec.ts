@@ -1527,6 +1527,117 @@ test.describe('Scope Switching', () => {
   });
 });
 
+/**
+ * Content height that leaves the books picker more room above its trigger than below it, but not
+ * enough on either side for the picker's full height, so it flips above the trigger and has to fit
+ * itself into the space there.
+ */
+const PICKER_FLIP_WINDOW_HEIGHT = 500;
+
+/** A query that keeps exactly one book of the testWEB project in the picker's list. */
+const BOOK_FILTER_TERM = 'Matt';
+
+test.describe('Selected-books picker in a short window', () => {
+  /** Restored in `afterEach` for the same reason as in the scroll-to-match tests below. */
+  let restoreWindowSize: (() => Promise<void>) | undefined;
+
+  test.afterEach(async ({ mainPage }) => {
+    const restore = restoreWindowSize;
+    restoreWindowSize = undefined;
+    // Put the scope back on the whole book here: the shared panel reset expects the scope button to
+    // name the current book before it resets the scope, and the selected-books scope names the
+    // selection instead. Escape dismisses the topmost open Radix layer, so the first press closes
+    // the picker if it is still open, leaving the scope popover to reopen.
+    const frame = await findPanelFrame(mainPage);
+    await frame.locator('body').press('Escape');
+    const scopeTrigger = frame.getByRole('button', { name: /showing/i });
+    const bookScope = frame.locator('#scope-book');
+    await expect(async () => {
+      if (!isPopoverTriggerExpanded(await scopeTrigger.getAttribute('aria-expanded')))
+        await scopeTrigger.click();
+      await expect(bookScope).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: POPOVER_OPEN_TIMEOUT_MS });
+    if (!(await bookScope.isChecked())) await bookScope.click();
+    await bookScope.press('Escape');
+    await expect(bookScope).not.toBeVisible({ timeout: 5_000 });
+    await restore?.();
+  });
+
+  test('opens above its trigger with the search box inside the panel, and filters the list', async ({
+    mainPage,
+    electronApp,
+  }) => {
+    restoreWindowSize = await setWindowContentSize(electronApp, {
+      height: PICKER_FLIP_WINDOW_HEIGHT,
+    });
+    await expect
+      .poll(() => mainPage.evaluate(() => window.innerHeight), { timeout: 10_000 })
+      .toBe(PICKER_FLIP_WINDOW_HEIGHT);
+
+    const frame = await openFindPanel(mainPage);
+
+    const scopeTrigger = frame.getByRole('button', { name: /showing/i });
+    const selectedBooksScope = frame.locator('#scope-selected');
+    await expect(async () => {
+      if (!isPopoverTriggerExpanded(await scopeTrigger.getAttribute('aria-expanded')))
+        await scopeTrigger.click();
+      await expect(selectedBooksScope).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: POPOVER_OPEN_TIMEOUT_MS });
+    await selectedBooksScope.click();
+
+    // The picker's trigger is the one combobox in the scope popover. Matched by role alone: a
+    // combobox takes no accessible name from its content, so its "Books selected" / "Select
+    // books..." text is not a name to match on.
+    const scopePopover = frame.getByRole('dialog').filter({ has: selectedBooksScope });
+    const pickerTrigger = scopePopover.getByRole('combobox');
+    await expect(pickerTrigger).toBeVisible({ timeout: 10_000 });
+    await pickerTrigger.click();
+
+    const searchInput = frame.getByPlaceholder('Search books...');
+    await expect(searchInput).toBeVisible({ timeout: POPOVER_OPEN_TIMEOUT_MS });
+    const picker = frame.getByRole('dialog').filter({ has: searchInput });
+
+    // Measured in the Find iframe's own viewport, which is what clips the picker: everything is
+    // portalled to the iframe's body, so nothing it renders can reach past the iframe's edges.
+    const boxInViewport = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return { top, bottom };
+      });
+
+    // Radix positions the content after it mounts, so wait for the placement to settle before
+    // reading it.
+    await expect(async () => {
+      const triggerBox = await boxInViewport(pickerTrigger);
+      const pickerBox = await boxInViewport(picker);
+      // Positive control: the picker really flipped above its trigger. If it opened below, the
+      // window was not short enough to put the search box at risk and the checks below prove
+      // nothing.
+      expect(
+        pickerBox.bottom,
+        'The books picker opened below its trigger, so this window height does not exercise the flip',
+      ).toBeLessThanOrEqual(triggerBox.top);
+      expect(
+        pickerBox.top,
+        'The books picker runs off the top of the Find panel',
+      ).toBeGreaterThanOrEqual(0);
+      expect(
+        (await boxInViewport(searchInput)).top,
+        'The books picker search box is above the top of the Find panel, out of reach',
+      ).toBeGreaterThanOrEqual(0);
+    }).toPass({ timeout: 10_000 });
+
+    // Reachable means usable, not just on screen: type into it and see the list narrow.
+    const bookOptions = picker.getByRole('option');
+    // Positive control: the list holds more than the one book the query should leave.
+    expect(await bookOptions.count()).toBeGreaterThan(1);
+    await searchInput.fill(BOOK_FILTER_TERM);
+    await expect(searchInput).toHaveValue(BOOK_FILTER_TERM);
+    await expect(picker.getByRole('option', { name: /matthew/i })).toBeVisible();
+    await expect(bookOptions).toHaveCount(1);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Tests: Result menu
 //

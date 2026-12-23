@@ -797,7 +797,11 @@ export function OverlayCommandPalettePresentational({
         // no ring (the inner's border is the one outline), and `rounded-xl` to match the inner's
         // `!important` radius rather than PopoverContent's own `rounded-lg`, so the shadow hugs the
         // panel's real silhouette.
-        className="tw:rounded-xl tw:bg-transparent tw:p-0 tw:ring-0"
+        //
+        // `tw:max-h-[none] tw:overflow-visible` drop PopoverContent's shared height cap and scroller:
+        // the `Command` inside scrolls its own list, and a scrolling PopoverContent would clip the
+        // arrow, which sits outside its box.
+        className="tw:max-h-[none] tw:overflow-visible tw:rounded-xl tw:bg-transparent tw:p-0 tw:ring-0"
         side={side}
         align="start"
         sideOffset={4}
