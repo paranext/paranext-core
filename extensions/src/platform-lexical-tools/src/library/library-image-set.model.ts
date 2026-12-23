@@ -9,6 +9,7 @@ import type {
 } from 'platform-lexical-tools';
 import { Canon } from '@sillsdev/scripture';
 import { getErrorMessage } from 'platform-bible-utils';
+import { compactReferenceTitle } from '../utils/reference-title.utils';
 
 /** The Image set package format this model reads */
 const SUPPORTED_FORMAT = 'slt-image-set';
@@ -69,6 +70,15 @@ function pickTexts(
 
 function isOfKind(image: ImageRow, kind: ImageSetKind): boolean {
   return (image.type === 'MAP') === (kind === 'maps');
+}
+
+/**
+ * The title an image is shown with: its own, written compactly where it is only Bible references
+ * (Biblica's maps), or its id where it has none
+ */
+function imageTitle(title: string | undefined, marbleImageId: string): string {
+  if (!title) return marbleImageId;
+  return compactReferenceTitle(title) ?? title;
 }
 
 /**
@@ -231,7 +241,7 @@ export class LibraryImageSet {
       height: image.height,
       copyright: image.copyright,
       language: picked?.language ?? FALLBACK_LANGUAGE,
-      title: picked?.texts.title || marbleImageId,
+      title: imageTitle(picked?.texts.title, marbleImageId),
       description: picked?.texts.description ?? '',
       subject: picked?.texts.subject ?? '',
       tags: picked?.texts.tags ?? '',
@@ -287,7 +297,7 @@ export class LibraryImageSet {
     const picked = pickTexts(this.#texts.get(image.marbleImageId), languages);
     return {
       marbleImageId: image.marbleImageId,
-      title: picked?.texts.title || image.marbleImageId,
+      title: imageTitle(picked?.texts.title, image.marbleImageId),
       thumbnailUrl: this.getImageUrls(image.file).thumbnailUrl,
       linkCount,
     };

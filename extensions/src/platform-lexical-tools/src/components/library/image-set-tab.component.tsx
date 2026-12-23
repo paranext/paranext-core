@@ -34,7 +34,12 @@ function VerseLink({
   label: string;
   onSelect: (verseRef: SerializedVerseRef) => void;
 }) {
-  const verseRef = toVerseRef(occurrence);
+  // A whole book (chapter 0) or chapter (verse 0) opens at its start
+  const verseRef = toVerseRef({
+    ...occurrence,
+    chapter: Math.max(occurrence.chapter, 1),
+    verse: Math.max(occurrence.verse, 1),
+  });
   return (
     <button
       type="button"
@@ -50,7 +55,8 @@ function VerseLink({
 /**
  * The verses an image is linked to, as compact as the dictionary's occurrences ("Genesis 1:1–5, 9;
  * 2:4; Exodus 3:1"): each book and chapter named once, overlapping and following ranges joined.
- * Each end of a range opens its verse.
+ * Each end of a range opens its verse. A whole book is named alone ("Romans") and a whole chapter
+ * without a verse ("Numbers 8").
  */
 function ReferenceList({
   references,
@@ -75,9 +81,14 @@ function ReferenceList({
           {chapterIndex > 0 && '; '}
           {chapter.runs.map((run, runIndex) => {
             let firstLabel = `${run.first.verse}`;
-            if (runIndex === 0) firstLabel = `${chapter.chapter}:${firstLabel}`;
-            if (runIndex === 0 && chapterIndex === 0)
-              firstLabel = `${Canon.bookIdToEnglishName(book.book)} ${firstLabel}`;
+            if (runIndex === 0)
+              firstLabel = run.first.verse
+                ? `${chapter.chapter}:${firstLabel}`
+                : `${chapter.chapter}`;
+            if (runIndex === 0 && chapterIndex === 0) {
+              const bookName = Canon.bookIdToEnglishName(book.book);
+              firstLabel = chapter.chapter ? `${bookName} ${firstLabel}` : bookName;
+            }
             const { last } = run;
             let lastLabel = '';
             if (last && last.book !== book.book)

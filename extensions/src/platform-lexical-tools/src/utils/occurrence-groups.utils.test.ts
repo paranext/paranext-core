@@ -106,17 +106,58 @@ describe('groupVerseRanges', () => {
     ]);
   });
 
-  it('keeps a range that ends in another chapter as one run, not joined by what follows', () => {
+  it('keeps a range that ends in another chapter as one run, listing a later verse of that chapter under it', () => {
     expect(
-      groupVerseRanges([range(occ('GEN', 1, 31), occ('GEN', 2, 3)), range(occ('GEN', 2, 4))]),
+      groupVerseRanges([range(occ('GEN', 1, 31), occ('GEN', 2, 3)), range(occ('GEN', 2, 9))]),
     ).toEqual([
       {
         book: 'GEN',
         chapters: [
           { chapter: 1, runs: [{ first: occ('GEN', 1, 31), last: occ('GEN', 2, 3) }] },
-          { chapter: 2, runs: [{ first: occ('GEN', 2, 4) }] },
+          { chapter: 2, runs: [{ first: occ('GEN', 2, 9) }] },
         ],
       },
+    ]);
+  });
+
+  it('joins a range that follows on from a run begun in the chapter before', () => {
+    expect(
+      groupVerseRanges([
+        range(occ('GEN', 49, 29), occ('GEN', 50, 14)),
+        range(occ('GEN', 50, 15), occ('GEN', 50, 26)),
+        range(occ('GEN', 50, 28)),
+      ]),
+    ).toEqual([
+      {
+        book: 'GEN',
+        chapters: [
+          { chapter: 49, runs: [{ first: occ('GEN', 49, 29), last: occ('GEN', 50, 26) }] },
+          { chapter: 50, runs: [{ first: occ('GEN', 50, 28) }] },
+        ],
+      },
+    ]);
+  });
+
+  it('lists a whole book or chapter once, taking in the ranges inside it', () => {
+    expect(
+      groupVerseRanges([
+        range(occ('NUM', 8, 0)),
+        range(occ('NUM', 8, 4)),
+        range(occ('NUM', 8, 0)),
+        range(occ('NUM', 9, 1)),
+        range(occ('ROM', 0, 0)),
+        range(occ('ROM', 3, 2)),
+        range(occ('ROM', 4, 0)),
+      ]),
+    ).toEqual([
+      {
+        book: 'NUM',
+        chapters: [
+          { chapter: 8, runs: [{ first: occ('NUM', 8, 0) }] },
+          { chapter: 9, runs: [{ first: occ('NUM', 9, 1) }] },
+        ],
+      },
+      { book: 'ROM', chapters: [{ chapter: 0, runs: [{ first: occ('ROM', 0, 0) }] }] },
     ]);
   });
 });

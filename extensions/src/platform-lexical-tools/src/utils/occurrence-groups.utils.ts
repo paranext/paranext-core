@@ -46,16 +46,50 @@ function isBefore(a: LibraryOccurrence, b: LibraryOccurrence): boolean {
 
 /**
  * Groups verse ranges for the same compact reference list as {@link groupOccurrences}: a range that
- * overlaps the run before it, or starts on the verse after it, joins that run. A range that ends in
- * another chapter or book keeps its end as is and is not joined by the ranges after it. The order
- * of the ranges is kept.
+ * overlaps the run before it, or starts on the verse after it, joins that run, even where the run
+ * began in an earlier chapter ("49:29–50:14" and "50:15–26" make "49:29–50:26"). A range of a whole
+ * book (chapter 0) or a whole chapter (verse 0) is listed once and takes in the other ranges inside
+ * it. The order of the ranges is kept.
  */
 export function groupVerseRanges(
   ranges: { first: LibraryOccurrence; last?: LibraryOccurrence }[],
 ): OccurrenceBook[] {
+  const wholeBooks = new Set(
+    ranges.filter(({ first }) => first.chapter === 0).map(({ first }) => first.book),
+  );
+  const chapterKey = ({ book, chapter }: LibraryOccurrence) => `${book} ${chapter}`;
+  const wholeChapters = new Set(
+    ranges
+      .filter(({ first }) => first.chapter > 0 && first.verse === 0)
+      .map(({ first }) => chapterKey(first)),
+  );
+  const listedWholes = new Set<string>();
   const books: OccurrenceBook[] = [];
   ranges.forEach(({ first, last: rangeLast }) => {
+    const isWholeBook = first.chapter === 0;
+    const isWholeChapter = !isWholeBook && first.verse === 0;
+    if (isWholeBook || isWholeChapter) {
+      const key = isWholeBook ? first.book : chapterKey(first);
+      if (listedWholes.has(key) || (isWholeChapter && wholeBooks.has(first.book))) return;
+      listedWholes.add(key);
+    } else if (wholeBooks.has(first.book) || wholeChapters.has(chapterKey(first))) return;
+
     const last = rangeLast ?? first;
+    const run = books.at(-1)?.chapters.at(-1)?.runs.at(-1);
+    const end = run?.last ?? run?.first;
+    if (
+      run &&
+      end &&
+      !isWholeChapter &&
+      end.verse > 0 &&
+      end.book === first.book &&
+      end.chapter === first.chapter &&
+      first.verse <= end.verse + 1 &&
+      !isBefore(first, run.first)
+    ) {
+      if (last.book !== first.book || isBefore(end, last)) run.last = last;
+      return;
+    }
     let book = books.at(-1);
     if (book?.book !== first.book) {
       book = { book: first.book, chapters: [] };
@@ -66,20 +100,7 @@ export function groupVerseRanges(
       chapter = { chapter: first.chapter, runs: [] };
       book.chapters.push(chapter);
     }
-    const run = chapter.runs.at(-1);
-    const end = run?.last ?? run?.first;
     const isInChapter = last.book === first.book && last.chapter === first.chapter;
-    const endIsInChapter = end && end.book === first.book && end.chapter === first.chapter;
-    if (
-      run &&
-      end &&
-      endIsInChapter &&
-      first.verse <= end.verse + 1 &&
-      first.verse >= run.first.verse
-    ) {
-      if (last.book !== first.book || isBefore(end, last)) run.last = last;
-      return;
-    }
     chapter.runs.push(isInChapter && last.verse === first.verse ? { first } : { first, last });
   });
   return books;
