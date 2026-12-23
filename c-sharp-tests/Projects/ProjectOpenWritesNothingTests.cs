@@ -80,6 +80,7 @@ internal class ProjectOpenWritesNothingTests
         _ = pdp.GetUserStructureProtected();
         _ = pdp.CanUserEditScripture();
         _ = pdp.GetCanUserEditScripture();
+        _ = pdp.GetEditableBooks();
         _ = pdp.CanUserWriteProjectTextConnectionSettings();
 
         // Comments: the editor asks who can be assigned one and whether the user may add one; the

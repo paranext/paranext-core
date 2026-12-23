@@ -1038,6 +1038,39 @@ declare module 'platform-scripture' {
      * Subscribe to react to changes; this data type cannot be set.
      */
     CanUserEditScripture: DataProviderDataType<undefined, boolean, never>;
+    /**
+     * Read-only. One entry per book the current user may edit at least partly, in ascending book
+     * order, out of all books Paratext knows (including extra and non-biblical books such as FRT)
+     * and including books not yet in the project. Follows Paratext's permissions: the user's role,
+     * the books and chapters assigned to them and whether the project is editable. An administrator
+     * gets only what is assigned to them, or every book if they have all books. A book with every
+     * chapter assigned one by one counts as whole. Chapters are those of the project's
+     * versification. The introduction (chapter 0, text before chapter 1) is editable only with the
+     * whole book: assigning chapter 1 does not include it. Empty if the user may edit nothing or
+     * permissions cannot be determined. Refreshes automatically after a sync that brings in changes
+     * and when `platform.isEditable` or the project's versification changes; a change to the
+     * project's USFM version requirement does not refresh it by itself. Subscribe to react to
+     * changes; this data type cannot be set.
+     *
+     * @experimental
+     */
+    EditableBooks: DataProviderDataType<undefined, EditableBook[], never>;
+  };
+
+  /**
+   * A book the current user may edit at least partly
+   *
+   * @experimental
+   */
+  export type EditableBook = {
+    /** Book number (1 = GEN) */
+    bookNum: number;
+    /**
+     * Ascending numbers of the chapters the user may edit. Left out when the user may edit the
+     * whole book, including its introduction. A consultant acting as temporary administrator gets
+     * every book without `chapters`, as Paratext's own whole-book check answers for them.
+     */
+    chapters?: number[];
   };
 
   /** Provides permission checks for editing Scripture content on this project */
@@ -1054,6 +1087,49 @@ declare module 'platform-scripture' {
        *   or if permissions cannot be determined.
        */
       canUserEditScripture(): Promise<boolean>;
+      /**
+       * Gets every book the current user may edit at least partly on this project, including books
+       * not yet in the project. See
+       * {@link ScriptureEditPermissionsProjectInterfaceDataTypes.EditableBooks}.
+       *
+       * @example
+       *
+       * ```typescript
+       * const editableBooks = await pdp.getEditableBooks();
+       * const genesis = editableBooks.find((book) => book.bookNum === 1);
+       * const canEditGenesisChapter2 =
+       *   !!genesis && (!genesis.chapters || genesis.chapters.includes(2));
+       * ```
+       *
+       * @returns Entries in ascending book order. Empty if the user may edit no books or
+       *   permissions cannot be determined.
+       * @experimental
+       */
+      getEditableBooks(): Promise<EditableBook[]>;
+      /**
+       * Read-only — throws if called. Editable books follow the project's user permissions.
+       *
+       * @experimental
+       */
+      setEditableBooks(
+        newValue: never,
+      ): Promise<DataProviderUpdateInstructions<ScriptureEditPermissionsProjectInterfaceDataTypes>>;
+      /**
+       * Subscribe to run a callback function when the books the current user may edit change
+       *
+       * @param selector Not used; pass `undefined`
+       * @param callback Function to run with the updated books, as
+       *   {@link IScriptureEditPermissionsProjectDataProvider.getEditableBooks} returns them, or a
+       *   {@link PlatformError} on error
+       * @param options Various options to adjust how the subscriber emits updates
+       * @returns Unsubscriber function
+       * @experimental
+       */
+      subscribeEditableBooks(
+        selector: undefined,
+        callback: (editableBooks: EditableBook[] | PlatformError) => void,
+        options?: DataProviderSubscriberOptions,
+      ): Promise<UnsubscriberAsync>;
     };
 
   // #endregion Scripture Edit Permissions Types
