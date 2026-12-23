@@ -9,10 +9,11 @@
  * Tests cover:
  *
  * - One walkthrough of the wizard in a single app instance, one step per check: the wizard appears
- *   and localisation resolves; forward navigation Language → Internet Settings → Identify (Next
- *   hidden at Identify); the Internet Settings step never shows a server picker; "Use
- *   Platform.Bible with internet access" saves Unrestricted; the Sync progress step renders the
- *   syncing heading with its own Finish button; "Don't sync yet" on Sync consent closes the wizard
+ *   and localisation resolves; choosing a language re-renders the wizard in it and Next waits for
+ *   the switch to finish; forward navigation Language → Internet Settings → Identify (Next hidden
+ *   at Identify); the Internet Settings step never shows a server picker; "Use Platform.Bible with
+ *   internet access" saves Unrestricted; the Sync progress step renders the syncing heading with
+ *   its own Finish button; "Don't sync yet" on Sync consent closes the wizard
  * - Choosing "Unrestricted" on Internet Settings starts no Send/Receive before Sync consent, and each
  *   consent choice leaves the automatic sync gate in the state it promises (a test per choice, each
  *   with its own app instance)
@@ -157,6 +158,25 @@ test.describe('First-run wizard', () => {
       await injectDemoMode(mainPage);
       await frPage.waitForWizard();
       await expect(frPage.dialog).toBeVisible();
+    });
+
+    await test.step('choosing a language re-renders the wizard in it', async () => {
+      // Español clears the setup dialog's translation threshold, so it is always offered. Switching
+      // back afterwards keeps the rest of the walkthrough in English.
+      const heading = (name: string) => frPage.dialog.getByRole('heading', { name, level: 2 });
+      await expect(heading('Choose your language')).toBeVisible();
+      await frPage.dialog.getByRole('option', { name: /Español/ }).click();
+      await expect(heading('Elija su idioma')).toBeVisible({ timeout: 15_000 });
+      // Next is disabled while the switch is pending, and enabled again once it finishes.
+      await expect(frPage.dialog.getByRole('button', { name: 'Siguiente' })).toBeEnabled({
+        timeout: 15_000,
+      });
+
+      await frPage.dialog.getByRole('option', { name: /English/ }).click();
+      await expect(heading('Choose your language')).toBeVisible({ timeout: 15_000 });
+      await expect(frPage.dialog.getByRole('button', { name: 'Next' })).toBeEnabled({
+        timeout: 15_000,
+      });
     });
 
     await test.step('advances forward: Language → Internet Settings → Identify (Next hidden)', async () => {
