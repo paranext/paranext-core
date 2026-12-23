@@ -4758,12 +4758,7 @@ export declare function isRunningInWebView(): boolean;
  * @experimental This export is unstable and may change shape or disappear without notice
  */
 export declare function shouldSuppressFocusReturn(doc: Document, isInWebView: boolean): boolean;
-/**
- * The Radix Content props {@link useDismissOnWindowBlur} composes with the caller's.
- *
- * @experimental This export is unstable and may change shape or disappear without notice
- */
-export type DismissOnWindowBlurProps<T extends HTMLElement> = {
+type DismissOnWindowBlurProps<T extends HTMLElement> = {
 	/** The caller's own ref for the content element (function or object), if any */
 	ref?: React$1.Ref<T>;
 	/** The caller's own close-auto-focus handler, if any */
