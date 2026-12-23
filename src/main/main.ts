@@ -527,8 +527,6 @@ async function main() {
   // Follow the zoom factor setting. Not awaited, as in the theme service host: resolving a provider
   // that is not registered yet spends the whole RPC retry budget, and the extension host that
   // registers this one is only spawned below.
-  // TODO(PT-4807): after an extension-host restart the settings service still holds the old
-  // provider, so re-subscribing fails and zoom changes stop until the app restarts.
   interfaceScaling.startFollowingSetting();
 
   // Window layout persistence must register its request handlers before any window exists so a

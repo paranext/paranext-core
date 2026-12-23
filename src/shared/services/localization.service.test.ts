@@ -20,12 +20,24 @@ vi.mock('@shared/services/project-data-provider.service', () => ({
 
 const getLocalizedString = vi.fn();
 const getSetting = vi.fn();
+/** Disposes whichever provider the service last resolved, so a test can start from a fresh one */
+let disposeResolvedProvider: (() => void) | undefined;
+const captureDispose = (handler: () => void) => {
+  disposeResolvedProvider = handler;
+  return () => true;
+};
 
 beforeEach(() => {
+  // The service is a module singleton that keeps its provider between tests; drop it so every test
+  // resolves its own
+  disposeResolvedProvider?.();
   vi.resetAllMocks();
   // Only the members `getLocalizedProjectTitle` reaches are provided
   /* eslint-disable no-type-assertion/no-type-assertion */
-  vi.mocked(dataProviderService.get).mockResolvedValue({ getLocalizedString } as never);
+  vi.mocked(dataProviderService.get).mockResolvedValue({
+    getLocalizedString,
+    onDidDispose: captureDispose,
+  } as never);
   vi.mocked(getProjectDataProvider).mockResolvedValue({ getSetting } as never);
   /* eslint-enable no-type-assertion/no-type-assertion */
   getLocalizedString.mockResolvedValue('Character Inventory: {projectName}');
@@ -197,5 +209,40 @@ describe('getLocalizedProjectTitle', () => {
         projectId: 'abc123',
       }),
     ).resolves.toBe('abc123');
+  });
+});
+
+describe('provider re-arm', () => {
+  it('resolves the new provider after the old one is disposed', async () => {
+    const firstGetLocalizedString = vi.fn().mockResolvedValue('first');
+    const secondGetLocalizedString = vi.fn().mockResolvedValue('second');
+    // Only the members the service reaches are provided
+    /* eslint-disable no-type-assertion/no-type-assertion */
+    vi.mocked(dataProviderService.get)
+      .mockResolvedValueOnce({
+        getLocalizedString: firstGetLocalizedString,
+        onDidDispose: captureDispose,
+      } as never)
+      .mockResolvedValueOnce({
+        getLocalizedString: secondGetLocalizedString,
+        onDidDispose: captureDispose,
+      } as never);
+    /* eslint-enable no-type-assertion/no-type-assertion */
+
+    await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
+      'first',
+    );
+    // A resolved provider stays cached until it is disposed
+    await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
+      'first',
+    );
+    expect(dataProviderService.get).toHaveBeenCalledTimes(1);
+
+    disposeResolvedProvider?.();
+
+    await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
+      'second',
+    );
+    expect(dataProviderService.get).toHaveBeenCalledTimes(2);
   });
 });
