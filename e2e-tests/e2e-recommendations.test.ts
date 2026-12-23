@@ -1105,6 +1105,7 @@ describe('classifying the tracked source files', () => {
     'json',
     'ldml',
     'png',
+    'py',
     'scss',
     'sfm',
     'sty',
