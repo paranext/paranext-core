@@ -569,8 +569,12 @@ describe('Library', () => {
   it('colours lexical domains green and contextual domains purple', async () => {
     renderLibrary({ getEntry: vi.fn(async () => FATHER) });
 
-    expect(await screen.findByRole('button', { name: 'Family' })).toHaveClass('tw:text-green-700');
-    expect(screen.getByRole('button', { name: 'Kinship' })).toHaveClass('tw:text-purple-700');
+    expect(await screen.findByRole('button', { name: 'Family' })).toHaveClass(
+      'tw:text-(--library-domain-lexical)',
+    );
+    expect(screen.getByRole('button', { name: 'Kinship' })).toHaveClass(
+      'tw:text-(--library-domain-contextual)',
+    );
   });
 
   it("puts a meaning's letter beside its first line, with the meaning indented beside it", async () => {
@@ -858,9 +862,11 @@ describe('Library', () => {
       const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
       fireEvent.click(await screen.findByRole('button', { name: 'Family' }));
       expect(await screen.findByRole('heading', { name: 'Family' })).toHaveClass(
-        'tw:text-green-700',
+        'tw:text-(--library-domain-lexical)',
       );
-      expect(screen.getByRole('button', { name: 'Events' })).toHaveClass('tw:text-green-700');
+      expect(screen.getByRole('button', { name: 'Events' })).toHaveClass(
+        'tw:text-(--library-domain-lexical)',
+      );
       expect(screen.getByRole('button', { name: 'All entries' })).toHaveAttribute(
         'aria-pressed',
         'true',
@@ -930,7 +936,7 @@ describe('Library', () => {
       expect(inDomain.map((element) => element.getAttribute('data-meaning-id'))).toEqual([
         '000001001001000',
       ]);
-      expect(inDomain[0]).toHaveClass('tw:border-green-600');
+      expect(inDomain[0]).toHaveClass('tw:border-(--library-domain-lexical-border)');
       expect(within(inDomain[0]).getAllByText('In Family')[0]).toBeInTheDocument();
       // Opened from the list, not from a word: nothing is marked as used here
       expect(document.querySelector('[data-used-here]')).toBeNull();
@@ -947,7 +953,7 @@ describe('Library', () => {
       expect(inDomain.map((element) => element.getAttribute('data-meaning-id'))).toEqual([
         '000001001001000',
       ]);
-      expect(inDomain[0]).toHaveClass('tw:border-purple-600');
+      expect(inDomain[0]).toHaveClass('tw:border-(--library-domain-contextual-border)');
     });
 
     it('shows and outlines a meaning in context in the domain, even where the verse does not list it', async () => {
@@ -1029,10 +1035,10 @@ describe('Library', () => {
       expect(screen.queryByText('Lexical domains')).not.toBeInTheDocument();
 
       // Coloured by kind, as in an entry
-      expect(screen.getByText('Kinship')).toHaveClass('tw:text-purple-700');
+      expect(screen.getByText('Kinship')).toHaveClass('tw:text-(--library-domain-contextual)');
       fireEvent.click(screen.getByRole('button', { name: /Kinship/ }));
       expect(await screen.findByRole('heading', { name: 'Kinship' })).toHaveClass(
-        'tw:text-purple-700',
+        'tw:text-(--library-domain-contextual)',
       );
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(await screen.findByText('Contextual domains')).toBeInTheDocument();

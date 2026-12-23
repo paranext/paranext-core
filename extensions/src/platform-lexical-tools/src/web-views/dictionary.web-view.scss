@@ -10,3 +10,20 @@
 :lang(grc) {
   font-family: 'SBL Greek', 'Gentium Plus', Cardo, 'Times New Roman', serif;
 }
+
+// Domains are coloured by kind (see `domain-label.utils.ts`): green for lexical, purple for
+// contextual. The shared theme has no such tokens, and every extension's `tailwind.css` must stay
+// the same, so the Library keeps its own, with a lighter shade on a dark theme.
+:root {
+  --library-domain-lexical: oklch(52.7% 0.154 150.069); // green-700
+  --library-domain-lexical-border: oklch(62.7% 0.194 149.214); // green-600
+  --library-domain-contextual: oklch(49.6% 0.265 301.924); // purple-700
+  --library-domain-contextual-border: oklch(55.8% 0.288 302.321); // purple-600
+}
+
+.dark {
+  --library-domain-lexical: oklch(79.2% 0.209 151.711); // green-400
+  --library-domain-lexical-border: oklch(79.2% 0.209 151.711);
+  --library-domain-contextual: oklch(71.4% 0.203 305.504); // purple-400
+  --library-domain-contextual-border: oklch(71.4% 0.203 305.504);
+}
