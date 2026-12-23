@@ -112,9 +112,9 @@ export function useRemoveCharacterMarker({
       // The null-ref no-op is gated above, but one no-op path remains: the editor declines, without
       // throwing, when a removal cannot be confined to the selection — a range selection covering
       // only part of a NESTED marker whose OUTER marker is the target. That case still takes a
-      // snapshot for an edit that does not happen, and still reports nothing to the user. It is
-      // reachable only in theory today (`isMarkerRowInert` disables the row that would ask for it),
-      // which is why it is documented rather than defended against.
+      // snapshot for an edit that does not happen, and still reports nothing to the user. Selecting
+      // part of a glossary word that is inside another marker, and then removing that marker, gets
+      // here.
       //
       // The signal to defend with is already there: `removeCharacterMarker` returns `true` only when
       // a marker was actually removed, and the call above discards it. The return is trustworthy —

@@ -312,6 +312,7 @@ describe('book-chapter-control.utils', () => {
         ['Psalm 151', { book: 'PS2', chapterNum: undefined, verseNum: undefined }],
         // Could be any of the three
         ['Psalm 1 12', undefined],
+        ['51 3', undefined],
       ])('Reads "%s" when several books are named Psalm', (query, expected) => {
         expect(calculateTopMatch(query, ['PSA', 'PS2', 'PS3'])).toEqual(expected);
       });

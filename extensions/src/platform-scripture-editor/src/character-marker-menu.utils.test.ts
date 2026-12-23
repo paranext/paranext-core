@@ -198,8 +198,14 @@ describe('generateCharacterMarkerMenuListItems', () => {
   });
 
   it.each([
-    ['the caret is in a glossary word', { markerStates: { w: 'all' }, hasUncovered: false }],
-    ['the selection spans a glossary word', { markerStates: { w: 'partial' }, hasUncovered: true }],
+    [
+      'the caret is in a glossary word',
+      { markerStates: { w: 'all' }, hasUncovered: false, hasNestedMarkers: false },
+    ],
+    [
+      'the selection spans a glossary word',
+      { markerStates: { w: 'partial' }, hasUncovered: true, hasNestedMarkers: false },
+    ],
   ] as const)('adds another marker and keeps the glossary link when %s', (_, coverage) => {
     const { ref, insertMarker } = makeMockEditorRef();
     const changeCharacterMarker = vi.fn();
@@ -221,7 +227,7 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const { ref, insertMarker } = makeMockEditorRef();
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
       currentCharacterMarker: 'w',
-      coverage: { markerStates: { w: 'all' }, hasUncovered: false },
+      coverage: { markerStates: { w: 'all' }, hasUncovered: false, hasNestedMarkers: false },
       removeCharacterMarker: vi.fn(),
     });
     const wg = items.find((item) => item.marker === 'wg');
@@ -234,7 +240,7 @@ describe('generateCharacterMarkerMenuListItems', () => {
   it('marks a glossary word inside another marker', () => {
     const { ref, insertMarker } = makeMockEditorRef();
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
-      coverage: { markerStates: { wj: 'all' }, hasUncovered: false },
+      coverage: { markerStates: { wj: 'all' }, hasUncovered: false, hasNestedMarkers: false },
       removeCharacterMarker: vi.fn(),
     });
     const w = items.find((item) => item.marker === 'w');
@@ -244,11 +250,48 @@ describe('generateCharacterMarkerMenuListItems', () => {
     expect(insertMarker).toHaveBeenCalledWith('w');
   });
 
+  it.each([
+    ['\\w over text partly in another marker', 'w', { nd: 'partial' }],
+    ['\\wa over two other glossary words', 'wa', { w: 'partial', wg: 'partial' }],
+  ] as const)('does not add %s, which would make two links', (_, marker, markerStates) => {
+    const { ref, insertMarker } = makeMockEditorRef();
+    const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      coverage: { markerStates, hasUncovered: true, hasNestedMarkers: false },
+      removeCharacterMarker: vi.fn(),
+    });
+    const row = items.find((item) => item.marker === marker);
+
+    expect(row?.isDisabled).toBe(true);
+    row?.action();
+    expect(insertMarker).not.toHaveBeenCalled();
+  });
+
+  it('removes the other marker when the selection reaches past the glossary word', () => {
+    const { ref } = makeMockEditorRef();
+    const removeCharacterMarker = vi.fn();
+    const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
+      coverage: {
+        markerStates: { w: 'partial', nd: 'partial' },
+        hasUncovered: true,
+        hasNestedMarkers: true,
+      },
+      removeCharacterMarker,
+    });
+
+    items.find((item) => !item.marker)?.action();
+
+    expect(removeCharacterMarker).toHaveBeenCalledWith('nd');
+  });
+
   it('keeps the catch-all remove row when a glossary word is beside another marker', () => {
     const { ref } = makeMockEditorRef();
     const removeCharacterMarker = vi.fn();
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
-      coverage: { markerStates: { w: 'partial', nd: 'partial' }, hasUncovered: false },
+      coverage: {
+        markerStates: { w: 'partial', nd: 'partial' },
+        hasUncovered: false,
+        hasNestedMarkers: false,
+      },
       removeCharacterMarker,
     });
 
@@ -258,7 +301,11 @@ describe('generateCharacterMarkerMenuListItems', () => {
   });
 
   describe('with a glossary word that also has another marker', () => {
-    const coverage = { markerStates: { w: 'all', nd: 'all' }, hasUncovered: false } as const;
+    const coverage = {
+      markerStates: { w: 'all', nd: 'all' },
+      hasUncovered: false,
+      hasNestedMarkers: true,
+    } as const;
 
     it.each(['bd', 'wg'])('does not nest \\%s in it', (marker) => {
       const { ref, insertMarker } = makeMockEditorRef();
@@ -409,7 +456,11 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const removeCharacterMarker = vi.fn();
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
       removeCharacterMarker,
-      coverage: { markerStates: { bd: 'partial', nd: 'partial' }, hasUncovered: false },
+      coverage: {
+        markerStates: { bd: 'partial', nd: 'partial' },
+        hasUncovered: false,
+        hasNestedMarkers: false,
+      },
     });
 
     const commandRows = items.filter((item) => !item.marker);
@@ -428,7 +479,11 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const removeCharacterMarker = vi.fn();
     const items = generateCharacterMarkerMenuListItems(ref, close, {}, PARENT, {
       removeCharacterMarker,
-      coverage: { markerStates: { bd: 'partial', nd: 'partial' }, hasUncovered: false },
+      coverage: {
+        markerStates: { bd: 'partial', nd: 'partial' },
+        hasUncovered: false,
+        hasNestedMarkers: false,
+      },
     });
 
     items.find((item) => !item.marker)?.action();
@@ -447,7 +502,7 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
       currentCharacterMarker: 'bd',
       removeCharacterMarker,
-      coverage: { markerStates: { bd: 'partial' }, hasUncovered: true },
+      coverage: { markerStates: { bd: 'partial' }, hasUncovered: true, hasNestedMarkers: false },
     });
 
     expect(items.find((item) => !item.marker)?.title).toBe(
@@ -464,7 +519,7 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const items = generateCharacterMarkerMenuListItems(ref, close, {}, PARENT, {
       currentCharacterMarker: 'bd',
       removeCharacterMarker,
-      coverage: { markerStates: { bd: 'all' }, hasUncovered: false },
+      coverage: { markerStates: { bd: 'all' }, hasUncovered: false, hasNestedMarkers: false },
     });
 
     items.find((item) => item.marker === 'bd')?.action();
@@ -488,7 +543,11 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const changeCharacterMarker = vi.fn();
     const items = generateCharacterMarkerMenuListItems(ref, close, {}, PARENT, {
       changeCharacterMarker,
-      coverage: { markerStates: { bd: 'all', nd: 'all' }, hasUncovered: false },
+      coverage: {
+        markerStates: { bd: 'all', nd: 'all' },
+        hasUncovered: false,
+        hasNestedMarkers: true,
+      },
     });
 
     items.find((item) => item.marker === 'bd')?.action();
@@ -503,7 +562,7 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const removeCharacterMarker = vi.fn();
     const items = generateCharacterMarkerMenuListItems(ref, close, {}, PARENT, {
       removeCharacterMarker,
-      coverage: { markerStates: { bd: 'partial' }, hasUncovered: true },
+      coverage: { markerStates: { bd: 'partial' }, hasUncovered: true, hasNestedMarkers: false },
     });
 
     items.find((item) => item.marker === 'bd')?.action();
@@ -518,7 +577,11 @@ describe('generateCharacterMarkerMenuListItems', () => {
     const removeCharacterMarker = vi.fn();
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT, {
       removeCharacterMarker,
-      coverage: { markerStates: { bd: 'all', nd: 'partial' }, hasUncovered: true },
+      coverage: {
+        markerStates: { bd: 'all', nd: 'partial' },
+        hasUncovered: true,
+        hasNestedMarkers: false,
+      },
     });
 
     expect(items.find((item) => item.marker === 'bd')?.selectionState).toBe('all');

@@ -1147,7 +1147,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   carries a `selectionState`: `MarkerMenu` maps that prop onto `aria-checked` and a checkbox
   affordance, and its contract is "how much of the selection **this marker** covers" — a question a
   markerless action row does not pose, and whose common answer (`'none'` on a fully-marked
-  selection) announces as "not checked" beside an action certain to remove markers.
+  selection) announces as "not checked" beside an action certain to remove markers. One exception to
+  the argument-less call: on a glossary word (`\w`, `\wa`, `\wg`, `\wh`) with one other marker, the
+  row names and removes that marker, because the innermost layer can be the glossary link.
 - **Alternatives:** **Loop until coverage is empty** — rejected: each `removeCharacterMarker()` call
   is its own `editor.update()`, so undo would gain one entry per layer, and the loop's termination
   condition is not readable synchronously because `getUsj()` returns the cached `editedUsjRef` that

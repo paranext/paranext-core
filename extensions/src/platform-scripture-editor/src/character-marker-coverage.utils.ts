@@ -54,11 +54,14 @@ export type CharacterMarkerCoverage = {
   markerStates: Readonly<Record<string, CharacterMarkerCoverageState>>;
   /** `true` when some of the selected text carries no character marker at all. */
   hasUncovered: boolean;
+  /** `true` when some of the selected text is inside more than one character marker. */
+  hasNestedMarkers: boolean;
 };
 
 const EMPTY_COVERAGE: CharacterMarkerCoverage = Object.freeze({
   markerStates: Object.freeze({}),
   hasUncovered: false,
+  hasNestedMarkers: false,
 });
 
 /**
@@ -277,6 +280,7 @@ export function computeCharacterMarkerCoverage(
 
   const coveredLengthByMarker = new Map<string, number>();
   let uncoveredLength = 0;
+  let hasNestedMarkers = false;
   let totalLength = 0;
   segments.forEach(({ jsonPath, text }) => {
     if (text.length === 0) return;
@@ -284,6 +288,7 @@ export function computeCharacterMarkerCoverage(
     if (!ancestors) return; // Inside a note — excluded from coverage.
     totalLength += text.length;
     if (ancestors.length === 0) uncoveredLength += text.length;
+    if (ancestors.length > 1) hasNestedMarkers = true;
     ancestors.forEach((marker) => {
       coveredLengthByMarker.set(marker, (coveredLengthByMarker.get(marker) ?? 0) + text.length);
     });
@@ -305,6 +310,7 @@ export function computeCharacterMarkerCoverage(
     return {
       markerStates: caretStates,
       hasUncovered: ancestors.length === 0 && segments.length > 0,
+      hasNestedMarkers: ancestors.length > 1,
     };
   }
 
@@ -312,5 +318,5 @@ export function computeCharacterMarkerCoverage(
   coveredLengthByMarker.forEach((coveredLength, marker) => {
     markerStates[marker] = coveredLength >= totalLength ? 'all' : 'partial';
   });
-  return { markerStates, hasUncovered: uncoveredLength > 0 };
+  return { markerStates, hasUncovered: uncoveredLength > 0, hasNestedMarkers };
 }

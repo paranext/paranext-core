@@ -14,6 +14,7 @@
 import { Frame, Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
 import { waitForAppReady } from '../../../fixtures/helpers';
+import { selectInEditor } from '../../../fixtures/no-unasked-edits.body';
 import {
   getEditorFrame,
   getSampleProjectChapterUsfm,
@@ -32,36 +33,6 @@ test.use({
   seedSettings: { 'platform.firstRunComplete': true },
   electronLaunchOptions: { isolatedProjectRoot: true },
 });
-
-/** Selects the first occurrence of `word` in the editor's text with a double-click. */
-async function selectWord(editorFrame: Frame, word: string): Promise<void> {
-  const input = editorFrame.locator('.editor-input').first();
-  await input.getByText(word, { exact: false }).first().scrollIntoViewIfNeeded();
-  // Retried because the text can still be scrolling to the verse just navigated to, which moves the
-  // word between measuring it and clicking it
-  await expect(async () => {
-    const offset = await input.evaluate((root, target) => {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const start = (node.textContent ?? '').search(new RegExp(`\\b${target}\\b`));
-        if (start >= 0) {
-          const range = document.createRange();
-          range.setStart(node, start);
-          range.setEnd(node, start + target.length);
-          const rect = range.getBoundingClientRect();
-          const origin = root.getBoundingClientRect();
-          return {
-            x: rect.x + rect.width / 2 - origin.x,
-            y: rect.y + rect.height / 2 - origin.y,
-          };
-        }
-      }
-      throw new Error(`"${target}" is not in the editor`);
-    }, word);
-    await input.dblclick({ position: offset });
-    expect(await editorFrame.evaluate(() => window.getSelection()?.toString().trim())).toBe(word);
-  }).toPass({ timeout: 30_000 });
-}
 
 /** Picks `marker` from the character marker bar for the current selection. */
 async function pickFromBar(mainPage: Page, editorFrame: Frame, marker: string): Promise<void> {
@@ -102,21 +73,14 @@ test('glossary markers and Paratext 9 reference formats work in Simple mode', as
 
   await test.step('a period or a space between chapter and verse goes to that verse', async () => {
     const trigger = mainPage.locator('button[aria-label="book-chapter-trigger"]').first();
-    const goTo = async (typed: string, expected: RegExp) => {
-      await trigger.click();
-      const search = mainPage.locator('[data-radix-popper-content-wrapper] input');
-      await search.fill(typed);
-      const topMatch = mainPage.locator('[data-radix-popper-content-wrapper] [cmdk-item]');
-      await expect(topMatch.first()).toContainText(expected);
-      await search.press('Enter');
-      await expect(trigger).toContainText(expected);
-    };
-    await goTo('Jonah 1.3', /1:3/);
-    await goTo('Jonah 1 2', /1:2/);
+    await navigateToolbarBcv(mainPage, 'Jonah 1.3', 'Jonah 1:3');
+    await expect(trigger).toContainText('1:3');
+    await navigateToolbarBcv(mainPage, 'Jonah 1 2', 'Jonah 1:2');
+    await expect(trigger).toContainText('1:2');
   });
 
   await test.step('the inline menu marks the selected word', async () => {
-    await selectWord(editorFrame, 'great');
+    await selectInEditor(input, 'that |great city', 'that great| city');
     await mainPage.keyboard.press('\\');
     const search = editorFrame.locator('.marker-menu-search');
     await expect(search).toBeVisible({ timeout: 15_000 });
@@ -127,20 +91,20 @@ test('glossary markers and Paratext 9 reference formats work in Simple mode', as
   });
 
   await test.step('the character marker bar marks the selected word', async () => {
-    await selectWord(editorFrame, 'city');
+    await selectInEditor(input, ' |city', ' city|');
     await pickFromBar(mainPage, editorFrame, 'w');
     await expectSaved(/\\w city\\w\*/);
   });
 
   await test.step('another marker can be added over a glossary word, keeping its attributes', async () => {
-    await selectWord(editorFrame, 'Nineveh');
+    await selectInEditor(input, '|Nineveh', 'Nineveh|');
     await pickFromBar(mainPage, editorFrame, 'nd');
     // `lemma` is the default attribute of `\w`, so it is saved without its name
     await expectSaved(/\\w \\\+nd Nineveh\\\+nd\*\|big\\w\*/);
   });
 
   await test.step('removing a marker from a glossary word keeps the glossary link', async () => {
-    await selectWord(editorFrame, 'Nineveh');
+    await selectInEditor(input, '|Nineveh', 'Nineveh|');
     await editorFrame.getByTestId('character-marker-bar-container').getByRole('button').click();
     // The remove row comes first
     await editorFrame.locator('[data-slot="popover-content"] [cmdk-item]').first().click();
@@ -148,10 +112,10 @@ test('glossary markers and Paratext 9 reference formats work in Simple mode', as
   });
 
   await test.step('a glossary word can be marked inside another marker', async () => {
-    await selectWord(editorFrame, 'wickedness');
+    await selectInEditor(input, '|wickedness', 'wickedness|');
     await pickFromBar(mainPage, editorFrame, 'nd');
     await expectSaved(/\\nd wickedness\\nd\*/);
-    await selectWord(editorFrame, 'wickedness');
+    await selectInEditor(input, '|wickedness', 'wickedness|');
     await pickFromBar(mainPage, editorFrame, 'w');
     await expectSaved(/\\nd \\\+w wickedness\\\+w\*\\nd\*/);
   });

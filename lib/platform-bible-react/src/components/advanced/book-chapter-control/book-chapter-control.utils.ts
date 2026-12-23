@@ -78,6 +78,17 @@ export function fetchEndChapter(bookId: string) {
 
 type LocalizedBookNames = Map<string, { localizedId: string; localizedName: string }>;
 
+/** The labels a typed book can match, in priority order: an id wins over a name. */
+const BOOK_LABEL_GETTERS: readonly ((
+  bookId: string,
+  localizedBookNames?: LocalizedBookNames,
+) => string)[] = [
+  (bookId) => bookId,
+  (bookId, localizedBookNames) => getLocalizedBookId(bookId, localizedBookNames),
+  (bookId) => getLocalizedBookName(bookId),
+  (bookId, localizedBookNames) => getLocalizedBookName(bookId, localizedBookNames),
+];
+
 /** Finds the available book whose English or localized id or full name is exactly `book`. */
 function findExactBook(
   book: string,
@@ -85,15 +96,9 @@ function findExactBook(
   localizedBookNames?: LocalizedBookNames,
 ): string | undefined {
   const query = book.toLowerCase();
-  // In priority order: an id wins over a name
-  return [
-    (bookId: string) => bookId,
-    (bookId: string) => getLocalizedBookId(bookId, localizedBookNames),
-    (bookId: string) => getLocalizedBookName(bookId),
-    (bookId: string) => getLocalizedBookName(bookId, localizedBookNames),
-  ]
-    .map((getLabel) => availableBooks.find((bookId) => getLabel(bookId).toLowerCase() === query))
-    .find((bookId) => bookId !== undefined);
+  return BOOK_LABEL_GETTERS.map((getLabel) =>
+    availableBooks.find((bookId) => getLabel(bookId, localizedBookNames).toLowerCase() === query),
+  ).find((bookId) => bookId !== undefined);
 }
 
 /**
@@ -110,17 +115,14 @@ function findOnlyPartialBook(
   const query = book.toLowerCase();
   const matchesWholeNumber = (bookId: string) =>
     !/\d$/.test(query) ||
-    [
-      bookId,
-      getLocalizedBookId(bookId, localizedBookNames),
-      getLocalizedBookName(bookId),
-      getLocalizedBookName(bookId, localizedBookNames),
-    ].some((label) =>
-      label
+    BOOK_LABEL_GETTERS.some((getLabel) =>
+      getLabel(bookId, localizedBookNames)
         .toLowerCase()
         .split(query)
-        .slice(1)
-        .some((textAfterMatch) => !/^\d/.test(textAfterMatch)),
+        .some(
+          (textAfter, index, parts) =>
+            index > 0 && !/^\d/.test(textAfter) && !/\d$/.test(parts[index - 1]),
+        ),
     );
   const matches = availableBooks.filter(
     (bookId) => doesBookMatchQuery(bookId, book, localizedBookNames) && matchesWholeNumber(bookId),

@@ -580,8 +580,16 @@ export function topMatchReferencePattern(reference: string): RegExp {
  * Pass `reference` with the ENGLISH book name ("Exodus 2:3", not "EXO 2:3"): the row renders the
  * book name localized, and the app under test runs in English, so a book CODE never matches. Spell
  * the name as the row shows it: Daniel and Esther read "Daniel (Hebrew)" and "Esther (Hebrew)".
+ *
+ * @param reference What to type.
+ * @param shownReference The reference the row shows for it, when that differs ("John 3:16" for
+ *   "John 3.16").
  */
-export async function navigateToolbarBcv(mainPage: Page, reference: string): Promise<void> {
+export async function navigateToolbarBcv(
+  mainPage: Page,
+  reference: string,
+  shownReference = reference,
+): Promise<void> {
   await mainPage.locator('button[aria-label="book-chapter-trigger"]').first().click();
   const input = mainPage.locator('[data-radix-popper-content-wrapper] input');
   await input.fill(reference);
@@ -590,7 +598,7 @@ export async function navigateToolbarBcv(mainPage: Page, reference: string): Pro
   // first-child span from standing in for it.
   const topMatchRow = mainPage.locator('[data-radix-popper-content-wrapper] [cmdk-item]', {
     has: mainPage.locator(':scope > span:first-child', {
-      hasText: topMatchReferencePattern(reference),
+      hasText: topMatchReferencePattern(shownReference),
     }),
   });
   await topMatchRow.first().waitFor({ timeout: 10_000 });
