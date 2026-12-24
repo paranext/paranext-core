@@ -1380,12 +1380,17 @@ describe('Library', () => {
       const book = screen.getByRole('region', { name: 'This book' });
       expect(within(book).getAllByRole('listitem')).toHaveLength(5);
       expect(within(word).getByText('וְדָבַק')).toBeInTheDocument();
+      // A summary is one line: the suggestion is left for Details
+      expect(within(word).getByText(/Genesis 2:24/)).toBeInTheDocument();
+      expect(screen.queryByText('Suggestion 00010')).not.toBeInTheDocument();
 
-      fireEvent.click(within(word).getByRole('button', { name: /Suggestion 00010/ }));
+      fireEvent.click(within(word).getByRole('button', { name: /Genesis 2:24/ }));
       expect(props.onPickNote).toHaveBeenCalledWith('00010');
       expect(await screen.findByText('and he will cling')).toBeInTheDocument();
       expect(props.getTextualNote).toHaveBeenCalledWith('00010', ['en']);
-      expect(screen.getByText('cleaves')).toBeInTheDocument();
+      // The versions' renderings are a table: one row per version, the version naming the row
+      expect(screen.getByRole('rowheader', { name: 'RSV' })).toBeInTheDocument();
+      expect(screen.getByRole('row', { name: 'RSV cleaves' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Rating B' })).toBeInTheDocument();
 
       // A factor with a number links to its explanation; its tooltip is the explanation's text

@@ -137,11 +137,6 @@ function SummaryRow({
             </span>
           )}
         </span>
-        {summary.suggestion && (
-          <span lang={summary.language} className="tw:line-clamp-2 tw:text-sm">
-            <NoteMarkup text={summary.suggestion} />
-          </span>
-        )}
       </button>
     </li>
   );
@@ -161,9 +156,9 @@ export type NotePassageProps = {
 
 /**
  * The Textual notes on the clicked word and the passage, grouped as This word, This verse, This
- * chapter and This book, each note in text order with its reference, the rating and Hebrew of the
- * reading the committee prefers, and its suggestion. Each group shows its first few, with a link to
- * show the rest; an empty group is left out.
+ * chapter and This book, each note in text order on one line: its reference and the rating and
+ * Hebrew of the reading the committee prefers (the suggestion is left for Details). Each group
+ * shows its first few, with a link to show the rest; an empty group is left out.
  */
 export function NotePassage({
   localizedStrings,
@@ -303,14 +298,23 @@ export function NoteDetailsView({
                 </p>
               )}
               {reading.versions.length > 0 && (
-                <ul className="tw:ms-8 tw:text-sm tw:text-muted-foreground">
-                  {reading.versions.map(({ version, rendering }) => (
-                    <li key={version}>
-                      <b className="tw:font-semibold tw:text-foreground">{version}:</b>{' '}
-                      <NoteMarkup text={rendering} />
-                    </li>
-                  ))}
-                </ul>
+                <table className="tw:ms-8 tw:w-auto tw:border-collapse tw:text-sm">
+                  <tbody>
+                    {reading.versions.map(({ version, rendering }) => (
+                      <tr key={version} className="tw:border-b tw:border-border tw:last:border-b-0">
+                        <th
+                          scope="row"
+                          className="tw:py-0.5 tw:pe-3 tw:text-start tw:align-top tw:font-semibold tw:whitespace-nowrap"
+                        >
+                          {version}
+                        </th>
+                        <td className="tw:py-0.5 tw:align-top tw:text-muted-foreground">
+                          <NoteMarkup text={rendering} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
               {reading.factors.length > 0 && (
                 <p className="tw:ms-4 tw:text-sm">
