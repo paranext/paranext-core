@@ -232,7 +232,8 @@ export interface FloatLayout {
    * The largest share of the dock layout's width and of its height the window may take when it
    * opens, each above 0 and up to 1. A larger `floatSize` is cut down to it. Defaults to 0.8 of the
    * width and 0.85 of the height, which suits dialogs; ask for more only for a window that needs
-   * nearly the whole app. Any other value is ignored.
+   * nearly the whole app. Any other value is ignored. A cascaded window starts a little way in, so
+   * it is kept that much smaller than the layout.
    *
    * @experimental This property is unstable and may change or disappear without notice
    */

@@ -209,11 +209,13 @@ export function getFloatPosition(
     const layoutLength = layoutSize[axis];
     const fraction = maxLayoutFraction?.[axis];
     // An extension sends this, so a value that is no share of the layout counts as none
-    if (!fraction || !(fraction > 0 && fraction <= 1))
-      return Math.floor(layoutLength * defaultFraction);
+    const defaultLength = Math.floor(layoutLength * defaultFraction);
+    if (typeof fraction !== 'number' || !(fraction > 0 && fraction <= 1)) return defaultLength;
     // A cascade starts one offset in, so a float as large as the layout would hang over its edge
     const inset = layout.position === 'center' ? 0 : DOCK_FLOAT_OFFSET;
-    return Math.min(Math.floor(layoutLength * fraction), layoutLength - inset);
+    const askedLength = Math.min(Math.floor(layoutLength * fraction), layoutLength - inset);
+    // In a layout hardly larger than the offset, asking never gives less than not asking
+    return Math.max(askedLength, defaultLength);
   };
   const width = Math.min(requestedSize.width, getMaxLength('width', MAX_FLOAT_WIDTH_FRACTION));
   const height = Math.min(requestedSize.height, getMaxLength('height', MAX_FLOAT_HEIGHT_FRACTION));
