@@ -599,6 +599,25 @@ describe('where a float opens', () => {
       addTabToDock({ id: 'settings', tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
       expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
     });
+
+    it.each(DOCKED_AREA_SIZES)(
+      'opens as large as it asks for, header inside, in a $width x $height docked area',
+      (size) => {
+        const { dock, floatedAt } = dockOfSize(size);
+        const layout: FloatLayout = {
+          type: 'float',
+          position: 'center',
+          floatSize: { width: 8000, height: 8000 },
+          maxLayoutFraction: { width: 0.95, height: 1 },
+        };
+        addTabToDock({ id: 'large', tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
+        expect(floatedAt()).toMatchObject({
+          width: Math.floor(size.width * 0.95),
+          height: size.height,
+        });
+        expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
+      },
+    );
   });
 
   describe('cascaded floats', () => {

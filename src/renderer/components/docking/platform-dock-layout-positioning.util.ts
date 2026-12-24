@@ -43,7 +43,7 @@ export const DOCK_FLOAT_OFFSET = 28;
  * `floatSize`s are an ideal for large screens; on smaller windows we clamp the initial size so the
  * float never opens wider/taller than the workspace (the user can still resize it afterward).
  * Height gets a slightly larger fraction since vertical space is usually the scarcer dimension and
- * dialogs tend to scroll vertically.
+ * dialogs tend to scroll vertically. A float can ask for another share with `maxLayoutFraction`.
  */
 const MAX_FLOAT_WIDTH_FRACTION = 0.8;
 const MAX_FLOAT_HEIGHT_FRACTION = 0.85;
@@ -204,14 +204,21 @@ export function getFloatPosition(
   // floats (sized for large screens) open fitting the current window instead of overflowing it.
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   const requestedSize = layout.floatSize!;
-  const width = Math.min(
-    requestedSize.width,
-    Math.floor(layoutSize.width * MAX_FLOAT_WIDTH_FRACTION),
-  );
-  const height = Math.min(
-    requestedSize.height,
-    Math.floor(layoutSize.height * MAX_FLOAT_HEIGHT_FRACTION),
-  );
+  const { maxLayoutFraction } = layout;
+  const getMaxLength = (axis: 'width' | 'height', defaultFraction: number) => {
+    const layoutLength = layoutSize[axis];
+    const fraction = maxLayoutFraction?.[axis];
+    // An extension sends this, so a value that is no share of the layout counts as none
+    const defaultLength = Math.floor(layoutLength * defaultFraction);
+    if (typeof fraction !== 'number' || !(fraction > 0 && fraction <= 1)) return defaultLength;
+    // A cascade starts one offset in, so a float as large as the layout would hang over its edge
+    const inset = layout.position === 'center' ? 0 : DOCK_FLOAT_OFFSET;
+    const askedLength = Math.min(Math.floor(layoutLength * fraction), layoutLength - inset);
+    // In a layout hardly larger than the offset, asking never gives less than not asking
+    return Math.max(askedLength, defaultLength);
+  };
+  const width = Math.min(requestedSize.width, getMaxLength('width', MAX_FLOAT_WIDTH_FRACTION));
+  const height = Math.min(requestedSize.height, getMaxLength('height', MAX_FLOAT_HEIGHT_FRACTION));
 
   let { left, top } = previousPosition;
 
