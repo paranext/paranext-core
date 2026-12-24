@@ -298,13 +298,19 @@ export function NoteDetailsView({
                 </p>
               )}
               {reading.versions.length > 0 && (
-                <table className="tw:ms-8 tw:w-auto tw:border-collapse tw:text-sm">
+                // Every reading's table has the same columns (fixed layout, a version column wide
+                // enough for the versions' short names), so the tables of one note line up
+                <table className="tw:ms-8 tw:w-[calc(100%-2rem)] tw:table-fixed tw:border-collapse tw:text-sm">
+                  <colgroup>
+                    <col className="tw:w-14" />
+                    <col />
+                  </colgroup>
                   <tbody>
                     {reading.versions.map(({ version, rendering }) => (
                       <tr key={version} className="tw:border-b tw:border-border tw:last:border-b-0">
                         <th
                           scope="row"
-                          className="tw:py-0.5 tw:pe-3 tw:text-start tw:align-top tw:font-semibold tw:whitespace-nowrap"
+                          className="tw:truncate tw:py-0.5 tw:pe-3 tw:text-start tw:align-top tw:font-semibold"
                         >
                           {version}
                         </th>
