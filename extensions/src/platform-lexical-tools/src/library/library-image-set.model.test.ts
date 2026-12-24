@@ -228,6 +228,56 @@ describe('LibraryImageSet', () => {
       });
       expect(titles(german.verse)).toEqual(['Dove']);
     });
+
+    it('lists a picture made in several languages once, in the interface language, else English', async () => {
+      // The altar in English, Chinese (Simplified and Traditional) and Spanish, each its own image,
+      // all linked to Exodus 27:2 (book 2); the temple plan has an English version without an ending
+      const versionsUri = 'papi-extension://platformLexicalTools/assets/versions.sqlite';
+      addPackage(
+        versionsUri,
+        `${ROWS}
+        INSERT INTO images VALUES
+          ('BOT-0021_altar_en','IMG','BOOT','BOT-0021_altar_en.webp',1200,800,''),
+          ('BOT-0021_altar_hans','IMG','BOOT','BOT-0021_altar_hans.webp',1200,800,''),
+          ('BOT-0021_altar_hant','IMG','BOOT','BOT-0021_altar_hant.webp',1200,800,''),
+          ('BOT-0021_altar_sp','IMG','BOOT','BOT-0021_altar_sp.webp',1200,800,''),
+          ('UBS-0020_temple','IMG','UBS','UBS-0020_temple.webp',1200,800,''),
+          ('UBS-0020_temple_pt','IMG','UBS','UBS-0020_temple_pt.webp',1200,800,'');
+        INSERT INTO image_texts VALUES
+          ('BOT-0021_altar_en','en','Horned Altar','','',''),
+          ('BOT-0021_altar_hans','zh-Hans','有角的祭坛','','',''),
+          ('BOT-0021_altar_sp','es','Altar de piedra con cuernos','','',''),
+          ('UBS-0020_temple','en','Temple plan','','',''),
+          ('UBS-0020_temple_pt','pt','Planta do templo','','','');
+        INSERT INTO image_references VALUES
+          ('BOT-0021_altar_en','00202700200010','00202700200010',2,27,2,27,2),
+          ('BOT-0021_altar_hans','00202700200010','00202700200010',2,27,2,27,2),
+          ('BOT-0021_altar_hant','00202700200010','00202700200010',2,27,2,27,2),
+          ('BOT-0021_altar_sp','00202700200010','00202700200010',2,27,2,27,2),
+          ('BOT-0021_altar_hans','00202700100000','00202702100000',2,27,1,27,21),
+          ('UBS-0020_temple','00202700200010','00202700200010',2,27,2,27,2),
+          ('UBS-0020_temple_pt','00202700200010','00202700200010',2,27,2,27,2);`,
+      );
+      const versions = new LibraryImageSet();
+      await versions.open(versionsUri);
+      const groups = async (languages?: string[]) =>
+        versions.getGroups({ kind: 'images', book: 'EXO', chapter: 27, verse: 2, languages });
+
+      const english = await groups(['en']);
+      expect(english.verse.map(({ marbleImageId }) => marbleImageId)).toEqual([
+        'BOT-0021_altar_en',
+        'UBS-0020_temple',
+      ]);
+      // the Chinese version, linked to the whole chapter too, is not listed again there
+      expect(english.chapter).toEqual([]);
+      expect(titles((await groups(['zh-Hans'])).verse)).toEqual(['有角的祭坛', 'Temple plan']);
+      expect(titles((await groups(['es-419'])).verse)).toEqual([
+        'Altar de piedra con cuernos',
+        'Temple plan',
+      ]);
+      expect(titles((await groups(['pt-BR'])).verse)).toEqual(['Horned Altar', 'Planta do templo']);
+      expect(titles((await groups(['de'])).verse)).toEqual(['Horned Altar', 'Temple plan']);
+    });
   });
 
   describe('getDetails', () => {

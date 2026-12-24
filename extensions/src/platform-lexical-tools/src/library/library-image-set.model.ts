@@ -68,6 +68,58 @@ function pickTexts(
   return picked && { language, texts: picked };
 }
 
+/**
+ * The language ending of an image made in several languages (`BOT-0021_altar_en`, `…_hans`,
+ * `…_hant`, `…_sp`, `…_prt`): the same picture with its labels in another language, each its own
+ * image
+ */
+const LANGUAGE_ENDING = /_(en|hans|hant|sp|es|prt|pt)$/i;
+const ENDING_LANGUAGE: Record<string, string> = {
+  en: 'en',
+  hans: 'zh-Hans',
+  hant: 'zh-Hant',
+  sp: 'es',
+  es: 'es',
+  prt: 'pt',
+  pt: 'pt',
+};
+
+/**
+ * The picture an image is a language version of (its id without the language ending), and its
+ * language
+ */
+function imageVersion(marbleImageId: string): { picture: string; language: string | undefined } {
+  const match = LANGUAGE_ENDING.exec(marbleImageId);
+  if (!match) return { picture: marbleImageId, language: undefined };
+  return {
+    picture: marbleImageId.slice(0, match.index),
+    language: ENDING_LANGUAGE[match[1].toLowerCase()],
+  };
+}
+
+/**
+ * Of the language versions of one picture, the one to show: the first of `languages` there is
+ * (`zh-Hans` matches `zh-Hans`, `pt-BR` matches `pt`), else English, else the one without a
+ * language ending, else the first
+ */
+function pickVersion(marbleImageIds: string[], languages: string[] | undefined): string {
+  if (marbleImageIds.length < 2) return marbleImageIds[0];
+  const byLanguage = new Map<string, string>();
+  let plain: string | undefined;
+  marbleImageIds.forEach((marbleImageId) => {
+    const { language } = imageVersion(marbleImageId);
+    if (language === undefined) plain ??= marbleImageId;
+    else if (!byLanguage.has(language.toLowerCase()))
+      byLanguage.set(language.toLowerCase(), marbleImageId);
+  });
+  const wanted = (languages ?? []).flatMap((language) => {
+    const lower = language.toLowerCase();
+    return [lower, lower.split('-')[0]];
+  });
+  const found = wanted.map((language) => byLanguage.get(language)).find((id) => id !== undefined);
+  return found ?? byLanguage.get(FALLBACK_LANGUAGE) ?? plain ?? marbleImageIds[0];
+}
+
 function isOfKind(image: ImageRow, kind: ImageSetKind): boolean {
   return (image.type === 'MAP') === (kind === 'maps');
 }
@@ -200,15 +252,31 @@ export class LibraryImageSet {
       ),
       this.#select(countQuery('book_num = $bookNum'), { bookNum }),
     ]);
+    // A picture made in several languages is listed once, in the interface language, at the first
+    // level it is linked at
     const listed = new Set<string>();
-    const toSummaries = (rows: Row[]) =>
-      rows.flatMap((row) => {
+    const toSummaries = (rows: Row[]) => {
+      const versions = new Map<string, { marbleImageIds: string[]; linkCount: number }>();
+      rows.forEach((row) => {
         const marbleImageId = asString(row.marble_image_id);
         const image = this.#images.get(marbleImageId);
-        if (!image || listed.has(marbleImageId) || !isOfKind(image, kind)) return [];
-        listed.add(marbleImageId);
-        return [this.#summary(image, asNumber(row.link_count), languages)];
+        if (!image || !isOfKind(image, kind)) return;
+        const { picture } = imageVersion(marbleImageId);
+        if (listed.has(picture)) return;
+        const found = versions.get(picture);
+        if (found) found.marbleImageIds.push(marbleImageId);
+        else
+          versions.set(picture, {
+            marbleImageIds: [marbleImageId],
+            linkCount: asNumber(row.link_count),
+          });
       });
+      return [...versions.entries()].flatMap(([picture, { marbleImageIds, linkCount }]) => {
+        listed.add(picture);
+        const image = this.#images.get(pickVersion(marbleImageIds, languages));
+        return image ? [this.#summary(image, linkCount, languages)] : [];
+      });
+    };
     return {
       word: toSummaries(wordRows),
       verse: toSummaries(verseRows),
