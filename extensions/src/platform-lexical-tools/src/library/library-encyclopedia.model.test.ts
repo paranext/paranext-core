@@ -275,6 +275,46 @@ describe('LibraryEncyclopedia', () => {
     });
   });
 
+  describe('getArticleVerseWords', () => {
+    it("gives the article's words in a verse", async () => {
+      const words = await encyclopedia.getArticleVerseWords({
+        handbook: 'FAUNA',
+        articleKey: '2.3.1',
+        first: { book: 'DEU', chapter: 14, verse: 6 },
+      });
+      expect(words).toEqual(['00501400600002']);
+    });
+
+    it("gives the article's words across a range of verses", async () => {
+      const words = await encyclopedia.getArticleVerseWords({
+        handbook: 'REALIA',
+        articleKey: '4',
+        first: { book: 'DEU', chapter: 14, verse: 5 },
+        last: { book: 'DEU', chapter: 27, verse: 5 },
+      });
+      expect(words).toEqual(['00501400500020', '00502700500002']);
+    });
+
+    it('gives the words a link names, without looking them up', async () => {
+      const words = await encyclopedia.getArticleVerseWords({
+        handbook: 'FAUNA',
+        articleKey: '2.2',
+        first: { book: 'DEU', chapter: 14, verse: 5 },
+        marbleWordIds: ['00501400500018', '00501400500018'],
+      });
+      expect(words).toEqual(['00501400500018']);
+    });
+
+    it('gives nothing for a verse the article is not linked to', async () => {
+      const words = await encyclopedia.getArticleVerseWords({
+        handbook: 'FAUNA',
+        articleKey: '2.3.1',
+        first: { book: 'EXO', chapter: 20, verse: 1 },
+      });
+      expect(words).toEqual([]);
+    });
+  });
+
   describe('getContents', () => {
     it('lists a handbook’s articles in contents order', async () => {
       expect(await encyclopedia.getContents({ handbook: 'FAUNA' })).toEqual([

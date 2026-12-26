@@ -19,15 +19,15 @@ function createService(words: string[], noteWords: string[] = []) {
   const getOccurrenceWords = vi.spyOn(dictionary, 'getOccurrenceWords').mockResolvedValue(words);
   const textualNotes = new LibraryTextualNotes();
   const getNoteWords = vi.spyOn(textualNotes, 'getNoteWords').mockResolvedValue(noteWords);
+  const encyclopedia = new LibraryEncyclopedia();
+  const getArticleVerseWords = vi
+    .spyOn(encyclopedia, 'getArticleVerseWords')
+    .mockResolvedValue(['00501400500018']);
   return {
-    service: new LibraryService(
-      dictionary,
-      new LibraryEncyclopedia(),
-      new LibraryImageSet(),
-      textualNotes,
-    ),
+    service: new LibraryService(dictionary, encyclopedia, new LibraryImageSet(), textualNotes),
     getOccurrenceWords,
     getNoteWords,
+    getArticleVerseWords,
   };
 }
 
@@ -76,6 +76,24 @@ describe('LibraryService', () => {
       requestNumber: 2,
       noteId: '00012',
       marbleWordIds: ['00100202000004'],
+    });
+  });
+
+  it('finds the words of a verse link picked in a Handbook article', async () => {
+    const { service, getArticleVerseWords } = createService([]);
+    const request = {
+      handbook: 'FAUNA',
+      articleKey: '2.2',
+      first: { book: 'DEU', chapter: 14, verse: 5 },
+    };
+
+    await service.setFocusedWords(undefined, request);
+
+    expect(getArticleVerseWords).toHaveBeenCalledWith(request);
+    expect(await service.getFocusedWords()).toEqual({
+      requestNumber: 1,
+      article: { handbook: 'FAUNA', articleKey: '2.2' },
+      marbleWordIds: ['00501400500018'],
     });
   });
 });

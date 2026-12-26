@@ -186,6 +186,10 @@ export class LibraryService
     if ('noteId' in request) {
       const marbleWordIds = await this.textualNotes.getNoteWords(request.noteId);
       this.#focusedWords = { requestNumber, noteId: request.noteId, marbleWordIds };
+    } else if ('articleKey' in request) {
+      const marbleWordIds = await this.encyclopedia.getArticleVerseWords(request);
+      const article = { handbook: request.handbook, articleKey: request.articleKey };
+      this.#focusedWords = { requestNumber, article, marbleWordIds };
     } else {
       const marbleWordIds = await this.dictionary.getOccurrenceWords(request);
       this.#focusedWords = { requestNumber, occurrence: request, marbleWordIds };

@@ -31,7 +31,7 @@ import type {
   LibraryWordOccurrence,
   LibraryWordRequest,
   LibraryWordTarget,
-  LibraryOccurrenceSelector,
+  LibraryFocusRequest,
 } from 'platform-lexical-tools';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import {
@@ -153,13 +153,10 @@ export type LibraryProps = {
   /** The interface languages, most preferred first, for the images' and notes' texts */
   languages: string[];
   /**
-   * Goes to a verse. For a verse in an entry's occurrence list, also names the occurrence, so its
-   * words can be pointed out
+   * Goes to a verse. For a verse in an entry's occurrence list or a verse link in a Handbook
+   * article, also names what was picked, so its words can be pointed out
    */
-  onSelectOccurrence: (
-    verseRef: SerializedVerseRef,
-    occurrence?: LibraryOccurrenceSelector,
-  ) => void;
+  onSelectOccurrence: (verseRef: SerializedVerseRef, focus?: LibraryFocusRequest) => void;
 };
 
 function isLibraryLexicon(value: string): value is LibraryLexicon {
@@ -777,7 +774,7 @@ export function Library({
         <EncyclopediaArticleView
           article={article}
           localizedStrings={localizedStrings}
-          onSelectVerse={onSelectArticleVerse}
+          onSelectVerse={onSelectOccurrence}
           onSelectArticle={openArticle}
         />
       );

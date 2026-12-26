@@ -733,16 +733,38 @@ declare module 'platform-lexical-tools' {
     occurrence?: LibraryOccurrenceSelector;
     /** The Textual note picked, when the pick was one */
     noteId?: string;
+    /** The Handbook article whose verse link was picked, when the pick was one */
+    article?: EncyclopediaArticleKey;
     /**
      * MARBLE word ids of the words to point out. For an occurrence, the verse's words that carry
      * the meaning, or that carry its lexical meaning when none carries the contextual one; for a
-     * Textual note, the words it is about. Empty when there are none.
+     * Textual note, the words it is about; for a verse link in a Handbook article, the article's
+     * words in those verses. Empty when there are none.
      */
     marbleWordIds: string[];
   };
 
-  /** What can be picked in the Library to point out its words: an occurrence or a Textual note */
-  export type LibraryFocusRequest = LibraryOccurrenceSelector | { noteId: string };
+  /**
+   * A verse link picked in a Handbook article. Its words are the ones the link names, or else the
+   * words linked to the article in the verses from `first` to `last`.
+   */
+  export type EncyclopediaFocusRequest = EncyclopediaArticleKey & {
+    /** The first verse, in the Source text's versification */
+    first: { book: string; chapter: number; verse: number };
+    /** The last verse of a range; the first verse alone when absent */
+    last?: { book: string; chapter: number; verse: number };
+    /** The words the link names, such as a Handbook word's occurrences in the verse */
+    marbleWordIds?: string[];
+  };
+
+  /**
+   * What can be picked in the Library to point out its words: an occurrence, a Textual note or a
+   * verse link in a Handbook article
+   */
+  export type LibraryFocusRequest =
+    | LibraryOccurrenceSelector
+    | { noteId: string }
+    | EncyclopediaFocusRequest;
 
   /** Where a word occurrence leads in the dictionary */
   export type LibraryWordTarget = LibraryEntryKey & {

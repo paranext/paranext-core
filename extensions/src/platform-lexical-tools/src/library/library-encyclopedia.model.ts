@@ -4,6 +4,7 @@ import type {
   EncyclopediaArticleKey,
   EncyclopediaArticleSummary,
   EncyclopediaContentsItem,
+  EncyclopediaFocusRequest,
   EncyclopediaGroups,
   EncyclopediaGroupsSelector,
   EncyclopediaHandbook,
@@ -184,6 +185,39 @@ export class LibraryEncyclopedia {
       chapter: toSummaries(chapterRows),
       book: toSummaries(bookRows),
     };
+  }
+
+  /**
+   * The words a verse link in an article points out: the ones it names, or else the words linked to
+   * the article in its verses
+   */
+  async getArticleVerseWords({
+    handbook,
+    articleKey,
+    first,
+    last = first,
+    marbleWordIds,
+  }: EncyclopediaFocusRequest): Promise<string[]> {
+    if (marbleWordIds) return [...new Set(marbleWordIds)].sort();
+    if (!this.#nonce) return [];
+    const rows = await this.#select(
+      `SELECT DISTINCT marble_word_id FROM word_articles
+       WHERE handbook = $handbook AND article_key = $articleKey
+         AND (book_num, chapter, verse) >= ($firstBook, $firstChapter, $firstVerse)
+         AND (book_num, chapter, verse) <= ($lastBook, $lastChapter, $lastVerse)
+       ORDER BY marble_word_id`,
+      {
+        handbook,
+        articleKey,
+        firstBook: Canon.bookIdToNumber(first.book),
+        firstChapter: first.chapter,
+        firstVerse: first.verse,
+        lastBook: Canon.bookIdToNumber(last.book),
+        lastChapter: last.chapter,
+        lastVerse: last.verse,
+      },
+    );
+    return rows.map((row) => asString(row.marble_word_id));
   }
 
   async getArticle({

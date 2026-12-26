@@ -1145,11 +1145,15 @@ describe('Library', () => {
       await screen.findByRole('heading', { name: 'Article FAUNA 2.2' });
 
       fireEvent.click(screen.getByRole('button', { name: /3:1/ }));
-      expect(props.onSelectOccurrence).toHaveBeenCalledWith({
-        book: 'GEN',
-        chapterNum: 3,
-        verseNum: 1,
-      });
+      // Names the article too, so Source Language Tools can point out its words in the verse
+      expect(props.onSelectOccurrence).toHaveBeenCalledWith(
+        { book: 'GEN', chapterNum: 3, verseNum: 1 },
+        expect.objectContaining({
+          handbook: 'FAUNA',
+          articleKey: '2.2',
+          first: expect.objectContaining({ book: 'GEN', chapter: 3, verse: 1 }),
+        }),
+      );
 
       fireEvent.click(screen.getByRole('button', { name: 'the altar' }));
       expect(await screen.findByRole('heading', { name: 'Article REALIA 4' })).toBeInTheDocument();

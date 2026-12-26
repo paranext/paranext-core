@@ -2,6 +2,7 @@ import { Fragment, ReactNode, useState } from 'react';
 import type {
   EncyclopediaArticle,
   EncyclopediaArticleKey,
+  EncyclopediaFocusRequest,
   EncyclopediaImage,
   EncyclopediaLemma,
   LibraryOccurrence,
@@ -12,6 +13,7 @@ import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
 import {
   ArticleNode,
   parseArticleMarkup,
+  wordIdToOccurrence,
   wordIdsToOccurrences,
 } from '../../utils/article-markup.utils';
 import { groupOccurrences } from '../../utils/occurrence-groups.utils';
@@ -26,10 +28,22 @@ const LINK_CLASS = 'tw:cursor-pointer tw:text-primary tw:underline-offset-2 tw:h
 export type EncyclopediaArticleViewProps = {
   article: EncyclopediaArticle;
   localizedStrings: LanguageStrings;
-  /** Goes to a verse, numbered as the Source text numbers it */
-  onSelectVerse: (verseRef: SerializedVerseRef) => void;
+  /**
+   * Goes to a verse, numbered as the Source text numbers it, and names the link picked, so windows
+   * that show the Source text can point out its words
+   */
+  onSelectVerse: (verseRef: SerializedVerseRef, focus: EncyclopediaFocusRequest) => void;
   /** Opens another article in the same window */
   onSelectArticle: (key: EncyclopediaArticleKey) => void;
+};
+
+/** A verse link inside an article: the article itself is added by the article view */
+type ArticleVerseLink = Omit<EncyclopediaFocusRequest, keyof EncyclopediaArticleKey>;
+
+/** The links inside an article */
+type ArticleLinkProps = {
+  onSelectVerse: (verseRef: SerializedVerseRef, link: ArticleVerseLink) => void;
+  onSelectArticle: EncyclopediaArticleViewProps['onSelectArticle'];
 };
 
 /** The script a Handbook's word list is in: Hebrew for Hebrew and Aramaic, otherwise Greek */
@@ -86,10 +100,7 @@ function ArticleImage({
  * Renders a paragraph's nodes. Images are drawn by the paragraph itself, above its text, since a
  * figure cannot sit inside a paragraph.
  */
-function renderNodes(
-  nodes: ArticleNode[],
-  props: Pick<EncyclopediaArticleViewProps, 'onSelectVerse' | 'onSelectArticle'>,
-): ReactNode[] {
+function renderNodes(nodes: ArticleNode[], props: ArticleLinkProps): ReactNode[] {
   return nodes.map((node, index) => {
     // The nodes of a paragraph never change order, so their position is a stable key
     const key = index;
@@ -110,7 +121,9 @@ function renderNodes(
             key={key}
             type="button"
             className={LINK_CLASS}
-            onClick={() => props.onSelectVerse(toVerseRef(node.first))}
+            onClick={() =>
+              props.onSelectVerse(toVerseRef(node.first), { first: node.first, last: node.last })
+            }
           >
             {formatRange(node.first, node.last)}
           </button>
@@ -145,7 +158,7 @@ function ArticleParagraph({
   images,
   imageUnavailableText,
   ...props
-}: Pick<EncyclopediaArticleViewProps, 'onSelectVerse' | 'onSelectArticle'> & {
+}: ArticleLinkProps & {
   paragraph: string;
   images: EncyclopediaArticle['images'];
   imageUnavailableText: string;
@@ -171,9 +184,10 @@ function LemmaReferences({
   lemma,
   localizedStrings,
   onSelectVerse,
-}: Pick<EncyclopediaArticleViewProps, 'localizedStrings' | 'onSelectVerse'> & {
-  lemma: EncyclopediaLemma;
-}) {
+}: Pick<EncyclopediaArticleViewProps, 'localizedStrings'> &
+  Pick<ArticleLinkProps, 'onSelectVerse'> & {
+    lemma: EncyclopediaLemma;
+  }) {
   const [shown, setShown] = useState(REFERENCE_PAGE);
   const occurrences = wordIdsToOccurrences(lemma.references);
   const remaining = occurrences.length - shown;
@@ -182,7 +196,20 @@ function LemmaReferences({
       type="button"
       className={LINK_CLASS}
       aria-label={formatScrRef(toVerseRef(occurrence), 'English')}
-      onClick={() => onSelectVerse(toVerseRef(occurrence))}
+      onClick={() =>
+        // The Handbook names this word's own occurrences, so those are the words to point out
+        onSelectVerse(toVerseRef(occurrence), {
+          first: occurrence,
+          marbleWordIds: lemma.references.filter((wordId) => {
+            const other = wordIdToOccurrence(wordId);
+            return (
+              other?.book === occurrence.book &&
+              other.chapter === occurrence.chapter &&
+              other.verse === occurrence.verse
+            );
+          }),
+        })
+      }
     >
       {label}
     </button>
@@ -241,7 +268,13 @@ export function EncyclopediaArticleView({
   onSelectVerse,
   onSelectArticle,
 }: EncyclopediaArticleViewProps) {
-  const linkProps = { onSelectVerse, onSelectArticle };
+  const selectVerse: ArticleLinkProps['onSelectVerse'] = (verseRef, link) =>
+    onSelectVerse(verseRef, {
+      handbook: article.handbook,
+      articleKey: article.articleKey,
+      ...link,
+    });
+  const linkProps: ArticleLinkProps = { onSelectVerse: selectVerse, onSelectArticle };
   return (
     <article className="tw:flex tw:flex-col tw:gap-2 tw:p-3">
       <nav className="tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground">
@@ -287,7 +320,7 @@ export function EncyclopediaArticleView({
                   <LemmaReferences
                     lemma={lemma}
                     localizedStrings={localizedStrings}
-                    onSelectVerse={onSelectVerse}
+                    onSelectVerse={selectVerse}
                   />
                 </div>
               )}

@@ -12,7 +12,7 @@ import type {
   LibraryEntryKey,
   LibraryEntryListSelector,
   LibraryLexicon,
-  LibraryOccurrenceSelector,
+  LibraryFocusRequest,
   LibraryPackageInfo,
   LibraryVerseSelector,
   LibraryWordOccurrence,
@@ -232,13 +232,13 @@ globalThis.webViewComponent = function LibraryWebView({
     ).catch(() => {});
   }, []);
   const onSelectOccurrence = useCallback(
-    (sourceTextVerseRef: SerializedVerseRef, occurrence?: LibraryOccurrenceSelector) => {
-      // Windows that show the Source text, such as Source Language Tools, point out the
-      // occurrence's words; a failure there must not stop the move to the verse
-      if (occurrence)
+    (sourceTextVerseRef: SerializedVerseRef, focus?: LibraryFocusRequest) => {
+      // Windows that show the Source text, such as Source Language Tools, point out the words of
+      // the occurrence or article link picked; a failure there must not stop the move to the verse
+      if (focus)
         readLibrary(
-          (dataProvider) => dataProvider.setFocusedWords(undefined, occurrence),
-          "the occurrence's words",
+          (dataProvider) => dataProvider.setFocusedWords(undefined, focus),
+          'the words picked',
         ).catch(() => {});
       const goToOccurrence = async () => {
         const projectScrRef = await toProjectScrRef(
