@@ -673,12 +673,634 @@ declare module 'platform-lexical-tools' {
   };
 
   // #endregion
+  // #region Library: the SDBH/SDBG Dictionary package (see "Dictionary package" in
+  // paratext-source-language-tools/docs/resource-packages.md)
+
+  /** A dictionary in the Dictionary package: SDBH (Hebrew and Aramaic) or SDBG (Greek) */
+  export type LibraryLexicon = 'SDBH' | 'SDBG';
+
+  /**
+   * A Source text word that another window (Source Language Tools) asks the Library to show. The
+   * MARBLE word id is the most precise way to find its meaning; the sense id and lemma are used
+   * when the word has none.
+   */
+  export type LibraryWordOccurrence = {
+    /** MARBLE word id (14 digits), when the word has one */
+    marbleWordId?: string;
+    /** A lexical meaning id (15 digits), or lexical and contextual meaning ids joined by `/` */
+    senseId?: string;
+    /** Dictionary form of the word */
+    lemma: string;
+    /** `hbo` (Hebrew), `arc` (Aramaic) or `grc` (Greek) */
+    sourceLanguage: string;
+    /** USFM book code */
+    book: string;
+    /** Chapter and verse in the Source text's versification */
+    chapter: number;
+    verse: string;
+  };
+
+  /** The word most recently handed to the Library, numbered so a repeat of the same word counts */
+  export type LibraryWordRequest = {
+    /** Increases with every request in this session */
+    requestNumber: number;
+    occurrence: LibraryWordOccurrence;
+  };
+
+  /** Identifies an entry: entry ids are 15 digits and are unique within one lexicon */
+  export type LibraryEntryKey = { lexicon: LibraryLexicon; entryId: string };
+
+  /** One occurrence of a meaning, as an entry lists it */
+  export type LibraryOccurrenceSelector = {
+    lexicon: LibraryLexicon;
+    /** The lexical or contextual meaning that occurs (15 digits) */
+    meaningId: string;
+    /** USFM book code */
+    book: string;
+    /** Chapter and verse in the Source text's versification */
+    chapter: number;
+    verse: number;
+  };
+
+  /**
+   * The words of the occurrence most recently picked in the Library, so a window that shows the
+   * Source text, such as Source Language Tools, can point them out
+   */
+  export type LibraryFocusedWords = {
+    /** Increases with every pick in this session, so picking the same occurrence again counts */
+    requestNumber: number;
+    /** The dictionary occurrence picked, when the pick was one */
+    occurrence?: LibraryOccurrenceSelector;
+    /** The Textual note picked, when the pick was one */
+    noteId?: string;
+    /** The Handbook article whose verse link was picked, when the pick was one */
+    article?: EncyclopediaArticleKey;
+    /**
+     * MARBLE word ids of the words to point out. For an occurrence, the verse's words that carry
+     * the meaning, or that carry its lexical meaning when none carries the contextual one; for a
+     * Textual note, the words it is about; for a verse link in a Handbook article, the article's
+     * words in those verses. Empty when there are none.
+     */
+    marbleWordIds: string[];
+  };
+
+  /**
+   * A verse link picked in a Handbook article. Its words are the ones the link names, or else the
+   * words linked to the article in the verses from `first` to `last`.
+   */
+  export type EncyclopediaFocusRequest = EncyclopediaArticleKey & {
+    /** The first verse, in the Source text's versification */
+    first: { book: string; chapter: number; verse: number };
+    /** The last verse of a range; the first verse alone when absent */
+    last?: { book: string; chapter: number; verse: number };
+    /** The words the link names, such as a Handbook word's occurrences in the verse */
+    marbleWordIds?: string[];
+  };
+
+  /**
+   * What can be picked in the Library to point out its words: an occurrence, a Textual note or a
+   * verse link in a Handbook article
+   */
+  export type LibraryFocusRequest =
+    | LibraryOccurrenceSelector
+    | { noteId: string }
+    | EncyclopediaFocusRequest;
+
+  /** Where a word occurrence leads in the dictionary */
+  export type LibraryWordTarget = LibraryEntryKey & {
+    /** The lexical meaning used in this occurrence */
+    lexicalMeaningId?: string;
+    /** The contextual meaning used in this occurrence */
+    contextualMeaningId?: string;
+  };
+
+  /**
+   * A semantic or core domain of a meaning. An SDBH lexical domain may name, as its parent, the
+   * source domain the meaning is taken from: "Groups" from "People", "Happen" from "Move".
+   */
+  export type LibraryDomain = {
+    code: string;
+    label: string;
+    parentLabel?: string;
+    /** The parent's lexical domain code, where the package has it */
+    parentCode?: string;
+  };
+
+  /** A verse a meaning occurs in, in the Source text's versification */
+  export type LibraryOccurrence = {
+    book: string;
+    chapter: number;
+    verse: number;
+    /** The entry note (by its caller) that comments on this occurrence */
+    noteCaller?: string;
+  };
+
+  /**
+   * A lexical meaning, or a contextual meaning under one. Text fields keep the dictionary's markup
+   * (`|i…|i*`, `{L:…}`, `{S:…}`, `{A:…}`, `{N:…}`).
+   */
+  export type LibraryMeaning = {
+    /** 15-digit meaning id */
+    id: string;
+    /** `LEX` for a lexical meaning; `CON`, `VAL` or `COL` for a contextual meaning */
+    kind: 'LEX' | 'CON' | 'VAL' | 'COL';
+    /** Label shown on a lexical meaning's card, for example `a` or `2b` */
+    letter?: string;
+    /** SDBG Louw–Nida number, for example `60.46` */
+    code?: string;
+    /** How far a lexical meaning nests under the one before it */
+    indent: number;
+    definition?: string;
+    longDefinition?: string;
+    glosses: string[];
+    comment?: string;
+    forms: string[];
+    valency: string[];
+    collocations: string[];
+    synonyms: string[];
+    antonyms: string[];
+    domains: LibraryDomain[];
+    coreDomains: LibraryDomain[];
+    /** Word occurrences the dictionary counts; can be more than the verses in `occurrences` */
+    occurrenceCount: number;
+    occurrences: LibraryOccurrence[];
+    /** True when a non-English package shows this meaning in English */
+    isFallback: boolean;
+    /** Contextual meanings under a lexical meaning; empty for a contextual meaning */
+    contextualMeanings: LibraryMeaning[];
+  };
+
+  /** A base form of an entry, with its lexical meanings */
+  export type LibraryForm = {
+    partsOfSpeech: string[];
+    relatedLemmas: string[];
+    /** Proper names formed from this word */
+    relatedNames: string[];
+    meanings: LibraryMeaning[];
+  };
+
+  /** A whole dictionary entry */
+  export type LibraryEntry = LibraryEntryKey & {
+    lemma: string;
+    strongs: string[];
+    alternativeLemmas: string[];
+    authors: string[];
+    /** Notes called from the text (`{N:1}`) or from an occurrence */
+    notes: { caller: string; text: string }[];
+    forms: LibraryForm[];
+  };
+
+  /** An entry as a list shows it */
+  export type LibraryEntrySummary = LibraryEntryKey & {
+    lemma: string;
+    /** Glosses of the meanings that matter to the list: all of them, or those in the verse */
+    glosses: string[];
+  };
+
+  /** A page of the alphabetical list of one lexicon */
+  export type LibraryEntryListSelector = {
+    lexicon: LibraryLexicon;
+    /** Lemma prefix, matched without accents or vowel points */
+    filter?: string;
+    /** Index of the first entry; default 0 */
+    start?: number;
+    /** Most entries to return; default 100 */
+    count?: number;
+  };
+
+  export type LibraryEntryList = { total: number; entries: LibraryEntrySummary[] };
+
+  /**
+   * The two kinds of domain the Library searches by:
+   *
+   * - `lexical`: a lexical meaning's semantic domain — SDBH's lexical domains, which nest (Events ›
+   *   Description › Attribute › Able), or SDBG's Louw–Nida domains
+   * - `contextual`: SDBH's contextual domains. A lexical meaning's core domains are contextual
+   *   domains too, and apply to all its contextual meanings
+   */
+  export type LibraryDomainKind = 'lexical' | 'contextual';
+
+  /**
+   * Identifies a domain within one lexicon. A contextual domain without a code ("Divine … Human",
+   * which names a core domain and what it applies to) is identified by its label.
+   */
+  export type LibraryDomainKey = {
+    lexicon: LibraryLexicon;
+    kind: LibraryDomainKind;
+    /** Empty for a contextual domain without a code */
+    code: string;
+    label: string;
+  };
+
+  /** A domain as the list of domains shows it */
+  export type LibraryDomainSummary = LibraryDomainKey & {
+    /** Lexical meanings in the domain, counting those in the domains below a lexical domain */
+    meaningCount: number;
+    /** How far a lexical domain nests below the top level; 0 for every other domain */
+    depth: number;
+  };
+
+  /** A page of the lexical meanings in a domain */
+  export type LibraryDomainMeaningsSelector = LibraryDomainKey & {
+    /** Only the entries whose lemma starts with this, ignoring accents and vowel points */
+    filter?: string;
+    /** Index of the first meaning; default 0 */
+    start?: number;
+    /** Most meanings to return; default 100 */
+    count?: number;
+  };
+
+  /** A lexical meaning as a domain's list shows it */
+  export type LibraryDomainMeaning = LibraryEntryKey & {
+    lemma: string;
+    lexicalMeaningId: string;
+    /** The meaning's label in its entry, for example `a` or `2b` */
+    letter?: string;
+    /** SDBG Louw–Nida number, for example `60.46` */
+    code?: string;
+    glosses: string[];
+  };
+
+  export type LibraryDomainMeanings = {
+    total: number;
+    /** In entry order, then in the order of the meanings in each entry */
+    meanings: LibraryDomainMeaning[];
+    /**
+     * A lexical domain and the domains above it that the package names, from the top down; only the
+     * domain itself for any other domain
+     */
+    path: LibraryDomainKey[];
+  };
+
+  /** A verse in the Source text's versification */
+  export type LibraryVerseSelector = { book: string; chapter: number; verse: number };
+
+  /** What the Dictionary package offers */
+  export type LibraryPackageInfo = {
+    /** False when no Dictionary package is installed */
+    isAvailable: boolean;
+    /** BCP 47 code of the package's language */
+    language?: string;
+    lexicons: LibraryLexicon[];
+  };
+
+  /** A Handbook article: the Handbook (`FAUNA`, `FLORA`, `REALIA`) and its own number (`2.3.1`) */
+  export type EncyclopediaArticleKey = { handbook: string; articleKey: string };
+
+  /** One of the Handbooks the Encyclopedia shows */
+  export type EncyclopediaHandbook = {
+    handbook: string;
+    /** In the package's language: "Animals in the Bible" */
+    title: string;
+    /** The name a summary shows: "Fauna" */
+    shortTitle: string;
+    /** The copyright and adaptation line shown at the foot of an article */
+    attribution: string;
+  };
+
+  /** What the Encyclopedia package offers */
+  export type EncyclopediaInfo = {
+    /** False when no Encyclopedia package is installed */
+    isAvailable: boolean;
+    /** BCP 47 code of the package's language */
+    language?: string;
+    handbooks: EncyclopediaHandbook[];
+  };
+
+  /** A Handbook article as a summary in the Encyclopedia tab lists it */
+  export type EncyclopediaArticleSummary = EncyclopediaArticleKey & {
+    title: string;
+    /** The titles of the articles above it, from the top down: ["Mammals", "Apes"] */
+    path: string[];
+    /** The Hebrew, Aramaic or Greek words the article is about, as its first section lists them */
+    lemmas: string[];
+    /** `papi-extension:` URL of a small copy of the article's first image */
+    thumbnailUrl?: string;
+    /** How many of the group's words are linked to the article */
+    linkCount: number;
+  };
+
+  /** The verse whose articles are wanted (Source text versification), and the word's entry */
+  export type EncyclopediaGroupsSelector = LibraryVerseSelector & {
+    /** The dictionary entry shown in the Dictionary tab, for the "This word" group */
+    entry?: LibraryEntryKey;
+  };
+
+  /**
+   * The articles linked to the word's entry and to the verse, chapter and book. An article appears
+   * once, in the narrowest group it belongs to; each group lists the most linked articles first.
+   */
+  export type EncyclopediaGroups = {
+    word: EncyclopediaArticleSummary[];
+    verse: EncyclopediaArticleSummary[];
+    chapter: EncyclopediaArticleSummary[];
+    book: EncyclopediaArticleSummary[];
+  };
+
+  /** An image an article shows */
+  export type EncyclopediaImage = {
+    imageId: string;
+    /**
+     * `papi-extension:` URL of the image in the Image set package, at most 1,200 pixels on its
+     * longer side; it does not load when that package is not installed
+     */
+    url: string;
+    width: number;
+    height: number;
+    /** The image's own copyright line; empty for UBS's own images */
+    copyright: string;
+    caption: string;
+    description: string;
+  };
+
+  /** A Hebrew, Aramaic or Greek word an article is about */
+  export type EncyclopediaLemma = {
+    language: string;
+    lemma: string;
+    transliteration: string;
+    /** The occurrences the Handbook lists, as MARBLE word ids (14 digits) */
+    references: string[];
+  };
+
+  /** A section of an article */
+  export type EncyclopediaSection = {
+    /** `references`, `discussion`, `description`, `translation` …; empty for opening text */
+    kind: string;
+    heading: string;
+    subheading: string;
+    /**
+     * One string per paragraph, in the package's markup: `<i>`, `<b>`, `<u>`, `<sup>`, `<a>`
+     * (abbreviation), `<s>` (Scripture reference as MARBLE word ids), `<l target="FAUNA:2.3.1">`
+     * (link to another article) and `<img id="…"/>`
+     */
+    paragraphs: string[];
+    lemmas: EncyclopediaLemma[];
+  };
+
+  /** A Handbook article in full */
+  export type EncyclopediaArticle = EncyclopediaArticleKey & {
+    title: string;
+    handbookTitle: string;
+    attribution: string;
+    /** The articles above it, from the top down */
+    path: { articleKey: string; title: string }[];
+    /** The articles one level below it, in contents order */
+    children: { articleKey: string; title: string }[];
+    sections: EncyclopediaSection[];
+    /** The images its paragraphs show, by image id; images that could not be found are absent */
+    images: { [imageId: string]: EncyclopediaImage };
+  };
+
+  /** An article in a Handbook's contents */
+  export type EncyclopediaContentsItem = {
+    articleKey: string;
+    /** Empty for a top-level article */
+    parentKey: string;
+    depth: number;
+    title: string;
+  };
+
+  /** Which of the image set's tabs: Images (photographs and illustrations) or Maps */
+  export type ImageSetKind = 'images' | 'maps';
+
+  /** What the Image set package offers */
+  export type ImageSetInfo = {
+    /** False when no Image set package is installed */
+    isAvailable: boolean;
+    imageCount: number;
+    mapCount: number;
+  };
+
+  /** An image or map as a summary in the Images or Maps tab lists it */
+  export type ImageSummary = {
+    /** The image's id in the MARBLE image set */
+    marbleImageId: string;
+    title: string;
+    /** `papi-extension:` URL of a copy at most 320 pixels on its longer side */
+    thumbnailUrl: string;
+    /** How many of the group's words or verses are linked to the image */
+    linkCount: number;
+  };
+
+  /** The verse whose images are wanted (Source text versification), and the word's entry */
+  export type ImageGroupsSelector = LibraryVerseSelector & {
+    kind: ImageSetKind;
+    /** The dictionary entry shown in the Dictionary tab, for the "This word" group */
+    entry?: LibraryEntryKey;
+    /** The interface languages, most preferred first, for the titles; English is the fallback */
+    languages?: string[];
+  };
+
+  /**
+   * The images linked to the word's entry and to the verse, chapter and book. An image appears
+   * once, in the narrowest group it belongs to; each group lists the most linked images first.
+   */
+  export type ImageGroups = {
+    word: ImageSummary[];
+    verse: ImageSummary[];
+    chapter: ImageSummary[];
+    book: ImageSummary[];
+  };
+
+  /** An image or map in full */
+  export type ImageDetails = {
+    marbleImageId: string;
+    /** `IMG` (photograph), `ILL` (illustration), `MAP`, or empty */
+    type: string;
+    collection: string;
+    /** `papi-extension:` URL of the image, at most 1,200 pixels (2,000 for a map) on its longer side */
+    url: string;
+    width: number;
+    height: number;
+    copyright: string;
+    /** BCP 47 code of the language the texts below are in */
+    language: string;
+    title: string;
+    description: string;
+    subject: string;
+    tags: string;
+    /** The Bible words or ranges it is linked to, as MARBLE word ids; `last` equals `first` for one */
+    references: { first: string; last: string }[];
+  };
+
+  // Textual notes: the HOTTP report, from the Textual notes package (see "Textual notes package" in
+  // paratext-source-language-tools/docs/resource-packages.md). Texts are in the package's markup:
+  // XML-escaped, with `<heb>` and `<grk>` around Hebrew and Greek runs (and `<b>`, `<i>` in the
+  // guide).
+
+  /** What the Textual notes package offers */
+  export type TextualNotesInfo = { isAvailable: boolean; noteCount: number };
+
+  /** A Textual note as a summary lists it */
+  export type TextualNoteSummary = {
+    /** The note's HOTTP id, `00001` to `04515` */
+    noteId: string;
+    /** USFM book code */
+    book: string;
+    /** The first and last verse the note's words are in, in the Source text's versification */
+    chapter: number;
+    verse: number;
+    lastChapter: number;
+    lastVerse: number;
+    /** The rating (A to D) of the reading the committee prefers; `undefined` when it rates none */
+    rating?: string;
+    /** That reading, in Hebrew */
+    preferredSource?: string;
+    /** The suggestion to translators */
+    suggestion: string;
+    /** BCP 47 code of the language `suggestion` (and a note's `remark`) is in: `en` or `fr` */
+    language: string;
+  };
+
+  export type TextualNoteGroupsSelector = {
+    /** USFM book code */
+    book: string;
+    /** Chapter and verse in the Source text's versification */
+    chapter: number;
+    verse: number;
+    /** MARBLE word id of the word clicked in Source Language Tools, for the "This word" group */
+    marbleWordId?: string;
+    /** The interface languages, most preferred first */
+    languages?: string[];
+  };
+
+  /**
+   * The notes on the clicked word and on the verse, chapter and book, in text order; a note is
+   * listed only in the narrowest group it belongs to
+   */
+  export type TextualNoteGroups = {
+    word: TextualNoteSummary[];
+    verse: TextualNoteSummary[];
+    chapter: TextualNoteSummary[];
+    book: TextualNoteSummary[];
+  };
+
+  /** One reading a note discusses */
+  export type TextualNoteReading = {
+    /** The reading in Hebrew; square brackets mean it is reconstructed */
+    source: string;
+    /** A to D on the reading the committee prefers; `undefined` on the others */
+    rating?: string;
+    /** The factors behind the decision, as given: usually a number, sometimes with a comment */
+    factors: string[];
+    /** A literal translation, in the note's `language` */
+    literal?: string;
+    /** Modern versions' renderings, each in its own language (RSV, NEB, BJ, TOB, LUT) */
+    versions: { version: string; rendering: string }[];
+  };
+
+  /** A Textual note in full */
+  export type TextualNote = TextualNoteSummary & {
+    remark?: string;
+    readings: TextualNoteReading[];
+    /** The Source text words the note is about */
+    marbleWordIds: string[];
+  };
+
+  /** A block of the report's explanation of its ratings or its factors */
+  export type TextualNoteGuideBlock = {
+    kind: 'heading1' | 'heading2' | 'heading3' | 'paragraph' | 'item';
+    /** The rating (`A` to `D`) or factor (`1` to `15`) the block defines, if any */
+    key?: string;
+    text: string;
+  };
+
+  /** The report's explanation of its ratings and its factors, in one language */
+  export type TextualNoteGuide = {
+    /** BCP 47 code: `en` or `fr` */
+    language: string;
+    ratings: TextualNoteGuideBlock[];
+    factors: TextualNoteGuideBlock[];
+  };
+
+  /** Data types of the `platformLexicalTools.library` data provider. Everything is read-only. */
+  export type LibraryDataTypes = {
+    /** What the Textual notes package offers */
+    TextualNotesInfo: DataProviderDataType<undefined, TextualNotesInfo, never>;
+    /** The notes on the clicked word and on the verse, chapter and book */
+    TextualNoteGroups: DataProviderDataType<TextualNoteGroupsSelector, TextualNoteGroups, never>;
+    TextualNote: DataProviderDataType<
+      { noteId: string; languages?: string[] },
+      TextualNote | undefined,
+      never
+    >;
+    /** The explanation of the ratings and factors in the first interface language that has one */
+    TextualNoteGuide: DataProviderDataType<
+      { languages?: string[] },
+      TextualNoteGuide | undefined,
+      never
+    >;
+    /** What the Image set package offers */
+    ImageSetInfo: DataProviderDataType<undefined, ImageSetInfo, never>;
+    /** The images or maps linked to the word's entry and to the verse, chapter and book */
+    ImageGroups: DataProviderDataType<ImageGroupsSelector, ImageGroups, never>;
+    ImageDetails: DataProviderDataType<
+      { marbleImageId: string; languages?: string[] },
+      ImageDetails | undefined,
+      never
+    >;
+    /** What the Encyclopedia package offers */
+    EncyclopediaInfo: DataProviderDataType<undefined, EncyclopediaInfo, never>;
+    /** The articles linked to the word's entry and to the verse, chapter and book */
+    EncyclopediaGroups: DataProviderDataType<EncyclopediaGroupsSelector, EncyclopediaGroups, never>;
+    EncyclopediaArticle: DataProviderDataType<
+      EncyclopediaArticleKey,
+      EncyclopediaArticle | undefined,
+      never
+    >;
+    /** A Handbook's articles in contents order */
+    EncyclopediaContents: DataProviderDataType<
+      { handbook: string },
+      EncyclopediaContentsItem[],
+      never
+    >;
+    PackageInfo: DataProviderDataType<undefined, LibraryPackageInfo, never>;
+    Entry: DataProviderDataType<LibraryEntryKey, LibraryEntry | undefined, never>;
+    /** The entry with this lemma, matched exactly or else without accents or vowel points */
+    EntryByLemma: DataProviderDataType<
+      { lexicon: LibraryLexicon; lemma: string },
+      LibraryEntryKey | undefined,
+      never
+    >;
+    EntryList: DataProviderDataType<LibraryEntryListSelector, LibraryEntryList, never>;
+    /** Entries with a meaning that occurs in the verse, in alphabetical order */
+    VerseEntries: DataProviderDataType<LibraryVerseSelector, LibraryEntrySummary[], never>;
+    /**
+     * Every domain of a lexicon: the lexical domains in code order, which keeps each one under the
+     * one it nests in, then the contextual domains in label order
+     */
+    Domains: DataProviderDataType<{ lexicon: LibraryLexicon }, LibraryDomainSummary[], never>;
+    /** The lexical meanings in a domain, with the domain's path */
+    DomainMeanings: DataProviderDataType<
+      LibraryDomainMeaningsSelector,
+      LibraryDomainMeanings,
+      never
+    >;
+    /** Where a word occurrence leads, or `undefined` when the dictionary has no entry for it */
+    WordTarget: DataProviderDataType<LibraryWordOccurrence, LibraryWordTarget | undefined, never>;
+    /** The word most recently handed over with `platformLexicalTools.showWord` */
+    WordRequest: DataProviderDataType<undefined, LibraryWordRequest | undefined, never>;
+    /**
+     * The words of the occurrence or Textual note most recently picked in the Library. Setting it
+     * with either finds its words and tells every subscriber.
+     */
+    FocusedWords: DataProviderDataType<
+      undefined,
+      LibraryFocusedWords | undefined,
+      LibraryFocusRequest
+    >;
+  };
+
+  export type ILibraryDataProvider = IDataProvider<LibraryDataTypes>;
+
+  // #endregion
 }
 
 declare module 'papi-shared-types' {
   import type {
     ILexicalReferenceReadOnlyProjectDataProvider,
     ILexicalReferenceService,
+    ILibraryDataProvider,
   } from 'platform-lexical-tools';
 
   export interface ProjectDataProviderInterfaces {
@@ -687,6 +1309,8 @@ declare module 'papi-shared-types' {
 
   export interface DataProviders {
     'platformLexicalTools.lexicalReferenceService': ILexicalReferenceService;
+    /** The Library's dictionary data, read from the Dictionary package */
+    'platformLexicalTools.library': ILibraryDataProvider;
   }
 
   export interface SettingTypes {
@@ -701,7 +1325,20 @@ declare module 'papi-shared-types' {
 }
 
 declare module 'papi-shared-types' {
+  import type { LibraryWordOccurrence } from 'platform-lexical-tools';
+
   export interface CommandHandlers {
+    /**
+     * Shows a Source text word in the Library: its entry, with the meaning used in this occurrence
+     * outlined. In Simple mode, brings the pinned Library tab to the front; in Power mode, reuses
+     * the open Library tab, or opens one beside Comments or Find.
+     *
+     * @param occurrence - The word, as Source Language Tools describes it
+     * @returns WebView id of the Library, or `undefined` if it couldn't be shown
+     */
+    'platformLexicalTools.showWord': (
+      occurrence: LibraryWordOccurrence,
+    ) => Promise<string | undefined>;
     /**
      * In Simple mode, brings the one pinned (column 3) Dictionary tab to the front. In Power mode,
      * opens a new Dictionary tab, so multiple Dictionary tabs can each independently track a

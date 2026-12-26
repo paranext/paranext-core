@@ -250,7 +250,9 @@ describe("The scripture editor's Project menu, per mode", () => {
           'platformScriptureEditor.showBibleTextsPanel',
           'platformScriptureEditor.showCommentariesPanel',
           'platformScriptureEditor.showTextCollectionPanel',
+          // Served together; the editor shows one of them (`sourceLanguageTools.isActive`)
           'platformLexicalTools.openDictionary',
+          'sourceLanguageTools.open',
           'platformScripture.openFind',
           'legacyCommentManager.showCommentListPanel',
         ],
@@ -336,6 +338,7 @@ describe("The scripture editor's Project menu, per mode", () => {
     ['platformScriptureEditor.showBibleTextsPanel', 'book'],
     ['platformScriptureEditor.showCommentariesPanel', 'book-marked'],
     ['platformLexicalTools.openDictionary', 'book-a'],
+    ['sourceLanguageTools.open', 'book-open'],
     ['platformScriptureEditor.showTextCollectionPanel', 'library'],
     ['platformScripture.openFind', 'search'],
     ['legacyCommentManager.showCommentListPanel', 'message-square'],

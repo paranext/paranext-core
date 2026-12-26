@@ -115,7 +115,21 @@ type MenuItemJson = {
   order: number;
   command?: string;
   hiddenInterfaceModes?: string[];
+  when?: string;
 };
+
+/**
+ * Whether an item shows when no context key is set, as in core's own layout: no extension that
+ * ships outside this repo is running (Source Language Tools sets `sourceLanguageTools.isActive`,
+ * and its item takes Dictionary's place). Handles the `when` forms the menu uses, a key or its
+ * negation; any other form fails so this reading is revisited rather than guessed.
+ */
+function isShownWithNoContextKeys(when: string | undefined): boolean {
+  if (when === undefined) return true;
+  if (/^![^\s!&|()]+$/.test(when)) return true;
+  if (/^[^\s!&|()]+$/.test(when)) return false;
+  throw new Error(`Unsupported when clause in the Simple Tools menu: ${when}`);
+}
 
 /** The TOOLS section's commands, read straight off the raw menu JSON, in the order they are served. */
 function simpleToolsCommands(): string[] {
@@ -135,7 +149,12 @@ function simpleToolsCommands(): string[] {
     .sort(([, a], [, b]) => a.order - b.order)
     .flatMap(([groupKey]) =>
       items
-        .filter((item) => item.group === groupKey && !item.hiddenInterfaceModes?.includes('simple'))
+        .filter(
+          (item) =>
+            item.group === groupKey &&
+            !item.hiddenInterfaceModes?.includes('simple') &&
+            isShownWithNoContextKeys(item.when),
+        )
         .sort((a, b) => a.order - b.order)
         .flatMap((item) => (item.command ? [item.command] : [])),
     );

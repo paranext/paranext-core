@@ -14,6 +14,29 @@ describe('DefinitionText', () => {
     expect(onEntryLinkClick).toHaveBeenCalledWith('SDBH', 'בֵּית לֶחֶם');
   });
 
+  it('marks Hebrew and Greek text with its language, so it takes that script font', () => {
+    render(
+      <DefinitionText
+        definition="see {L:ἀγάπη<SDBG:ἀγάπη:000000>} and {L:Bethlehem<SDBH:בֵּית לֶחֶם>}, also בֵּית לֶחֶם."
+        onEntryLinkClick={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+    expect(screen.getByText('ἀγάπη')).toHaveAttribute('lang', 'grc');
+    expect(screen.getByRole('link', { name: 'Bethlehem' })).not.toHaveAttribute('lang');
+    expect(screen.getByText('בֵּית לֶחֶם')).toHaveAttribute('lang', 'hbo');
+  });
+
+  it('underlines a link in English but not one in Hebrew or Greek', () => {
+    render(
+      <DefinitionText
+        definition="{L:ἀγάπη<SDBG:ἀγάπη:000000>} {L:Bethlehem<SDBH:בֵּית לֶחֶם>}"
+        onEntryLinkClick={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'ἀγάπη' }).className).not.toMatch(/underline/);
+    expect(screen.getByRole('link', { name: 'Bethlehem' }).className).toMatch(/underline/);
+  });
+
   it.each(['Enter', ' '])('activates on the %j key', (key) => {
     const onEntryLinkClick = vi.fn().mockResolvedValue(true);
     render(<DefinitionText definition={DEFINITION} onEntryLinkClick={onEntryLinkClick} />);

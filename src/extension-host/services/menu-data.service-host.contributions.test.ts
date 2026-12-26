@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { USERSNAP_SPACE_API_KEY } from '@shared/data/platform.data';
-import { JsonDocumentLike } from 'platform-bible-utils';
+import { evaluateMenu, JsonDocumentLike } from 'platform-bible-utils';
 import { describe, expect, test } from 'vitest';
 import { LUCIDE_ICON_NAMES } from '../../../lib/platform-bible-react/src/components/basics/lucide-icons.util';
 import {
@@ -424,5 +424,27 @@ describe('Shipped menu icons name icons the menus can draw', () => {
     expect(iconNames.length).toBeGreaterThan(0);
     const knownIconNames = new Set(LUCIDE_ICON_NAMES);
     expect([...new Set(iconNames)].filter((name) => !knownIconNames.has(name))).toEqual([]);
+  });
+});
+
+describe("Source Language Tools takes Dictionary's place in the Power main menu", () => {
+  /**
+   * The Source Language Tools extension ships outside this repo and adds its own Project menu item;
+   * while it runs it sets `sourceLanguageTools.isActive`, and Dictionary's item steps aside.
+   */
+  async function powerCommandsWith(facts: Record<string, boolean>) {
+    const menu = evaluateMenu(await getMainMenuInMode('power'), (key: string) => facts[key]);
+    return menu.items.flatMap((item) => ('command' in item ? [item.command] : []));
+  }
+
+  test('Dictionary is offered while Source Language Tools is not running', async () => {
+    expect(await powerCommandsWith({})).toContain('platformLexicalTools.openDictionary');
+  });
+
+  test('Dictionary is withdrawn while Source Language Tools is running', async () => {
+    const commands = await powerCommandsWith({ 'sourceLanguageTools.isActive': true });
+    // Positive control: evaluation kept the rest of the Resources group
+    expect(commands).toContain('platformGetResources.openHome');
+    expect(commands).not.toContain('platformLexicalTools.openDictionary');
   });
 });

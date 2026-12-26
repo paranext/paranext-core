@@ -9,14 +9,66 @@ import {
 } from '@papi/core';
 import { getErrorMessage } from 'platform-bible-utils';
 import dictionaryWebViewReact from './web-views/dictionary.web-view?inline';
-import tailwindCssStyles from './tailwind.css?inline';
+import dictionaryWebViewStyles from './web-views/dictionary.web-view.scss?inline';
 import { LexicalReferenceService } from './lexical-reference.service';
 import { LexicalReferenceTextManager } from './lexical-reference-text-manager.model';
 import { LexicalReferenceProjectDataProviderEngineFactory } from './lexical-reference-project-data-provider-engine-factory.model';
 import { LEXICAL_REFERENCE_PROJECT_INTERFACES } from './lexical-reference-project-data-provider-engine.model';
 import { DICTIONARY_TITLE_KEY } from './utils/dictionary.utils';
+import { LibraryDictionary } from './library/library-dictionary.model';
+import { LibraryEncyclopedia } from './library/library-encyclopedia.model';
+import { LibraryImageSet } from './library/library-image-set.model';
+import { LibraryTextualNotes } from './library/library-textual-notes.model';
+import { LibraryService } from './library/library.service';
 
 const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
+
+/**
+ * The Library's Image set package: the open images and maps of the MARBLE image set, with its
+ * `images/` folder beside it. It is copied into `assets/image-set/`, which git ignores: at this
+ * size it cannot come with every installation, and how users choose to download it is still open.
+ * Without it the Images and Maps tabs are unavailable and the Encyclopedia shows placeholders.
+ */
+const IMAGE_SET_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/image-set/MARBLE.images.sqlite';
+const IMAGE_SET_IMAGES_URL = 'papi-extension://platformLexicalTools/assets/image-set/images';
+
+/**
+ * The Library's Textual notes package (the HOTTP report, in English and French). It is copied into
+ * `assets/textual-notes-package/`, which git ignores: it is published to paranext/dependencies with
+ * its licence files.
+ */
+const TEXTUAL_NOTES_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/textual-notes-package/MARBLE.hottp.sqlite';
+
+/**
+ * The Library's Encyclopedia package (the UBS Handbooks). It is copied into
+ * `assets/encyclopedia-package/`, which git ignores: it is published to paranext/dependencies with
+ * its licence files. Its pictures come from the Image set package.
+ *
+ * TODO: choose the package by the interface language, as for the Dictionary package.
+ */
+const ENCYCLOPEDIA_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/encyclopedia-package/MARBLE-en.encyclopedia.sqlite';
+
+/**
+ * The Library's Dictionary package (SDBH and SDBG). It is copied into `assets/dictionary-package/`,
+ * which git ignores: the package is licensed for distribution with Paratext only.
+ *
+ * TODO: choose the package by the interface language once packages in other languages are cleared
+ * for distribution; only English is, so far.
+ */
+const DICTIONARY_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/dictionary-package/MARBLE-en.dictionary.sqlite';
+
+/**
+ * Tabs the Library first docks beside in Power mode, in order of preference. A word click reuses an
+ * open Library tab instead.
+ */
+const POWER_MODE_LIBRARY_NEIGHBORS = [
+  'legacyCommentManager.commentListPanel',
+  'platformScripture.find',
+] as const;
 
 export interface DictionaryWebViewOptions extends OpenWebViewOptions {
   projectId: string | undefined;
@@ -88,6 +140,52 @@ async function raiseOrOpenDictionaryPanel(): Promise<string | undefined> {
   return undefined;
 }
 
+/** Looks for an open tab of this type, without raising it or creating one */
+async function findOpenWebView(webViewType: string): Promise<string | undefined> {
+  try {
+    return await papi.webViews.openWebView(webViewType, undefined, {
+      existingId: '?',
+      createNewIfNotFound: false,
+      bringToFront: false,
+    });
+  } catch (e) {
+    logger.debug(`Could not look for an open ${webViewType}: ${getErrorMessage(e)}`);
+    return undefined;
+  }
+}
+
+/**
+ * Brings the Library to the front for a word handed over from another window. In Simple mode that
+ * is the pinned Column 3 tab. In Power mode an open Library tab is reused, so word clicks never
+ * pile up tabs; otherwise one opens in the tab group of Comments or Find, or else on the right.
+ */
+async function showLibraryForWord(): Promise<string | undefined> {
+  const interfaceMode = await papi.settings.get('platform.interfaceMode');
+  if (interfaceMode === 'simple') return raiseOrOpenDictionaryPanel();
+
+  const existingId = await papi.webViews.openWebView(
+    DICTIONARY_WEB_VIEW_TYPE,
+    undefined,
+    RAISE_EXISTING_DICTIONARY_TAB_ONLY,
+  );
+  if (existingId) return existingId;
+
+  const neighborIds = await Promise.all(POWER_MODE_LIBRARY_NEIGHBORS.map(findOpenWebView));
+  const neighborId = neighborIds.find((id) => id !== undefined);
+  const options: DictionaryWebViewOptions = {
+    projectId: undefined,
+    editorScrollGroupId: undefined,
+    editorWebViewId: undefined,
+  };
+  return papi.webViews.openWebView(
+    DICTIONARY_WEB_VIEW_TYPE,
+    neighborId
+      ? { type: 'panel', direction: 'after-tab', targetTabId: neighborId }
+      : { type: 'panel', direction: 'right' },
+    options,
+  );
+}
+
 const dictionaryWebViewProvider: IWebViewProvider = {
   async getWebView(
     savedWebView: SavedWebViewDefinition,
@@ -137,7 +235,7 @@ const dictionaryWebViewProvider: IWebViewProvider = {
       ...savedWebView,
       title,
       content: dictionaryWebViewReact,
-      styles: tailwindCssStyles,
+      styles: dictionaryWebViewStyles,
       shouldShowToolbar: interfaceMode === 'power',
       projectId,
       // Set unconditionally rather than gated on Simple mode: `PlatformTabTitle` already
@@ -202,6 +300,67 @@ export async function activate(context: ExecutionActivationContext) {
     },
   );
 
+  const libraryDictionary = new LibraryDictionary();
+  const libraryEncyclopedia = new LibraryEncyclopedia();
+  const libraryImageSet = new LibraryImageSet();
+  const libraryTextualNotes = new LibraryTextualNotes();
+  await Promise.all([
+    libraryDictionary.open(DICTIONARY_PACKAGE_URI),
+    libraryEncyclopedia.open(ENCYCLOPEDIA_PACKAGE_URI, IMAGE_SET_IMAGES_URL),
+    libraryImageSet.open(IMAGE_SET_PACKAGE_URI),
+    libraryTextualNotes.open(TEXTUAL_NOTES_PACKAGE_URI),
+  ]);
+  const libraryService = new LibraryService(
+    libraryDictionary,
+    libraryEncyclopedia,
+    libraryImageSet,
+    libraryTextualNotes,
+  );
+  const libraryServicePromise = papi.dataProviders.registerEngine(
+    'platformLexicalTools.library',
+    libraryService,
+  );
+
+  const showWordCommandPromise = papi.commands.registerCommand(
+    'platformLexicalTools.showWord',
+    async (occurrence) => {
+      libraryService.requestWord(occurrence);
+      return showLibraryForWord();
+    },
+    {
+      method: {
+        summary:
+          'Show a Source text word in the Library, with the meaning used in this occurrence outlined.',
+        params: [
+          {
+            name: 'occurrence',
+            required: true,
+            summary:
+              'The word: its MARBLE word id, sense id, lemma, source language and verse in the Source text',
+            schema: {
+              type: 'object',
+              properties: {
+                marbleWordId: { type: 'string' },
+                senseId: { type: 'string' },
+                lemma: { type: 'string' },
+                sourceLanguage: { type: 'string' },
+                book: { type: 'string' },
+                chapter: { type: 'number' },
+                verse: { type: 'string' },
+              },
+              required: ['lemma', 'sourceLanguage', 'book', 'chapter', 'verse'],
+            },
+          },
+        ],
+        result: {
+          name: 'return value',
+          summary: 'The ID of the Library web view, or undefined if it could not be shown',
+          schema: { type: 'string' },
+        },
+      },
+    },
+  );
+
   const lexicalReferenceTextManager = new LexicalReferenceTextManager();
 
   const lexicalReferenceServicePromise = papi.dataProviders.registerEngine(
@@ -239,6 +398,12 @@ export async function activate(context: ExecutionActivationContext) {
   context.registrations.add(
     await dictionaryWebViewProviderPromise,
     await openDictionaryCommandPromise,
+    libraryDictionary,
+    libraryEncyclopedia,
+    libraryImageSet,
+    libraryTextualNotes,
+    await libraryServicePromise,
+    await showWordCommandPromise,
     lexicalReferenceTextManager,
     await lexicalReferenceServicePromise,
     await lexicalReferencePdpefPromise,

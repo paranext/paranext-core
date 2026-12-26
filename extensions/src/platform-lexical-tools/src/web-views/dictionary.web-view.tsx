@@ -1,147 +1,307 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { useLocalizedStrings, useSetting } from '@papi/frontend/react';
+import { useData, useLocalizedStrings, useSetting } from '@papi/frontend/react';
 import papi, { logger } from '@papi/frontend';
 import { WebViewProps } from '@papi/core';
-import { Entry, LexicalEntriesById, LexicalReferenceSelector } from 'platform-lexical-tools';
+import type {
+  EncyclopediaArticleKey,
+  EncyclopediaGroupsSelector,
+  EncyclopediaInfo,
+  ImageGroupsSelector,
+  ImageSetInfo,
+  LibraryDomainMeaningsSelector,
+  LibraryEntryKey,
+  LibraryEntryListSelector,
+  LibraryLexicon,
+  LibraryFocusRequest,
+  LibraryPackageInfo,
+  LibraryVerseSelector,
+  LibraryWordOccurrence,
+  LibraryWordRequest,
+  TextualNoteGroupsSelector,
+  TextualNotesInfo,
+} from 'platform-lexical-tools';
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
-import { Dictionary } from './dictionary.component';
-import { DICTIONARY_LOCALIZED_STRING_KEYS } from '../utils/dictionary-ui.utils';
-import { DICTIONARY_TITLE_KEY, DictionaryScope } from '../utils/dictionary.utils';
+import { Library } from '../components/library/library.component';
+import { DictionaryFallback } from './dictionary-fallback.component';
+import { LIBRARY_LOCALIZED_STRING_KEYS } from '../utils/library-ui.utils';
+import { DICTIONARY_TITLE_KEY } from '../utils/dictionary.utils';
+import { toProjectScrRef, useSourceTextScrRef } from '../utils/use-source-text-scr-ref.hook';
+import {
+  LIBRARY_DATA_PROVIDER,
+  readLibrary,
+  toProject,
+  toSourceText,
+  warnConversionFailed,
+} from '../utils/library-papi.utils';
+
+/** Until the package info is read, assume the package is there, so no "not installed" flashes up */
+const PACKAGE_INFO_WHILE_LOADING: LibraryPackageInfo = { isAvailable: true, lexicons: [] };
+
+const NO_ENCYCLOPEDIA: EncyclopediaInfo = { isAvailable: false, handbooks: [] };
+
+const NO_IMAGE_SET: ImageSetInfo = { isAvailable: false, imageCount: 0, mapCount: 0 };
+
+const NO_TEXTUAL_NOTES: TextualNotesInfo = { isAvailable: false, noteCount: 0 };
+
+const DEFAULT_INTERFACE_LANGUAGES = ['en'];
 
 /**
- * Reads entries through the lexical reference service.
- *
- * @param selector - Which entries to read.
- * @param description - What is being read, for the log if it fails.
- * @returns The entries, or `undefined` if they could not be read (the reason is logged).
+ * The Library tab (web view type `platformLexicalTools.dictionary`, kept from the Dictionary it
+ * replaces). It wires the `platformLexicalTools.library` data provider to the `Library` component.
  */
-async function getEntriesBySelector(
-  selector: LexicalReferenceSelector,
-  description: string,
-): Promise<LexicalEntriesById | undefined> {
-  try {
-    const dp = await papi.dataProviders.get('platformLexicalTools.lexicalReferenceService');
-    if (!dp) throw new Error('Could not get lexical reference service data provider');
-    const entriesById = await dp.getEntriesById(selector);
-    if (!entriesById || isPlatformError(entriesById)) return undefined;
-    return entriesById;
-  } catch (e) {
-    logger.error(`Error getting ${description}: ${getErrorMessage(e)}`);
-    return undefined;
-  }
-}
-
-/**
- * Thin data-loader for the dictionary. It wires PAPI to the props of `Dictionary`, which owns the
- * orchestration (scope/search/selection state and the search-text filtering). Scope/reference- and
- * entry-dependent reads are passed as imperative callbacks.
- */
-globalThis.webViewComponent = function DictionaryWebView({
+globalThis.webViewComponent = function LibraryWebView({
   updateWebViewDefinition,
   useWebViewScrollGroupScrRef,
 }: WebViewProps) {
-  const [localizedStrings] = useLocalizedStrings(
-    useMemo(() => DICTIONARY_LOCALIZED_STRING_KEYS, []),
-  );
-  const [scrRef, setScrRef] = useWebViewScrollGroupScrRef();
-  // Like Paratext 9's MarbleHideIrrelevantMeanings, hiding less-relevant senses is the reader's
-  // preference for every entry and every Dictionary tab, so it is a setting
-  const [areLessRelevantSensesHiddenPossiblyError, setAreLessRelevantSensesHiddenSetting] =
-    useSetting('platformLexicalTools.hideLessRelevantSenses', false);
-  const areLessRelevantSensesHidden = useMemo(() => {
-    if (isPlatformError(areLessRelevantSensesHiddenPossiblyError)) {
-      logger.warn(
-        'Failed to load setting platformLexicalTools.hideLessRelevantSenses; treating as false',
-        areLessRelevantSensesHiddenPossiblyError,
-      );
-      return false;
-    }
-    return areLessRelevantSensesHiddenPossiblyError;
-  }, [areLessRelevantSensesHiddenPossiblyError]);
-  const setAreLessRelevantSensesHidden = useCallback(
-    (areHidden: boolean) => {
-      // The write's result is not needed; the setting's new value comes back through `useSetting`
-      Promise.resolve(setAreLessRelevantSensesHiddenSetting?.(areHidden)).catch((e) => {
-        logger.warn(
-          `Failed to save setting platformLexicalTools.hideLessRelevantSenses: ${getErrorMessage(e)}`,
-        );
-      });
-    },
-    [setAreLessRelevantSensesHiddenSetting],
+  const [localizedStrings] = useLocalizedStrings(useMemo(() => LIBRARY_LOCALIZED_STRING_KEYS, []));
+  const [scrRef, setScrRef, scrollGroupId, , sourceProjectId] = useWebViewScrollGroupScrRef();
+  const sourceTextScrRef = useSourceTextScrRef(
+    scrRef,
+    sourceProjectId,
+    toSourceText,
+    warnConversionFailed,
   );
 
-  // `main.ts` resolves the tooltip once, when the tab opens/reloads; this effect keeps it current
-  // afterward too, since a locale change doesn't reload the tab. Set unconditionally (no Power/Simple
-  // gate), matching main.ts's own tooltip field: `PlatformTabTitle` already suppresses a tooltip
-  // that merely repeats the visible title unless the tab is icon-only.
-  //
-  // `useLocalizedStrings` seeds every key to itself both while loading and on a provider error
-  // (use-localized-strings-hook.ts) — so the guard compares against the key itself, not a truthy
-  // check, to tell "really resolved" apart from either sentinel case.
+  // `main.ts` resolves the tooltip once, when the tab opens or reloads; this keeps it current when
+  // the interface language changes. `useLocalizedStrings` gives each key back as itself while it
+  // loads and on an error, so that is what "not resolved" looks like.
   useEffect(() => {
     const resolvedTooltip = localizedStrings[DICTIONARY_TITLE_KEY];
     if (resolvedTooltip === DICTIONARY_TITLE_KEY) return;
     updateWebViewDefinition({ tooltip: resolvedTooltip });
   }, [localizedStrings, updateWebViewDefinition]);
 
+  const [packageInfoPossiblyError, , isLoadingPackageInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).PackageInfo(undefined, PACKAGE_INFO_WHILE_LOADING);
+  const packageInfo: LibraryPackageInfo = useMemo(() => {
+    if (isPlatformError(packageInfoPossiblyError)) {
+      logger.warn('Library: could not read the package info', packageInfoPossiblyError);
+      return { isAvailable: false, lexicons: [] };
+    }
+    return packageInfoPossiblyError;
+  }, [packageInfoPossiblyError]);
+
+  const [encyclopediaInfoPossiblyError, , isLoadingEncyclopediaInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).EncyclopediaInfo(undefined, NO_ENCYCLOPEDIA);
+  const encyclopediaInfo: EncyclopediaInfo | undefined = useMemo(() => {
+    if (isLoadingEncyclopediaInfo) return undefined;
+    if (isPlatformError(encyclopediaInfoPossiblyError)) {
+      logger.warn('Library: could not read the Encyclopedia info', encyclopediaInfoPossiblyError);
+      return NO_ENCYCLOPEDIA;
+    }
+    return encyclopediaInfoPossiblyError;
+  }, [encyclopediaInfoPossiblyError, isLoadingEncyclopediaInfo]);
+
+  const [imageSetInfoPossiblyError, , isLoadingImageSetInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).ImageSetInfo(undefined, NO_IMAGE_SET);
+  const imageSetInfo: ImageSetInfo | undefined = useMemo(() => {
+    if (isLoadingImageSetInfo) return undefined;
+    if (isPlatformError(imageSetInfoPossiblyError)) {
+      logger.warn('Library: could not read the Image set info', imageSetInfoPossiblyError);
+      return NO_IMAGE_SET;
+    }
+    return imageSetInfoPossiblyError;
+  }, [imageSetInfoPossiblyError, isLoadingImageSetInfo]);
+
+  const [textualNotesInfoPossiblyError, , isLoadingTextualNotesInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).TextualNotesInfo(undefined, NO_TEXTUAL_NOTES);
+  const textualNotesInfo: TextualNotesInfo | undefined = useMemo(() => {
+    if (isLoadingTextualNotesInfo) return undefined;
+    if (isPlatformError(textualNotesInfoPossiblyError)) {
+      logger.warn('Library: could not read the Textual notes info', textualNotesInfoPossiblyError);
+      return NO_TEXTUAL_NOTES;
+    }
+    return textualNotesInfoPossiblyError;
+  }, [textualNotesInfoPossiblyError, isLoadingTextualNotesInfo]);
+
+  // The images' titles and descriptions are shown in the interface language when the image set has
+  // them, else in English
+  const [interfaceLanguagesPossiblyError] = useSetting(
+    'platform.interfaceLanguage',
+    DEFAULT_INTERFACE_LANGUAGES,
+  );
+  const languages = isPlatformError(interfaceLanguagesPossiblyError)
+    ? DEFAULT_INTERFACE_LANGUAGES
+    : interfaceLanguagesPossiblyError;
+
+  // Words handed over with `platformLexicalTools.showWord` arrive through this subscription, which
+  // keeps running while the tab is hidden; the Library opens the word's entry when it arrives.
+  const [wordRequestPossiblyError, , isLoadingWordRequest] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).WordRequest(undefined, undefined);
+  const wordRequest: LibraryWordRequest | undefined = isPlatformError(wordRequestPossiblyError)
+    ? undefined
+    : wordRequestPossiblyError;
+
+  const getEntry = useCallback(
+    (key: LibraryEntryKey) => readLibrary((dp) => dp.getEntry(key), 'an entry'),
+    [],
+  );
+  const getEntryByLemma = useCallback(
+    (lexicon: LibraryLexicon, lemma: string) =>
+      readLibrary((dp) => dp.getEntryByLemma({ lexicon, lemma }), 'an entry by lemma'),
+    [],
+  );
+  const getEntryList = useCallback(
+    (selector: LibraryEntryListSelector) =>
+      readLibrary((dp) => dp.getEntryList(selector), 'the list of entries'),
+    [],
+  );
+  const getVerseEntries = useCallback(
+    (selector: LibraryVerseSelector) =>
+      readLibrary((dp) => dp.getVerseEntries(selector), "the verse's entries"),
+    [],
+  );
+  const getWordTarget = useCallback(
+    (occurrence: LibraryWordOccurrence) =>
+      readLibrary((dp) => dp.getWordTarget(occurrence), "a word's entry"),
+    [],
+  );
+  // An occurrence is numbered as the Source text numbers it. It goes to the scroll group in the
+  // numbering of the project that set the group's reference, stamped with that project, so every
+  // view that follows the group converts it correctly. `setScrRef` would stamp the Library itself,
+  // which has no project and so no versification.
+  const getDomains = useCallback(
+    (lexicon: LibraryLexicon) => readLibrary((dp) => dp.getDomains({ lexicon }), 'the domains'),
+    [],
+  );
+  const getDomainMeanings = useCallback(
+    (selector: LibraryDomainMeaningsSelector) =>
+      readLibrary((dp) => dp.getDomainMeanings(selector), "a domain's meanings"),
+    [],
+  );
+  const getEncyclopediaGroups = useCallback(
+    (selector: EncyclopediaGroupsSelector) =>
+      readLibrary((dp) => dp.getEncyclopediaGroups(selector), "the passage's articles"),
+    [],
+  );
+  const getEncyclopediaContents = useCallback(
+    (handbook: string) =>
+      readLibrary((dp) => dp.getEncyclopediaContents({ handbook }), "a Handbook's contents"),
+    [],
+  );
+  const getEncyclopediaArticle = useCallback(
+    (key: EncyclopediaArticleKey) =>
+      readLibrary((dp) => dp.getEncyclopediaArticle(key), 'an encyclopedia article'),
+    [],
+  );
+  const getImageGroups = useCallback(
+    (selector: ImageGroupsSelector) =>
+      readLibrary((dp) => dp.getImageGroups(selector), "the passage's images"),
+    [],
+  );
+  const getImageDetails = useCallback(
+    (marbleImageId: string, imageLanguages: string[]) =>
+      readLibrary(
+        (dp) => dp.getImageDetails({ marbleImageId, languages: imageLanguages }),
+        'an image',
+      ),
+    [],
+  );
+  const getTextualNoteGroups = useCallback(
+    (selector: TextualNoteGroupsSelector) =>
+      readLibrary((dp) => dp.getTextualNoteGroups(selector), "the passage's textual notes"),
+    [],
+  );
+  const getTextualNote = useCallback(
+    (noteId: string, noteLanguages: string[]) =>
+      readLibrary(
+        (dp) => dp.getTextualNote({ noteId, languages: noteLanguages }),
+        'a textual note',
+      ),
+    [],
+  );
+  const getTextualNoteGuide = useCallback(
+    (guideLanguages: string[]) =>
+      readLibrary(
+        (dp) => dp.getTextualNoteGuide({ languages: guideLanguages }),
+        'the explanation of ratings and factors',
+      ),
+    [],
+  );
+  // Windows that show the Source text, such as Source Language Tools, point out the note's words
+  const onPickNote = useCallback((noteId: string) => {
+    readLibrary(
+      (dataProvider) => dataProvider.setFocusedWords(undefined, { noteId }),
+      "the note's words",
+    ).catch(() => {});
+  }, []);
   const onSelectOccurrence = useCallback(
-    (scrRefOfOccurrence: SerializedVerseRef) => {
-      setScrRef(scrRefOfOccurrence);
+    (sourceTextVerseRef: SerializedVerseRef, focus?: LibraryFocusRequest) => {
+      // Windows that show the Source text, such as Source Language Tools, point out the words of
+      // the occurrence or article link picked; a failure there must not stop the move to the verse
+      if (focus)
+        readLibrary(
+          (dataProvider) => dataProvider.setFocusedWords(undefined, focus),
+          'the words picked',
+        ).catch(() => {});
+      const goToOccurrence = async () => {
+        const projectScrRef = await toProjectScrRef(
+          sourceTextVerseRef,
+          sourceProjectId,
+          toProject,
+          warnConversionFailed,
+        );
+        if (!projectScrRef) {
+          setScrRef(sourceTextVerseRef);
+          return;
+        }
+        if (scrollGroupId === undefined || !sourceProjectId) {
+          setScrRef(projectScrRef);
+          return;
+        }
+        await papi.scrollGroups.setScrRef(scrollGroupId, projectScrRef, sourceProjectId);
+      };
+      goToOccurrence().catch((e) =>
+        logger.warn(`Library: could not go to the occurrence: ${getErrorMessage(e)}`),
+      );
     },
-    [setScrRef],
+    [scrollGroupId, sourceProjectId, setScrRef],
   );
 
-  // Read the scope-filtered entries for the current reference. Verse reference filtering is done by
-  // the data source; the component handles search-text filtering.
-  const getEntries = useCallback(async (scope: DictionaryScope, ref: SerializedVerseRef) => {
-    const selector: LexicalReferenceSelector = {
-      book: ref.book,
-      chapterNum: ref.chapterNum,
-      ...(scope === 'verse' && { verseNum: ref.verseNum }),
-    };
-    try {
-      const dp = await papi.dataProviders.get('platformLexicalTools.lexicalReferenceService');
-      if (!dp) throw new Error('Could not get lexical reference service data provider');
-      const entriesById = await dp.getEntriesById(selector);
-      return { entriesById: entriesById ?? {} };
-    } catch (e) {
-      const error = getErrorMessage(e);
-      logger.error(`Error getting entries by ID: ${error}`);
-      return { entriesById: {}, error };
-    }
-  }, []);
-
-  // Fetch the full (unfiltered) data for the displayed entry. The selector filters by
-  // lexicalReferenceTextId so there will only be one matching entry array.
-  const getFullEntry = useCallback(async (entry: Entry) => {
-    const fullEntriesById = await getEntriesBySelector(
-      { itemId: entry.id, lexicalReferenceTextId: entry.lexicalReferenceTextId },
-      'full entry by ID',
-    );
-    return fullEntriesById?.[entry.id]?.[0];
-  }, []);
-
-  // Fetch the entry an in-definition link points to. Lemmas are unique within a lexical reference
-  // text, so there is at most one match.
-  const getEntryByLemma = useCallback(async (dictionaryId: string, lemma: string) => {
-    const entriesById = await getEntriesBySelector(
-      { lemma, lexicalReferenceTextId: dictionaryId },
-      'entry by lemma',
-    );
-    return entriesById && Object.values(entriesById).flat()[0];
-  }, []);
+  // Without the Dictionary package (a build that did not download it), the Dictionary it replaces
+  // is shown instead, over `lexical.db`
+  if (!isLoadingPackageInfo && !packageInfo.isAvailable)
+    return <DictionaryFallback scrRef={scrRef} setScrRef={setScrRef} />;
 
   return (
-    <Dictionary
-      localizedStrings={localizedStrings}
-      scrRef={scrRef}
-      onSelectOccurrence={onSelectOccurrence}
-      getEntries={getEntries}
-      getFullEntry={getFullEntry}
-      getEntryByLemma={getEntryByLemma}
-      areLessRelevantSensesHidden={areLessRelevantSensesHidden}
-      onAreLessRelevantSensesHiddenChange={setAreLessRelevantSensesHidden}
-    />
+    // The window's own height, so the tabs and toolbar stay in place and only the content below
+    // them scrolls
+    <div className="tw:h-screen">
+      <Library
+        localizedStrings={localizedStrings}
+        scrRef={scrRef}
+        sourceTextScrRef={sourceTextScrRef}
+        packageInfo={packageInfo}
+        wordRequest={wordRequest}
+        isReady={!isLoadingPackageInfo && !isLoadingWordRequest}
+        getEntry={getEntry}
+        getEntryByLemma={getEntryByLemma}
+        getEntryList={getEntryList}
+        getVerseEntries={getVerseEntries}
+        getWordTarget={getWordTarget}
+        getDomains={getDomains}
+        getDomainMeanings={getDomainMeanings}
+        encyclopediaInfo={encyclopediaInfo}
+        getEncyclopediaGroups={getEncyclopediaGroups}
+        getEncyclopediaContents={getEncyclopediaContents}
+        getEncyclopediaArticle={getEncyclopediaArticle}
+        imageSetInfo={imageSetInfo}
+        getImageGroups={getImageGroups}
+        getImageDetails={getImageDetails}
+        textualNotesInfo={textualNotesInfo}
+        getTextualNoteGroups={getTextualNoteGroups}
+        getTextualNote={getTextualNote}
+        getTextualNoteGuide={getTextualNoteGuide}
+        onPickNote={onPickNote}
+        languages={languages}
+        onSelectOccurrence={onSelectOccurrence}
+      />
+    </div>
   );
 };

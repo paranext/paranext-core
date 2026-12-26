@@ -354,4 +354,52 @@ describe('runDownload', () => {
     expect(messages).not.toContain('extension will run without lexical data');
     expect(messages).toContain('DB file preparation complete.');
   });
+
+  it('fetches from the given subdirectory and branch', async () => {
+    const deps = makeDeps();
+    await runDownload(
+      {
+        ...baseOpts,
+        detection: { org: 'paranext' },
+        dbFilename: 'MARBLE-en.dictionary.sqlite.xz',
+        checksumFilename: 'MARBLE-en.dictionary.sqlite.xz.sha256',
+        dependenciesSubdir: 'dictionary-package',
+        dependenciesBranch: 'library-dictionary-package',
+      },
+      deps,
+    );
+    expect(deps.fetchRemoteChecksum).toHaveBeenCalledWith(
+      'https://raw.githubusercontent.com/paranext/dependencies/library-dictionary-package/dictionary-package/MARBLE-en.dictionary.sqlite.xz.sha256',
+    );
+    expect(downloadedUrls(deps).filter(isDbUrl)).toEqual([
+      'https://media.githubusercontent.com/media/paranext/dependencies/library-dictionary-package/dictionary-package/MARBLE-en.dictionary.sqlite.xz',
+    ]);
+  });
+
+  it('strict + 404 on checksum + missing allowed: logs and returns cleanly', async () => {
+    const log = vi.fn();
+    const deps = makeDeps({
+      fetchRemoteChecksum: vi.fn(async () => {
+        throw new FileNotFoundError(`${RAW_BASE}/lexical.db.xz.sha256`);
+      }),
+      log,
+    });
+    await runDownload(
+      { ...baseOpts, detection: { org: 'paranext' }, isMissingAllowed: true },
+      deps,
+    );
+    expect(deps.downloadFile).not.toHaveBeenCalled();
+    expect(log.mock.calls.map(([message]) => message).join('\n')).toContain('not found');
+  });
+
+  it('strict + non-404 network error + missing allowed: still rethrows', async () => {
+    const deps = makeDeps({
+      fetchRemoteChecksum: vi.fn(async () => {
+        throw new Error('ECONNREFUSED');
+      }),
+    });
+    await expect(
+      runDownload({ ...baseOpts, detection: { org: 'paranext' }, isMissingAllowed: true }, deps),
+    ).rejects.toThrow('ECONNREFUSED');
+  });
 });

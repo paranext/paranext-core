@@ -47,6 +47,50 @@ const DEPENDENCIES_SUBDIR = 'lexical-db';
 const NOTICE_FILENAMES = ['LICENSE.md', 'SOURCE.md'];
 
 /**
+ * The Library's Dictionary package (SDBH and SDBG in English), built by the Alignment tool's
+ * `clause-view/export_dictionary.py`. It is fetched like the lexical DB, from its own subdirectory,
+ * and extracted to `assets/dictionary-package/`, where `main.ts` opens it. It carries the same UBS
+ * material on the same terms, so the same notice files travel with it.
+ */
+const DICTIONARY_PACKAGE = {
+  filename: 'MARBLE-en.dictionary.sqlite.xz',
+  checksumFilename: 'MARBLE-en.dictionary.sqlite.xz.sha256',
+  localDir: path.join(__dirname, '..', 'assets', 'dictionary-package'),
+  dependenciesBranch: 'library-dictionary-package',
+  dependenciesSubdir: 'dictionary-package',
+};
+
+/**
+ * The Library's Encyclopedia package (the three UBS Handbooks in English), built by the Alignment
+ * tool's `clause-view/export_encyclopedia.py`. It is fetched like the Dictionary package and
+ * extracted to `assets/encyclopedia-package/`, where `main.ts` opens it. It carries no pictures: it
+ * names each image by its MARBLE image id, and the pictures come with the MARBLE image set. A
+ * development install (`npm run install-encyclopedia-package`) also copies scaled pictures into
+ * `images/` beside it, which this download leaves alone.
+ */
+const ENCYCLOPEDIA_PACKAGE = {
+  filename: 'MARBLE-en.encyclopedia.sqlite.xz',
+  checksumFilename: 'MARBLE-en.encyclopedia.sqlite.xz.sha256',
+  localDir: path.join(__dirname, '..', 'assets', 'encyclopedia-package'),
+  dependenciesBranch: 'library-encyclopedia-package',
+  dependenciesSubdir: 'encyclopedia-package',
+};
+
+/**
+ * The Library's Textual notes package (the HOTTP report in English and French, CC BY-SA 4.0), built
+ * by the Alignment tool's `clause-view/export_textual_notes.py`. It is fetched like the Dictionary
+ * package and extracted to `assets/textual-notes-package/`, where `main.ts` opens it, with its own
+ * licence files.
+ */
+const TEXTUAL_NOTES_PACKAGE = {
+  filename: 'MARBLE.hottp.sqlite.xz',
+  checksumFilename: 'MARBLE.hottp.sqlite.xz.sha256',
+  localDir: path.join(__dirname, '..', 'assets', 'textual-notes-package'),
+  dependenciesBranch: 'library-textual-notes-package',
+  dependenciesSubdir: 'textual-notes-package',
+};
+
+/**
  * How many HTTP redirects a single fetch will follow before giving up.
  *
  * GitHub raw and LFS redirect at least once on every real download, so following them is required
@@ -555,6 +599,16 @@ export interface RunDownloadOptions {
   dbFilename: string;
   checksumFilename: string;
   noticeFilenames: string[];
+  /** Subdirectory of the dependencies repo to fetch from. Defaults to the lexical DB's. */
+  dependenciesSubdir?: string;
+  /** Branch of the dependencies repo to fetch from. Defaults to the lexical DB's. */
+  dependenciesBranch?: string;
+  /**
+   * When true, a database that is not published (HTTP 404) is logged and skipped even in strict
+   * mode. For data the extension can run without: the Library falls back to the Dictionary over the
+   * lexical DB while its Dictionary package is absent.
+   */
+  isMissingAllowed?: boolean;
 }
 
 /**
@@ -568,8 +622,17 @@ export interface RunDownloadOptions {
  * database downloads (forks)" for the contract.
  */
 export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps): Promise<void> {
-  const { detection, localDbDir, localDbPath, dbFilename, checksumFilename, noticeFilenames } =
-    opts;
+  const {
+    detection,
+    localDbDir,
+    localDbPath,
+    dbFilename,
+    checksumFilename,
+    noticeFilenames,
+    dependenciesSubdir = DEPENDENCIES_SUBDIR,
+    dependenciesBranch = DEPENDENCIES_BRANCH,
+    isMissingAllowed = false,
+  } = opts;
 
   if (detection.org === undefined) {
     throw new Error(
@@ -588,7 +651,7 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     );
   }
 
-  const repoPath = `${detection.org}/${DEPENDENCIES_REPO}/${DEPENDENCIES_BRANCH}/${DEPENDENCIES_SUBDIR}`;
+  const repoPath = `${detection.org}/${DEPENDENCIES_REPO}/${dependenciesBranch}/${dependenciesSubdir}`;
   const rawBaseUrl = `https://raw.githubusercontent.com/${repoPath}`;
   const mediaBaseUrl = `https://media.githubusercontent.com/media/${repoPath}`;
 
@@ -706,12 +769,12 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     deps.log('DB file preparation complete.');
   } catch (error) {
     if (error instanceof FileNotFoundError) {
-      if (isStrict) throw error;
+      if (isStrict && !isMissingAllowed) throw error;
       // Use log (not throw) because a 404 on a fork is an expected outcome — the fork hasn't
       // published their own lexical DB. See the README section "Lexical database downloads
       // (forks)" for the user-facing contract.
       deps.log(
-        `Lexical database files not found at ${error.url} — extension will run without lexical data.`,
+        `Lexical database files not found at ${error.url} — extension will run without lexical data from ${dbFilename}.`,
       );
       return;
     }
@@ -721,6 +784,21 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
 
 /** Main function to handle the download and extraction process */
 async function main(): Promise<void> {
+  const deps: DownloadDeps = {
+    fetchRemoteChecksum,
+    downloadFile,
+    calculateChecksum,
+    extractXzFile,
+    fileExists: fs.existsSync,
+    ensureDir: (dir: string) => {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+        console.log(`Created directory: ${dir}`);
+      }
+    },
+    log: (msg: string) => console.log(msg),
+    warn: (msg: string) => console.warn(msg),
+  };
   try {
     await runDownload(
       {
@@ -731,21 +809,52 @@ async function main(): Promise<void> {
         checksumFilename: CHECKSUM_FILENAME,
         noticeFilenames: NOTICE_FILENAMES,
       },
+      deps,
+    );
+    await runDownload(
       {
-        fetchRemoteChecksum,
-        downloadFile,
-        calculateChecksum,
-        extractXzFile,
-        fileExists: fs.existsSync,
-        ensureDir: (dir: string) => {
-          if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-            console.log(`Created directory: ${dir}`);
-          }
-        },
-        log: (msg: string) => console.log(msg),
-        warn: (msg: string) => console.warn(msg),
+        detection: detectGitHubOrg(),
+        localDbDir: DICTIONARY_PACKAGE.localDir,
+        localDbPath: path.join(DICTIONARY_PACKAGE.localDir, DICTIONARY_PACKAGE.filename),
+        dbFilename: DICTIONARY_PACKAGE.filename,
+        checksumFilename: DICTIONARY_PACKAGE.checksumFilename,
+        noticeFilenames: NOTICE_FILENAMES,
+        dependenciesSubdir: DICTIONARY_PACKAGE.dependenciesSubdir,
+        dependenciesBranch: DICTIONARY_PACKAGE.dependenciesBranch,
+        // TODO: require it once the package is published to paranext/dependencies
+        isMissingAllowed: true,
       },
+      deps,
+    );
+    await runDownload(
+      {
+        detection: detectGitHubOrg(),
+        localDbDir: ENCYCLOPEDIA_PACKAGE.localDir,
+        localDbPath: path.join(ENCYCLOPEDIA_PACKAGE.localDir, ENCYCLOPEDIA_PACKAGE.filename),
+        dbFilename: ENCYCLOPEDIA_PACKAGE.filename,
+        checksumFilename: ENCYCLOPEDIA_PACKAGE.checksumFilename,
+        noticeFilenames: NOTICE_FILENAMES,
+        dependenciesSubdir: ENCYCLOPEDIA_PACKAGE.dependenciesSubdir,
+        dependenciesBranch: ENCYCLOPEDIA_PACKAGE.dependenciesBranch,
+        // TODO: require it once the package is published to paranext/dependencies
+        isMissingAllowed: true,
+      },
+      deps,
+    );
+    await runDownload(
+      {
+        detection: detectGitHubOrg(),
+        localDbDir: TEXTUAL_NOTES_PACKAGE.localDir,
+        localDbPath: path.join(TEXTUAL_NOTES_PACKAGE.localDir, TEXTUAL_NOTES_PACKAGE.filename),
+        dbFilename: TEXTUAL_NOTES_PACKAGE.filename,
+        checksumFilename: TEXTUAL_NOTES_PACKAGE.checksumFilename,
+        noticeFilenames: NOTICE_FILENAMES,
+        dependenciesSubdir: TEXTUAL_NOTES_PACKAGE.dependenciesSubdir,
+        dependenciesBranch: TEXTUAL_NOTES_PACKAGE.dependenciesBranch,
+        // TODO: require it once the package is published to paranext/dependencies
+        isMissingAllowed: true,
+      },
+      deps,
     );
   } catch (error) {
     console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
