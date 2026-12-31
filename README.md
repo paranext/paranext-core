@@ -1,38 +1,38 @@
 # Test health
 
-Built 2026-12-30 03:17 UTC from the newest CI runs. 🟩 passed, 🟨 passed on retry, 🟥 failed, ⬜ parked, ▫️ no result for a test, ❔ a run in which a machine did not report; oldest run on the left.
+Built 2026-12-31 03:08 UTC from the newest CI runs. 🟩 passed, 🟨 passed on retry, 🟥 failed, ⬜ parked, ▫️ no result for a test, ❔ a run in which a machine did not report; oldest run on the left.
 
 ## e2e-nightly (paranext/paranext-core)
 
 **164** passing, **0** failing, **4** flaky, **14** parked, over the last 14 runs.
 
-Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/49959260669) [🟩](https://github.com/paranext/paranext-core/actions/runs/50209418328) [🟩](https://github.com/paranext/paranext-core/actions/runs/50431566758) [🟩](https://github.com/paranext/paranext-core/actions/runs/50570280407) [🟩](https://github.com/paranext/paranext-core/actions/runs/50714494511) [🟩](https://github.com/paranext/paranext-core/actions/runs/50954105616) [🟥 1](https://github.com/paranext/paranext-core/actions/runs/51228226506) [🟩](https://github.com/paranext/paranext-core/actions/runs/51491522168) [🟩](https://github.com/paranext/paranext-core/actions/runs/51709383482) [🟥 1](https://github.com/paranext/paranext-core/actions/runs/51883837496) [🟩](https://github.com/paranext/paranext-core/actions/runs/52044356345) [🟩](https://github.com/paranext/paranext-core/actions/runs/52209717456) [🟩](https://github.com/paranext/paranext-core/actions/runs/52434804192) [🟩](https://github.com/paranext/paranext-core/actions/runs/52662985365)
+Runs: [🟩](https://github.com/paranext/paranext-core/actions/runs/50209418328) [🟩](https://github.com/paranext/paranext-core/actions/runs/50431566758) [🟩](https://github.com/paranext/paranext-core/actions/runs/50570280407) [🟩](https://github.com/paranext/paranext-core/actions/runs/50714494511) [🟩](https://github.com/paranext/paranext-core/actions/runs/50954105616) [🟥 1](https://github.com/paranext/paranext-core/actions/runs/51228226506) [🟩](https://github.com/paranext/paranext-core/actions/runs/51491522168) [🟩](https://github.com/paranext/paranext-core/actions/runs/51709383482) [🟥 1](https://github.com/paranext/paranext-core/actions/runs/51883837496) [🟩](https://github.com/paranext/paranext-core/actions/runs/52044356345) [🟩](https://github.com/paranext/paranext-core/actions/runs/52209717456) [🟩](https://github.com/paranext/paranext-core/actions/runs/52434804192) [🟩](https://github.com/paranext/paranext-core/actions/runs/52662985365) [🟩](https://github.com/paranext/paranext-core/actions/runs/52886413515)
 
 ### Flaky
 
-- 🟩🟩🟩🟩🟨🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › top toolbar BCV picker closes on a click inside the editor` — 1× passed on retry, in 14 runs
-- 🟥🟨🟩🟩🟩🟩🟥🟩🟩🟥🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a tab moved to a new window through its context menu leaves its window, arrives in the new one, and leaves a Home tab behind` — 1× passed on retry, 2× differed on one commit, 5× flipped between passing and failing, in 14 runs
-- 🟥🟨🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a window created for a moved web view does not take the foreground` — 3× passed on retry, 1× flipped between passing and failing, in 14 runs
-- 🟩🟩🟩🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩 `isolated/title-bar/app-menu-icon.spec.ts` `the toolbar logo opens and closes the app menu` — 2× passed on retry, in 14 runs
+- 🟩🟩🟩🟨🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › top toolbar BCV picker closes on a click inside the editor` — 1× passed on retry, in 14 runs
+- 🟨🟩🟩🟩🟩🟥🟩🟩🟥🟩🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a tab moved to a new window through its context menu leaves its window, arrives in the new one, and leaves a Home tab behind` — 1× passed on retry, 2× differed on one commit, 4× flipped between passing and failing, in 14 runs
+- 🟨🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a window created for a moved web view does not take the foreground` — 3× passed on retry, in 14 runs
+- 🟩🟩🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩🟩 `isolated/title-bar/app-menu-icon.spec.ts` `the toolbar logo opens and closes the app menu` — 2× passed on retry, in 14 runs
 
 ### Parked
 
 | Test | Ticket | Reason | Parked for |
 | --- | --- | --- | --- |
-| `isolated/bcv-open-resource-books-simple.spec.ts` `simple mode: book/chapter/verse control reaches books in an open resource › offers a book from an open resource, greyed, and navigates to it` | PT-5011 | `PT-5011: the Simple-mode Bible texts and Commentaries panels never publish navigableProjectIds` | 14 days |
-| `isolated/comment-assignment/last-assignee-persistence.spec.ts` `Comment last-assignee persistence (PT-3878) › pre-selects the last assigned user when opening the next comment thread` | not needed | `This machine has no Paratext registration, so it has no user name to give a role on the test project, and every comment write is refused. Register Paratext (profile menu → Internet & connectivity, or the first-run wizard) and re-run.` | 14 days |
-| `isolated/comment-assignment/last-assignee-persistence.spec.ts` `Comment last-assignee persistence (PT-3878) › resets to the last assignee when a thread is collapsed and re-expanded` | not needed | `This machine has no Paratext registration, so it has no user name to give a role on the test project, and every comment write is refused. Register Paratext (profile menu → Internet & connectivity, or the first-run wizard) and re-run.` | 14 days |
-| `isolated/find-follows-read-only-project-simple.spec.ts` `simple mode: Find follows the editor onto an Editable=F project › re-points Find when an Editable=F project is picked in the title bar` | PT-5052 | `PT-5052: two Simple-mode project switches that overlap register the project-switch events twice, and the second registration is rejected` | 14 days |
-| `isolated/find/replace.spec.ts` `Replace operations › replaces every visible result from Replace All` | not needed | `Find hides Replace All while IS_REPLACE_ALL_ENABLED is false` | 14 days |
-| `isolated/multi-window/per-window-ui.spec.ts` `per-window UI isolation › a context menu raised from window 2's web view renders only in window 2` | PT-5009 | `PT-5009: a context menu raised from a second window's web view never renders` | 14 days |
-| `isolated/navigation-history/navigation-history.spec.ts` `Reference history › keyboard shortcuts navigate back and forward` | not needed | `Harness limitation: the main process's before-input-event handles these keys, and CDP key events never reach it` | 14 days |
-| `isolated/scripture-editor/chapter-marker-empty-book.spec.ts` `scripture editor chapter marker in an empty book › in Power mode › the \ palette offers \c in an empty book` | PT-5053 | `PT-5053: a marker picked right after a keyboard caret move is silently dropped` | 14 days |
-| `isolated/scripture-editor/chapter-marker-formatted-caret.spec.ts` `scripture editor chapter-marker repair in the Formatted view › leaves the caret where the editor put it, so typing after the repair stays in order` | PT-5123 | `PT-5123: deleting a selected chapter number in the Formatted view keeps the marker, so no repair runs` | 14 days |
-| `isolated/scripture-editor/chapter-marker-repair.spec.ts` `scripture editor chapter-marker repair › keeps focus on the control the user moved to in the editor's web view after correcting the chapter number` | PT-5122 | `PT-5122: the editor takes focus back into the text after a chapter-marker correction` | 14 days |
-| `isolated/scripture-editor/chapter-marker-restore.spec.ts` `scripture editor chapter-marker restore › keeps what is left on a chapter line below a restored marker, with the caret in it` | PT-5059 | `PT-5059: a chapter-marker correction can repeat while the user types and leave the caret outside the typed line` | 14 days |
-| `isolated/scripture-editor/chapter-marker-restore.spec.ts` `scripture editor chapter-marker restore › restores the marker of a blank chapter typed into, and tells the user` | PT-5059 | `PT-5059: a chapter-marker correction can repeat while the user types and leave the caret on the chapter line` | 14 days |
-| `isolated/scripture-editor/marker-palette-typed-through.spec.ts` `scripture editor marker palette typed through › markers typed straight through, without waiting for the palette, become those markers` | PT-5050 | `PT-5050: keys typed while the marker palette is still opening can be lost` | 14 days |
-| `isolated/scripture-editor/no-unasked-edits-invisible-characters-on-simple-paragraph-structure.spec.ts` `whitespace and invisible characters survive the whole app › Simple paragraph-structure view, allow invisible characters on: opening writes nothing, an edit keeps the seeded characters, typed and pasted characters save as Paratext 9 saves them, and a copy gives them out` | PT-5055 | `PT-5055: deleting characters one by one can leave the file holding an older editor state (a save dropped while another is in flight, or an older save landing after a newer one); every phase that waits for a save can hit it: the typed and the pasted delete-one-by-one phases and the final typing step` | 14 days |
+| `isolated/bcv-open-resource-books-simple.spec.ts` `simple mode: book/chapter/verse control reaches books in an open resource › offers a book from an open resource, greyed, and navigates to it` | PT-5011 | `PT-5011: the Simple-mode Bible texts and Commentaries panels never publish navigableProjectIds` | 15 days |
+| `isolated/comment-assignment/last-assignee-persistence.spec.ts` `Comment last-assignee persistence (PT-3878) › pre-selects the last assigned user when opening the next comment thread` | not needed | `This machine has no Paratext registration, so it has no user name to give a role on the test project, and every comment write is refused. Register Paratext (profile menu → Internet & connectivity, or the first-run wizard) and re-run.` | 15 days |
+| `isolated/comment-assignment/last-assignee-persistence.spec.ts` `Comment last-assignee persistence (PT-3878) › resets to the last assignee when a thread is collapsed and re-expanded` | not needed | `This machine has no Paratext registration, so it has no user name to give a role on the test project, and every comment write is refused. Register Paratext (profile menu → Internet & connectivity, or the first-run wizard) and re-run.` | 15 days |
+| `isolated/find-follows-read-only-project-simple.spec.ts` `simple mode: Find follows the editor onto an Editable=F project › re-points Find when an Editable=F project is picked in the title bar` | PT-5052 | `PT-5052: two Simple-mode project switches that overlap register the project-switch events twice, and the second registration is rejected` | 15 days |
+| `isolated/find/replace.spec.ts` `Replace operations › replaces every visible result from Replace All` | not needed | `Find hides Replace All while IS_REPLACE_ALL_ENABLED is false` | 15 days |
+| `isolated/multi-window/per-window-ui.spec.ts` `per-window UI isolation › a context menu raised from window 2's web view renders only in window 2` | PT-5009 | `PT-5009: a context menu raised from a second window's web view never renders` | 15 days |
+| `isolated/navigation-history/navigation-history.spec.ts` `Reference history › keyboard shortcuts navigate back and forward` | not needed | `Harness limitation: the main process's before-input-event handles these keys, and CDP key events never reach it` | 15 days |
+| `isolated/scripture-editor/chapter-marker-empty-book.spec.ts` `scripture editor chapter marker in an empty book › in Power mode › the \ palette offers \c in an empty book` | PT-5053 | `PT-5053: a marker picked right after a keyboard caret move is silently dropped` | 15 days |
+| `isolated/scripture-editor/chapter-marker-formatted-caret.spec.ts` `scripture editor chapter-marker repair in the Formatted view › leaves the caret where the editor put it, so typing after the repair stays in order` | PT-5123 | `PT-5123: deleting a selected chapter number in the Formatted view keeps the marker, so no repair runs` | 15 days |
+| `isolated/scripture-editor/chapter-marker-repair.spec.ts` `scripture editor chapter-marker repair › keeps focus on the control the user moved to in the editor's web view after correcting the chapter number` | PT-5122 | `PT-5122: the editor takes focus back into the text after a chapter-marker correction` | 15 days |
+| `isolated/scripture-editor/chapter-marker-restore.spec.ts` `scripture editor chapter-marker restore › keeps what is left on a chapter line below a restored marker, with the caret in it` | PT-5059 | `PT-5059: a chapter-marker correction can repeat while the user types and leave the caret outside the typed line` | 15 days |
+| `isolated/scripture-editor/chapter-marker-restore.spec.ts` `scripture editor chapter-marker restore › restores the marker of a blank chapter typed into, and tells the user` | PT-5059 | `PT-5059: a chapter-marker correction can repeat while the user types and leave the caret on the chapter line` | 15 days |
+| `isolated/scripture-editor/marker-palette-typed-through.spec.ts` `scripture editor marker palette typed through › markers typed straight through, without waiting for the palette, become those markers` | PT-5050 | `PT-5050: keys typed while the marker palette is still opening can be lost` | 15 days |
+| `isolated/scripture-editor/no-unasked-edits-invisible-characters-on-simple-paragraph-structure.spec.ts` `whitespace and invisible characters survive the whole app › Simple paragraph-structure view, allow invisible characters on: opening writes nothing, an edit keeps the seeded characters, typed and pasted characters save as Paratext 9 saves them, and a copy gives them out` | PT-5055 | `PT-5055: deleting characters one by one can leave the file holding an older editor state (a save dropped while another is in flight, or an older save landing after a newer one); every phase that waits for a save can hit it: the typed and the pasted delete-one-by-one phases and the final typing step` | 15 days |
 
 <details>
 <summary>Every test (182), by area</summary>
@@ -112,10 +112,10 @@ Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/4995926066
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-drop-zone.spec.ts` `tab-bar drop zone › every part of another panel's empty bar space appends a dropped tab`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-drop-zone.spec.ts` `tab-bar drop zone › starting a drag on a crowded bar leaves the tab row and the indicator in place`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-drop-zone.spec.ts` `tab-bar drop zone › the zone claims the last tab's trailing half`
-- ▫️🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › activating a listed tab slides the run only as far as needed`
-- ▫️🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › headers shorten their titles before any tab moves into the overflow list`
-- ▫️🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › the bar shows whole tabs only, and every tab once in the bar or the list, at every width`
-- ▫️🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › the overflow list and the tab bar’s close button switch and close tabs as expected`
+- 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › activating a listed tab slides the run only as far as needed`
+- 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › headers shorten their titles before any tab moves into the overflow list`
+- 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › the bar shows whole tabs only, and every tab once in the bar or the list, at every width`
+- 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-bar-overflow.spec.ts` `crowded Power-mode tab bar › the overflow list and the tab bar’s close button switch and close tabs as expected`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-group-join-drop-zone.spec.ts` `tab group center drop › a tab released on the center joins that tab group; one released in a band still splits it`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/docking/tab-group-join-drop-zone.spec.ts` `tab group center drop › own tab group, and a moved float, get no center drop`
 
@@ -141,8 +141,8 @@ Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/4995926066
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Jumping to a result scrolls the editor to the match › different chapter: the match lands fully in view, not against the bottom edge`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Jumping to a result scrolls the editor to the match › same chapter: a match below the fold scrolls into view`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Jumping to a result scrolls the editor to the match › the reported repro: a match at the end of a mid-chapter verse lands at the top`
-- ▫️▫️▫️▫️▫️▫️▫️🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Result menu › arrow keys in the selected result’s menu move through the menu, not the results`
-- ▫️▫️▫️▫️▫️▫️▫️🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Result menu › choosing an item in a hovered result’s menu does not select that result`
+- ▫️▫️▫️▫️▫️▫️🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Result menu › arrow keys in the selected result’s menu move through the menu, not the results`
+- ▫️▫️▫️▫️▫️▫️🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Result menu › choosing an item in a hovered result’s menu does not select that result`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Scope Switching › should re-search and update results when the scope is changed`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Search Filters › should apply match-case and whole-word filters simultaneously`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/find/find.spec.ts` `Search Filters › should keep the filters button still while a filter change re-runs the search`
@@ -190,7 +190,7 @@ Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/4995926066
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › inline markers menu closes on a click on the main toolbar`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › opening a toolbar menu closes an open editor hamburger`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › opening a toolbar menu closes an open web-view Select and stays open`
-- 🟩🟩🟩🟩🟨🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › top toolbar BCV picker closes on a click inside the editor`
+- 🟩🟩🟩🟨🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › top toolbar BCV picker closes on a click inside the editor`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/menu-dismissal/cross-frame-dismissal.spec.ts` `menus dismiss when the click lands in another frame › top toolbar BCV stays open after a quick-nav arrow until its trigger is clicked`
 
 </details>
@@ -198,7 +198,7 @@ Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/4995926066
 <details>
 <summary>isolated/multi-window (23)</summary>
 
-- 🟥🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/interface-mode-switch.spec.ts` `switching interface mode › a power to simple to power round trip returns both windows with their tabs`
+- 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/interface-mode-switch.spec.ts` `switching interface mode › a power to simple to power round trip returns both windows with their tabs`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/interface-mode-switch.spec.ts` `switching interface mode › switching to simple with only the primary open, then creating a window`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/interface-mode-switch.spec.ts` `switching interface mode › switching to simple with two windows open leaves exactly the primary`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/multi-window.spec.ts` `multi-window lifecycle › quitting with two windows open runs the shutdown tasks exactly once and exits cleanly`
@@ -209,8 +209,8 @@ Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/4995926066
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/per-window-ui.spec.ts` `per-window UI isolation › overlays, dialogs, notifications, and navigation targets stay in their own window`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/tab-tear-off.spec.ts` `tearing a tab off › a tab released outside every window opens in a new window; Escape and a closing window's only tab do not`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a moved web view keeps its own text-area zoom level in the window it arrives in, with no indicator on it`
-- 🟥🟨🟩🟩🟩🟩🟥🟩🟩🟥🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a tab moved to a new window through its context menu leaves its window, arrives in the new one, and leaves a Home tab behind`
-- 🟥🟨🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a window created for a moved web view does not take the foreground`
+- 🟨🟩🟩🟩🟩🟥🟩🟩🟥🟩🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a tab moved to a new window through its context menu leaves its window, arrives in the new one, and leaves a Home tab behind`
+- 🟨🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › a window created for a moved web view does not take the foreground`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/web-view-move-between-windows.spec.ts` `moving a web view between windows › moving a web view into an open window and back out again reports the id it answers to, and each source window is left as the rules say`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/window-close-rule.spec.ts` `window close rule › a quit arriving while the question is open still keeps the primary for next launch`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/multi-window/window-close-rule.spec.ts` `window close rule › a second close while the question is still open asks nothing new`
@@ -326,7 +326,7 @@ Runs: [🟥 3](https://github.com/paranext/paranext-core/actions/runs/4995926066
 <details>
 <summary>isolated/title-bar (2)</summary>
 
-- 🟩🟩🟩🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩 `isolated/title-bar/app-menu-icon.spec.ts` `the toolbar logo opens and closes the app menu`
+- 🟩🟩🟩🟩🟩🟩🟨🟩🟩🟨🟩🟩🟩🟩 `isolated/title-bar/app-menu-icon.spec.ts` `the toolbar logo opens and closes the app menu`
 - 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 `isolated/title-bar/title-bar-narrow-width.spec.ts` `Title bar at narrow window widths › Simple-mode title bar fits at the minimum window width`
 
 </details>
